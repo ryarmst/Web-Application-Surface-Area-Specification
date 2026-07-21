@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/wasms.json",
+  "title": "WASMS Schema Catalog",
+  "description": "Catalog of Web Application Surface Mapping Specification (WASMS) schemas. This is a manifest, not a document envelope: each WASMS document validates against the specific object schema for its kind (e.g. application.json). The catalog property lists every schema by logical name relative to this file.",
+  "type": "object",
+  "properties": {
+    "wasmsVersion": {
+      "type": "string",
+      "const": "0.2.0",
+      "description": "Specification version of this schema set."
+    },
+    "catalog": {
+      "type": "object",
+      "description": "Map of logical schema name to file path relative to this catalog.",
+      "additionalProperties": {
+        "type": "string",
+        "format": "uri-reference"
+      }
+    }
+  },
+  "wasmsVersion": "0.2.0",
+  "catalog": {
+    "identifier": "meta/identifier.json",
+    "metadata": "meta/metadata.json",
+    "provenance": "meta/provenance.json",
+    "reference": "meta/reference.json",
+    "application": "core/application.json",
+    "interface": "core/interface.json",
+    "environment": "core/environment.json",
+    "targetScope": "core/target-scope.json",
+    "interaction": "core/interaction.json",
+    "observation": "core/observation.json",
+    "input": "core/input.json",
+    "output": "core/output.json",
+    "outcome": "core/outcome.json",
+    "state": "core/state.json",
+    "precondition": "core/precondition.json",
+    "dataModel": "core/data-model.json",
+    "entity": "core/entity.json",
+    "field": "core/field.json",
+    "valueSet": "core/value-set.json",
+    "dataBinding": "core/data-binding.json",
+    "finding": "core/finding.json",
+    "technology": "core/technology.json",
+    "form": "forms/form.json",
+    "restForm": "forms/rest/rest-form.json",
+    "restRepresentation": "forms/rest/rest-representation.json",
+    "restParameter": "forms/rest/rest-parameter.json",
+    "websocketForm": "forms/websocket/websocket-form.json",
+    "websocketRepresentation": "forms/websocket/websocket-representation.json",
+    "graphqlForm": "forms/graphql/graphql-form.json",
+    "graphqlRepresentation": "forms/graphql/graphql-representation.json"
+  }
+}

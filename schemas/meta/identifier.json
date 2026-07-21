@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/meta/identifier.json",
+  "title": "WASMS Identifier",
+  "description": "Stable hierarchical identifier for a WASMS object. Segments are colon-separated and human-readable. Recommended shape: org:app[:interface[:interaction[...]]]. Shared library objects use a library prefix such as library:technology:nginx.",
+  "type": "string",
+  "minLength": 3,
+  "maxLength": 512,
+  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9][A-Za-z0-9._-]*)+$",
+  "examples": [
+    "acme:shop",
+    "acme:shop:api",
+    "acme:shop:api:create-order",
+    "acme:shop:data:Order.id",
+    "library:technology:nginx"
+  ]
+}

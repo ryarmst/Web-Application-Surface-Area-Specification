@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/application.json",
+  "title": "Application",
+  "description": "Top-level WASMS object. An Application is a multi-file graph root that references Environments, Interfaces, a Data Model, shared Value Sets, and Technologies. It is descriptive of observed surface area, not a prescriptive API contract.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable application name.",
+      "minLength": 1
+    },
+    "environments": {
+      "type": "array",
+      "description": "Inline Environment definitions.",
+      "items": {
+        "$ref": "environment.json"
+      }
+    },
+    "environmentRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "interfaces": {
+      "type": "array",
+      "description": "Inline Interface definitions. Prefer interfaceRefs for multi-file graphs.",
+      "items": {
+        "$ref": "interface.json"
+      }
+    },
+    "interfaceRefs": {
+      "type": "array",
+      "description": "References to Interface documents.",
+      "items": {
+        "$ref": "../meta/reference.json"
+      },
+      "minItems": 1
+    },
+    "dataModel": {
+      "$ref": "data-model.json"
+    },
+    "dataModelRef": {
+      "$ref": "../meta/reference.json"
+    },
+    "valueSets": {
+      "type": "array",
+      "description": "Application-level allow-lists / enums referenced by Fields and parameters.",
+      "items": {
+        "$ref": "value-set.json"
+      }
+    },
+    "valueSetRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "technologies": {
+      "type": "array",
+      "description": "References to shared Technology library objects.",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "states": {
+      "type": "array",
+      "description": "Application-level States shared across Interfaces (e.g. an admin principal reused on REST and GraphQL Interfaces). Interfaces reference these via stateRefs. States are fully specified and are not merged or inherited.",
+      "items": {
+        "$ref": "state.json"
+      }
+    },
+    "stateRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "finding.json"
+      }
+    },
+    "findingRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    }
+  },
+  "required": ["id", "description", "name"],
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": ["interfaces"]
+        },
+        {
+          "required": ["interfaceRefs"]
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "required": ["environments"]
+        },
+        {
+          "required": ["environmentRefs"]
+        }
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

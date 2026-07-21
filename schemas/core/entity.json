@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/entity.json",
+  "title": "Entity",
+  "description": "A conceptual business entity manipulated by the Application (e.g. User, Order, Payment). Distinct from transport payloads.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json",
+      "description": "Recommended shape: org:app:data:EntityName"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "field.json"
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "description": "Lightweight relationships to other entities. Full relationship graphs are deferred.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entityRef": {
+            "$ref": "../meta/identifier.json"
+          },
+          "description": {
+            "type": "string"
+          },
+          "cardinality": {
+            "type": "string",
+            "enum": ["one", "many", "zero-or-one", "zero-or-many"]
+          }
+        },
+        "required": ["name", "entityRef"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["id", "description", "name"],
+  "additionalProperties": false
+}

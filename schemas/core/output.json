@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/output.json",
+  "title": "Output",
+  "description": "An observed output produced by an Interaction under a given Observation. Link to the Data Model so values that are written by one Interaction can be read by another.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "location": {
+      "type": "string",
+      "description": "Where the output was observed. Protocol-specific values (e.g. body, header) are allowed; prefer Form vocabulary when applicable.",
+      "minLength": 1
+    },
+    "data": {
+      "$ref": "data-binding.json"
+    },
+    "example": {
+      "$ref": "../primitives/json-value.json"
+    }
+  },
+  "required": ["description", "name"],
+  "additionalProperties": false
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/input.json",
+  "title": "Input",
+  "description": "An observed or accepted input within an Observation. Prefer linking to representation parameters by name and to the Data Model via data bindings rather than hardcoding concrete values.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "description": "Input name. For REST, usually matches a representation parameter name.",
+      "minLength": 1
+    },
+    "parameter": {
+      "type": "string",
+      "description": "Name of the Form representation parameter this input corresponds to.",
+      "minLength": 1
+    },
+    "required": {
+      "type": "boolean",
+      "default": false
+    },
+    "data": {
+      "$ref": "data-binding.json"
+    },
+    "constraints": {
+      "type": "object",
+      "description": "Additional observed constraints for this input in this observation.",
+      "properties": {
+        "valueSetRef": {
+          "$ref": "../meta/identifier.json"
+        },
+        "pattern": {
+          "$ref": "../primitives/regex.json"
+        },
+        "example": {
+          "$ref": "../primitives/json-value.json",
+          "description": "Optional example value. Prefer examples over fixed required values."
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "required": ["description", "name"],
+  "additionalProperties": false
+}

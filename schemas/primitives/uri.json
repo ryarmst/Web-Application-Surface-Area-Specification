@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/uri.json",
+  "title": "URI",
+  "description": "URI reference (absolute or relative).",
+  "type": "string",
+  "format": "uri-reference",
+  "minLength": 1
+}

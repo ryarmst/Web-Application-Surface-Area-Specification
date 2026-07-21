@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/finding.json",
+  "title": "Finding",
+  "description": "A behavioral observation attached to an Application, Interface, or Interaction. Findings record states such as CORS behavior or CSRF protection posture — not traditional pentest vulnerability write-ups. Provenance is required.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Short finding name / category (e.g. cors, csrf-protection, cache-control).",
+      "minLength": 1
+    },
+    "code": {
+      "type": "string",
+      "description": "Optional stable taxonomy code for this finding kind, drawn from a shared vocabulary once one exists. Enables aggregation across documents where free-text name/state would not (e.g. reflects-origin vs reflects origin).",
+      "minLength": 1
+    },
+    "state": {
+      "type": "string",
+      "description": "Observed state value for this finding (e.g. reflects-origin, not-present, same-site-lax).",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "description": "Lifecycle of the behavioral observation.",
+      "enum": ["observed", "confirmed", "refuted", "unknown", "outdated"]
+    },
+    "provenance": {
+      "$ref": "../meta/provenance.json"
+    }
+  },
+  "required": ["id", "description", "name", "state", "status", "provenance"],
+  "additionalProperties": false
+}

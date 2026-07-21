@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/interface.json",
+  "title": "Interface",
+  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to one or more Environments/Targets. An Interface declares Contexts and contains Interactions. REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "form": {
+      "$ref": "../forms/form.json",
+      "description": "Inline Form grammar for this Interface."
+    },
+    "formRef": {
+      "$ref": "../meta/reference.json",
+      "description": "Reference to a Form document when not inlined."
+    },
+    "environmentRef": {
+      "$ref": "../meta/reference.json",
+      "description": "The single Environment where this Interface is reachable. An Interface is bound to exactly one Environment; the same surface exposed in a second Environment (e.g. staging) is a separate Interface. Target URL regexes on the Environment define strict scope; target baseUrl supports request construction."
+    },
+    "states": {
+      "type": "array",
+      "description": "Named States available on this Interface (inline). States are fully specified and are not merged or inherited.",
+      "items": {
+        "$ref": "state.json"
+      }
+    },
+    "stateRefs": {
+      "type": "array",
+      "description": "References to States available on this Interface (e.g. shared Application-level States).",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "interactions": {
+      "type": "array",
+      "description": "Inline Interactions for this Interface.",
+      "items": {
+        "$ref": "interaction.json"
+      }
+    },
+    "interactionRefs": {
+      "type": "array",
+      "description": "References to Interaction documents stored as separate files.",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "technologies": {
+      "type": "array",
+      "description": "Technologies observed on this Interface (may override or extend Application-level technologies).",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "finding.json"
+      }
+    },
+    "findingRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    }
+  },
+  "required": ["id", "description", "name", "environmentRef"],
+  "anyOf": [
+    {
+      "required": ["form"]
+    },
+    {
+      "required": ["formRef"]
+    }
+  ],
+  "additionalProperties": false
+}

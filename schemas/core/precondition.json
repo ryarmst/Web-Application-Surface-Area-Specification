@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/precondition.json",
+  "title": "Precondition",
+  "description": "Requirements that must hold before an Interaction can occur. Captures required States and/or prior Interactions until first-class Workflows exist. Designed so Workflows can later reference the same Interaction identifiers.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "statesAnyOf": {
+      "type": "array",
+      "description": "At least one of these State identifiers must be active.",
+      "items": {
+        "$ref": "../meta/identifier.json"
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "statesAllOf": {
+      "type": "array",
+      "description": "All of these State identifiers must be active.",
+      "items": {
+        "$ref": "../meta/identifier.json"
+      },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "priorInteractions": {
+      "type": "array",
+      "description": "Interactions that must have succeeded earlier in the session or workflow (Arazzo-like dependsOn, kept descriptive).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "interactionRef": {
+            "$ref": "../meta/identifier.json"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "producesState": {
+            "$ref": "../meta/identifier.json",
+            "description": "State established by the prior interaction, if applicable."
+          }
+        },
+        "required": ["interactionRef", "description"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "otherRequirements": {
+      "type": "object",
+      "description": "Additional free-form requirements not expressed as States or prior Interactions. Named otherRequirements to avoid confusion with State objects.",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

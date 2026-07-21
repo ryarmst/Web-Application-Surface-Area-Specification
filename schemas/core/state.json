@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/state.json",
+  "title": "State",
+  "description": "A named, self-contained set of conditions under which Interactions occur: the principal/role, and the request-shaping headers and cookies applied while in this state. State replaces the earlier Context + inherited scopedContext model. There is no inheritance or merge: each State is fully specified and referenced explicitly. If a capability requires a different header, credential, or condition, define a new State. Interfaces list the States available to them; Observations record which State they were made under; Preconditions require States; Outcomes may produce or clear States (e.g. login produces an authenticated State).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Short display name (e.g. anonymous, authenticated-user, admin).",
+      "minLength": 1
+    },
+    "roles": {
+      "type": "array",
+      "description": "Coarse principal or role labels for this state. Used to build authorization matrices (state x interaction -> disposition). Empty or omitted for anonymous/unauthenticated states.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "request": {
+      "type": "object",
+      "description": "How requests are shaped while in this state. Supports request construction: automation applies these headers and cookies when exercising Interactions under this State.",
+      "properties": {
+        "headers": {
+          "type": "array",
+          "description": "Headers applied to requests in this state (e.g. Authorization, X-CSRF-Token). Fully listed here; States are not merged, so each State restates the headers it needs.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "../primitives/header-name.json"
+              },
+              "description": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean",
+                "default": false
+              },
+              "fieldRef": {
+                "$ref": "../meta/identifier.json",
+                "description": "Optional Data Model field whose value populates this header (e.g. a session token produced by login)."
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
+        "cookies": {
+          "type": "array",
+          "description": "Cookies applied to requests in this state.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "../primitives/cookie-name.json"
+              },
+              "description": {
+                "type": "string"
+              },
+              "fieldRef": {
+                "$ref": "../meta/identifier.json"
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "attributes": {
+      "type": "object",
+      "description": "Free-form conditions that define this state and are not request-shaping headers/cookies: authentication mechanism notes, session properties, entitlements, feature flags, localization, proxy/edge behavior, or anything else adopted as needed.",
+      "additionalProperties": true
+    }
+  },
+  "required": ["id", "description", "name"],
+  "additionalProperties": false
+}

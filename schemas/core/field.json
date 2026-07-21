@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/field.json",
+  "title": "Field",
+  "description": "A property of a Data Model Entity. Fields are the stable business-data anchors that Inputs and Outputs should reference for data-flow tracing.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json",
+      "description": "Recommended shape: org:app:data:Entity.fieldName"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Field name within the entity.",
+      "minLength": 1
+    },
+    "dataType": {
+      "type": "string",
+      "description": "Logical type of the field.",
+      "enum": [
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "uuid",
+        "datetime",
+        "url",
+        "uri",
+        "email",
+        "binary",
+        "object",
+        "array",
+        "unknown",
+        "other"
+      ]
+    },
+    "valueSetRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Reference to an Application-level Value Set when this field is constrained to an allow-list."
+    },
+    "sensitive": {
+      "type": "boolean",
+      "description": "Whether this field is considered sensitive (credentials, PII, secrets).",
+      "default": false
+    },
+    "identifier": {
+      "type": "boolean",
+      "description": "Whether this field uniquely identifies the entity (or contributes to identity).",
+      "default": false
+    }
+  },
+  "required": ["id", "description", "name", "dataType"],
+  "additionalProperties": false
+}

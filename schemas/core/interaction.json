@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/interaction.json",
+  "title": "Interaction",
+  "description": "An observable capability or unit of externally observable behavior on an Interface. The Interaction owns its Form-specific representation (sufficiently detailed to be executable) and one or more Observations describing Inputs, Outputs, and Outcomes under specific Contexts. Separate Interfaces (e.g. REST vs GraphQL) MUST use separate Interactions even when capabilities are equivalent.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Short display name for the capability.",
+      "minLength": 1
+    },
+    "representation": {
+      "description": "Form-specific wire representation owned by this Interaction.",
+      "oneOf": [
+        {
+          "$ref": "../forms/rest/rest-representation.json"
+        },
+        {
+          "$ref": "../forms/websocket/websocket-representation.json"
+        },
+        {
+          "$ref": "../forms/graphql/graphql-representation.json"
+        },
+        {
+          "title": "Custom Representation",
+          "type": "object",
+          "properties": {
+            "formType": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "enum": ["rest", "websocket", "graphql"]
+              }
+            },
+            "notes": {
+              "type": "string"
+            }
+          },
+          "required": ["formType"],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "preconditions": {
+      "$ref": "precondition.json"
+    },
+    "observations": {
+      "type": "array",
+      "description": "Observed Input/Context → Output/Outcome sets. Use multiple observations to capture behavioral variants.",
+      "minItems": 1,
+      "items": {
+        "$ref": "observation.json"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "finding.json"
+      }
+    },
+    "findingRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    }
+  },
+  "required": ["id", "description", "name", "representation"],
+  "additionalProperties": false
+}

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/forms/rest/rest-parameter.json",
+  "title": "REST Parameter",
+  "description": "A parameter slot on a REST Interaction representation. Captures location and accepted shape without requiring concrete values. Path/query/header/cookie/body parameters SHOULD bind to the Application Data Model via data.fieldRef so URL path segments and other wire locations participate in data-flow tracing.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Parameter name. For path parameters, must match a {name} template token in the path.",
+      "minLength": 1
+    },
+    "in": {
+      "type": "string",
+      "description": "Where the parameter appears on the wire. Use body for a value carried in the request body; for an individual field within a structured body (JSON property, urlencoded field, or multipart part) set bodyPath to address it. Model file uploads as body parameters with dataType binary and the multipart content type.",
+      "enum": ["path", "query", "header", "cookie", "body"]
+    },
+    "bodyPath": {
+      "type": "string",
+      "description": "For in=body parameters, addresses an individual field within a structured body: a JSON Pointer (e.g. /items/0/sku), a form-urlencoded field name, or a multipart part name. Omit when the parameter is the whole body.",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "required": {
+      "type": "boolean",
+      "default": false
+    },
+    "contentType": {
+      "$ref": "../../primitives/mime-type.json",
+      "description": "Relevant especially for body parameters."
+    },
+    "dataType": {
+      "type": "string",
+      "enum": [
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "uuid",
+        "datetime",
+        "object",
+        "array",
+        "binary",
+        "unknown",
+        "other"
+      ]
+    },
+    "data": {
+      "$ref": "../../core/data-binding.json",
+      "description": "Binding to Application Data Model (e.g. path {userId} → User.id)."
+    },
+    "valueSetRef": {
+      "$ref": "../../meta/identifier.json",
+      "description": "Allow-list of accepted values defined at Application scope."
+    },
+    "style": {
+      "type": "string",
+      "description": "Optional serialization style inspired by OpenAPI (simple, form, deepObject, etc.).",
+      "enum": ["simple", "form", "label", "matrix", "spaceDelimited", "pipeDelimited", "deepObject"]
+    },
+    "explode": {
+      "type": "boolean"
+    },
+    "schema": {
+      "type": "object",
+      "description": "Optional JSON Schema fragment describing accepted structure for complex body/object parameters.",
+      "additionalProperties": true
+    }
+  },
+  "required": ["name", "in"],
+  "additionalProperties": false
+}

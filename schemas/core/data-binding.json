@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/data-binding.json",
+  "title": "Data Binding",
+  "description": "Links a wire-level or observation-level value to the Application Data Model. Used by parameters, inputs, and outputs so data flow can be traced across Interactions.",
+  "type": "object",
+  "properties": {
+    "fieldRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Reference to a Data Model Field (e.g. acme:shop:data:User.username)."
+    },
+    "entityRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Reference to a Data Model Entity when the binding is to the whole entity rather than a single field."
+    },
+    "role": {
+      "type": "string",
+      "description": "How this binding participates in data flow.",
+      "enum": ["read", "write", "read-write", "identifier", "filter", "unknown"]
+    },
+    "valueSetRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Optional Value Set constraining accepted values at this binding site."
+    },
+    "description": {
+      "type": "string"
+    }
+  },
+  "anyOf": [
+    {
+      "required": ["fieldRef"]
+    },
+    {
+      "required": ["entityRef"]
+    }
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/regex.json",
+  "title": "Regular Expression",
+  "description": "Regular expression pattern string. WASMS TargetScope URL matching SHOULD use ECMAScript (JavaScript) regex semantics unless a document declares otherwise in metadata.extensions.",
+  "type": "string",
+  "minLength": 1
+}

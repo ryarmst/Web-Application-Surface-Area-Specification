@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/mime-type.json",
+  "title": "MIME Type",
+  "description": "Media type (MIME type), optionally with parameters omitted.",
+  "type": "string",
+  "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&\\-^_.+]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&\\-^_.+]{0,126}$",
+  "examples": ["application/json", "application/xml", "multipart/form-data", "text/html"]
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/forms/form.json",
+  "title": "Form",
+  "description": "Protocol grammar for an Interface. A Form defines how Interactions are represented on the wire — routing semantics, input locations, and message structure — without describing individual behaviors. Core WASMS remains Form-agnostic; new Form types are added under schemas/forms/ without changing the core ontology.",
+  "oneOf": [
+    {
+      "$ref": "rest/rest-form.json"
+    },
+    {
+      "$ref": "websocket/websocket-form.json"
+    },
+    {
+      "$ref": "graphql/graphql-form.json"
+    },
+    {
+      "title": "Custom Form",
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "../meta/identifier.json"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "../meta/metadata.json"
+        },
+        "formType": {
+          "type": "string",
+          "enum": ["soap", "aura", "rpc", "custom"]
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "description", "formType"],
+      "additionalProperties": true
+    }
+  ]
+}

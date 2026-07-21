@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/meta/provenance.json",
+  "title": "WASMS Provenance",
+  "description": "When and how an observation or finding was recorded. Used especially by Finding objects.",
+  "type": "object",
+  "properties": {
+    "discoveredAt": {
+      "$ref": "../primitives/datetime.json",
+      "description": "When the observation was first recorded."
+    },
+    "source": {
+      "type": "string",
+      "description": "Origin of the observation (e.g. manual-testing, proxy-history, scanner-name, llm-assist).",
+      "minLength": 1
+    },
+    "observer": {
+      "type": "string",
+      "description": "Person or system that recorded the observation.",
+      "minLength": 1
+    },
+    "notes": {
+      "type": "string",
+      "description": "Free-form notes about how the observation was obtained."
+    }
+  },
+  "required": ["discoveredAt", "source"],
+  "additionalProperties": false
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/target-scope.json",
+  "title": "Target Scope",
+  "description": "A concrete network target where an Environment is reachable. Scope matching uses urlRegex; hostname, port, scheme, tls, and protocol document observed transport characteristics.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "urlRegex": {
+      "$ref": "../primitives/regex.json",
+      "description": "Strict regular expression matching URLs that belong to this target (the scope filter). Path constraints belong here rather than a separate path-prefix field. A regex matches URLs but cannot generate one; use baseUrl for request construction."
+    },
+    "baseUrl": {
+      "$ref": "../primitives/url.json",
+      "description": "Authoritative origin (and optional base path) used to construct concrete requests, e.g. https://api.acme.com. Interaction representation paths are resolved relative to this. Required in practice for automation; urlRegex remains the scope filter. When an Environment lists multiple targets they are alternative reachable origins for the same surface; automation may use any, defaulting to the first."
+    },
+    "hostname": {
+      "$ref": "../primitives/hostname.json"
+    },
+    "ipAddress": {
+      "$ref": "../primitives/ip-address.json"
+    },
+    "port": {
+      "$ref": "../primitives/port.json"
+    },
+    "scheme": {
+      "$ref": "../primitives/http-scheme.json"
+    },
+    "tls": {
+      "type": "boolean",
+      "description": "Whether TLS is used. Derivable from scheme (https implies true); set explicitly only to record a case where the two differ (e.g. TLS terminated upstream, or plaintext observed on an https scheme)."
+    },
+    "protocol": {
+      "$ref": "../primitives/http-protocol.json"
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    }
+  },
+  "required": ["id", "description", "urlRegex"],
+  "additionalProperties": false
+}

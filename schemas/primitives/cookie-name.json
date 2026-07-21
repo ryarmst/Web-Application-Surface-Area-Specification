@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/cookie-name.json",
+  "title": "Cookie Name",
+  "description": "HTTP cookie name.",
+  "type": "string",
+  "minLength": 1,
+  "pattern": "^[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]+$"
+}

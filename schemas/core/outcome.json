@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/outcome.json",
+  "title": "Outcome",
+  "description": "An observable effect of an Interaction under a given Observation. Covers CRUD-like entity effects, authentication/state changes, and other side effects. Distinct from Outputs, which describe returned representation data.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "effect": {
+      "type": "string",
+      "description": "Primary effect category.",
+      "enum": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search",
+        "side-effect",
+        "authenticate",
+        "deauthenticate",
+        "authorize",
+        "state-change",
+        "other"
+      ]
+    },
+    "entityRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Data Model Entity affected by this outcome."
+    },
+    "fieldRefs": {
+      "type": "array",
+      "description": "Specific Fields affected, when known.",
+      "items": {
+        "$ref": "../meta/identifier.json"
+      },
+      "uniqueItems": true
+    },
+    "producesState": {
+      "$ref": "../meta/identifier.json",
+      "description": "State established as a result of this outcome (e.g. login produces an authenticated State)."
+    },
+    "clearsState": {
+      "$ref": "../meta/identifier.json",
+      "description": "State cleared as a result of this outcome (e.g. logout)."
+    }
+  },
+  "required": ["description", "effect"],
+  "additionalProperties": false
+}
