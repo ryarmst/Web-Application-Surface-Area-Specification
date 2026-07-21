@@ -5,17 +5,18 @@ How to map an application with WASMS 0.1 (JSON only).
 ## Suggested workflow
 
 1. Create the Application document (`org:app`).
-2. Define Environments and Target Scopes (URL regex for scope, `baseUrl` for execution, port, scheme, TLS, protocol).
+2. Define Target Scopes (URL regex for scope, `baseUrl` for execution, port, scheme, TLS, protocol).
 3. Draft the Data Model entities/fields you already know; extend as you explore.
 4. Add Value Sets for observed enums.
-5. Define States (anonymous, authenticated-user, admin, …). Put shared ones at Application scope.
-6. Create one Interface per distinct Form/surface **per Environment** (REST API, GraphQL, …), each with a single `environmentRef` and its available States.
+5. Define Roles and Principals, then States that reference them (`roleRefs`, optional `principalRef`). Put shared ones at Application scope. A State can be a pure role abstraction (`roleRefs` only) when you don't want to restate concrete credentials.
+6. Create one Interface per distinct Form/surface **per Target Scope** (REST API, GraphQL, …), each with a single `targetScopeRef` and its available States.
 7. For each observed capability, add an Interaction with:
    - representation (executable shape)
    - preconditions (required States / prior interactions)
    - one or more observations (stateRef + disposition, plus inputs/outputs/outcomes)
 8. Attach Findings where you observe behavioral states (CORS, CSRF posture, …).
 9. Reference Technologies from the shared library schema (library files come later).
+10. Compose multi-step flows as [Workflows](workflows.md) at Application scope once the Interactions they use exist.
 
 ## File layout
 
@@ -71,6 +72,57 @@ Do not fork Interactions for every input combination. Add Observations:
     "disposition": "denied"
   }
 ]
+```
+
+## Placeholders and variables (fuzzing, IDOR)
+
+Document a request with abstract values by declaring **Variables** on the Observation and referencing them from Input `value`s with `${name}`. The `provider` tells later automation how to resolve each placeholder.
+
+IDOR: a `customer` role reading another customer's record. The role is a State (no concrete credentials restated); the victim's id is a `role-relative` variable; the result is `denied`.
+
+```json
+{
+  "id": "acme:shop:iface:rest-api:get-user:obs:idor",
+  "description": "Customer reads another customer's record.",
+  "stateRef": "acme:shop:state:customer",
+  "when": { "target": "other-user" },
+  "variables": [
+    {
+      "name": "victimUserId",
+      "provider": "role-relative",
+      "dataType": "uuid",
+      "fieldRef": "acme:shop:data:User.id",
+      "description": "Id of a record owned by a different customer."
+    }
+  ],
+  "inputs": [
+    {
+      "name": "userId",
+      "description": "Target user id.",
+      "parameter": "userId",
+      "value": "${victimUserId}",
+      "data": { "fieldRef": "acme:shop:data:User.id", "role": "identifier" }
+    }
+  ],
+  "disposition": "denied"
+}
+```
+
+Fuzzing: mark the injection point with a `fuzz` variable and reference it in the value.
+
+```json
+{
+  "id": "acme:shop:iface:rest-api:search:obs:fuzz",
+  "description": "Fuzz the search term.",
+  "stateRef": "acme:shop:state:customer",
+  "variables": [
+    { "name": "fuzz_q", "provider": "fuzz", "dataType": "string", "description": "Injection payloads." }
+  ],
+  "inputs": [
+    { "name": "q", "description": "Search term.", "parameter": "q", "value": "${fuzz_q}" }
+  ],
+  "disposition": "allowed"
+}
 ```
 
 ## Prior actions before workflows exist

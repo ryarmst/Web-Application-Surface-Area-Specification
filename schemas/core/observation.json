@@ -32,6 +32,13 @@
       "description": "Request-level result of exercising the Interaction under this State and inputs. Drives authorization/QA matrices. Values: allowed (permitted and processed), denied (rejected by authentication/authorization, e.g. 401/403), not-found (resource hidden or absent, e.g. 404, sometimes an authorization signal), invalid (reached the handler but rejected for input reasons, e.g. 400/422), error (server-side failure, e.g. 5xx), other.",
       "enum": ["allowed", "denied", "not-found", "invalid", "error", "other"]
     },
+    "variables": {
+      "type": "array",
+      "description": "Runtime variables used to construct requests for this observation, referenced from Input value strings via the ${name} token. Declare fuzzing/injection points, role-relative resources (IDOR), workflow-supplied values, and generated values here.",
+      "items": {
+        "$ref": "variable.json"
+      }
+    },
     "inputs": {
       "type": "array",
       "items": {

@@ -37,7 +37,7 @@ A typical application tree:
 ```
 apps/acme-shop/
   application.json
-  environments/
+  target-scopes/
     production.json
   data-model/
     data-model.json
@@ -69,12 +69,12 @@ Ambient conditions (principal/role, applied headers and cookies) are captured as
 
 Details: [state.md](state.md).
 
-## Environments
+## Target Scopes
 
-An Interface is bound to exactly **one** Environment via `environmentRef`. The same surface exposed in a second Environment (staging, a different region) is a separate Interface. A Target's `urlRegex` is the scope filter; its `baseUrl` is the authoritative origin used to construct concrete requests.
+An Interface is bound to exactly **one** Target Scope via `targetScopeRef`. The same surface reached at a second origin (staging, a different region) is a separate Interface. A Target Scope's `urlRegex` is the scope filter; its `baseUrl` is the authoritative origin used to construct concrete requests. There is no separate Environment object.
 
 ## Executable interactions
 
-An Interaction’s `representation` carries enough Form-specific detail to build a real invocation (for REST: method, path template, parameter locations and types). Combined with the Environment Target `baseUrl` and the referenced State's request headers/cookies, a graph can construct a concrete request — except where a required value can only come from a prior step (e.g. a server-assigned id), which is deferred to Workflows. Concrete values are not required; parameters declare shape and Data Model bindings.
+An Interaction’s `representation` carries enough Form-specific detail to build a real invocation (for REST: method, path template, parameter locations and types). Combined with the Target Scope `baseUrl` and the referenced State's request headers/cookies, a graph can construct a concrete request. Values that are not fixed are expressed as `${name}` placeholders bound to Observation **Variables** (fuzzing points, role-relative resources, generated values), and values that only a prior step can supply are deferred to Workflows.
 
 Behavioral variants (different results under different States or inputs) are captured as multiple `observations` on the same Interaction, each with a `disposition` (allowed/denied/…). Reading `stateRef` + `disposition` across Interactions yields an authorization matrix.

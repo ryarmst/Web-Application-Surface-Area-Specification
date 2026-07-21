@@ -15,7 +15,8 @@ The previous model let contextual defaults cascade Application → Interface →
   "id": "acme:shop:state:authenticated",
   "name": "authenticated-user",
   "description": "A logged-in customer session established via the login interaction.",
-  "roles": ["customer"],
+  "roleRefs": ["acme:shop:role:customer"],
+  "principalRef": "acme:shop:principal:customer-a",
   "request": {
     "headers": [
       {
@@ -34,9 +35,12 @@ The previous model let contextual defaults cascade Application → Interface →
 }
 ```
 
-- `roles` — coarse principal labels; the axis of an authorization matrix. Omit/empty for anonymous.
+- `roleRefs` — the Roles active in this state, referencing Application [Role](roles-and-principals.md) objects. The axis of an authorization matrix. Omit/empty for anonymous.
+- `principalRef` — optional concrete acting identity ([Principal](roles-and-principals.md)) when a specific test user matters (credentials, ownership for IDOR). Omit for an abstract role-only state.
 - `request.headers` / `request.cookies` — what automation applies to requests in this state (supports request construction). Fully listed; not merged.
-- `attributes` — free-form for everything else: auth mechanism, session properties, entitlements, feature flags, localization, proxy/edge behaviour. Adopt keys as needed.
+- `attributes` — free-form for everything else: auth mechanism, session properties, feature flags, localization, proxy/edge behaviour. Adopt keys as needed.
+
+A State may be a pure role abstraction (`roleRefs` only, no `principalRef` and no `request`): "acting as this role; the runtime supplies credentials." Add a `principalRef` when you need a specific identity — for example the two same-role Principals an IDOR test compares.
 
 ## Where States are referenced
 

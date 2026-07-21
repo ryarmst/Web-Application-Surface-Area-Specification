@@ -20,14 +20,14 @@
       "description": "Human-readable application name.",
       "minLength": 1
     },
-    "environments": {
+    "targetScopes": {
       "type": "array",
-      "description": "Inline Environment definitions.",
+      "description": "Inline Target Scope definitions (named reachable origins for this Application, e.g. production-api, staging-api). Interfaces bind to one Target Scope by id.",
       "items": {
-        "$ref": "environment.json"
+        "$ref": "target-scope.json"
       }
     },
-    "environmentRefs": {
+    "targetScopeRefs": {
       "type": "array",
       "items": {
         "$ref": "../meta/reference.json"
@@ -87,6 +87,45 @@
         "$ref": "../meta/reference.json"
       }
     },
+    "roles": {
+      "type": "array",
+      "description": "Authorization Roles recognized by the Application (rows of the authorization matrix). Referenced by States and Principals.",
+      "items": {
+        "$ref": "role.json"
+      }
+    },
+    "roleRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "principals": {
+      "type": "array",
+      "description": "Concrete acting identities (test users, service accounts) with roles, credentials, and ownership. Used by States, Workflows, and IDOR/authorization testing.",
+      "items": {
+        "$ref": "principal.json"
+      }
+    },
+    "principalRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "description": "Application-level Workflows: executable compositions of Interactions that accomplish business-specific or standard flows.",
+      "items": {
+        "$ref": "workflow.json"
+      }
+    },
+    "workflowRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/reference.json"
+      }
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -115,10 +154,10 @@
     {
       "anyOf": [
         {
-          "required": ["environments"]
+          "required": ["targetScopes"]
         },
         {
-          "required": ["environmentRefs"]
+          "required": ["targetScopeRefs"]
         }
       ]
     }

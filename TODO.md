@@ -21,11 +21,12 @@ Future work for WASMS. Not scheduled; listed to guide design continuity.
 
 ## Core model
 
-- [ ] First-class **Workflow** objects (Arazzo-inspired steps over Interaction ids); resolves multi-step value hand-off and the `needs-workflow` executability gap
+- [x] First-class **Workflow** objects (Arazzo-inspired steps over Interaction ids) — added in 0.3.0
+- [x] First-class **Role** / **Principal** objects with ownership — added in 0.3.0
 - [ ] Explicit **Relationship** objects with confidence/conditions metadata
 - [ ] Evidence store backing Observation `examples` refs (captured request/response and message exchanges)
 - [ ] Stronger data-flow edges (produces/consumes) derived from bindings
-- [ ] Authorization-matrix report derived from Observation `stateRef` + `disposition`
+- [ ] Authorization-matrix report derived from State `roleRefs` + Observation `disposition`
 - [ ] Package/profile metadata on Application (owners, classification)
 
 ## Libraries and registry
@@ -37,10 +38,12 @@ Future work for WASMS. Not scheduled; listed to guide design continuity.
 
 ## Automation
 
+- [ ] Workflow executor: resolve runtime expressions, run steps, evaluate criteria and branching
+- [ ] Secure credential storage / resolution for `Principal.credential.secretRef`
 - [ ] Transform REST Interactions → concrete HTTP requests
-- [ ] Parameter generation from Data Model + Value Sets
-- [ ] Context/session handling for authenticated sequences
-- [ ] Security scan drivers consuming Findings + Interactions
+- [ ] Parameter generation from Data Model + Value Sets, and from `${variable}` providers (fuzz/generated)
+- [ ] Session handling for authenticated sequences via Workflows that `producesStates`
+- [ ] Security scan drivers consuming Findings + Interactions + `standardFlow` labels
 - [ ] Import helpers inspired by OpenAPI (one-way, lossy, explicit)
 
 ## Documentation and examples

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/role.json",
+  "title": "Role",
+  "description": "A named authorization role recognized by the Application (e.g. anonymous, customer, admin, support). Roles are flat: there is deliberately no inheritance hierarchy, because applications implement RBAC/ABAC in widely varying ways and a modeled hierarchy rarely matches. Express any effective-permission relationships in tooling or notes, not in the schema. Roles are the rows of the authorization matrix: an Observation's State names one or more Roles, and disposition per Role per Interaction yields the matrix.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "description": "Short role name (e.g. admin).",
+      "minLength": 1
+    },
+    "entitlements": {
+      "type": "array",
+      "description": "Optional coarse capability labels associated with this role (e.g. manage-orders, view-reports). Free-form; used for documentation and test targeting, not enforced.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "required": ["id", "description", "name"],
+  "additionalProperties": false
+}

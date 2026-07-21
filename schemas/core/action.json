@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/action.json",
+  "title": "Action",
+  "description": "A control-flow action taken after a step, adapted from Arazzo success/failure actions. Used in step onSuccess and onFailure lists (and workflow-level defaults). When criteria are present, the action fires only if all criteria hold; the first matching action in the list wins.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Short action name.",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "description": "end: terminate the workflow (success on onSuccess, failure on onFailure). goto: jump to another step or workflow. retry: re-execute the target (usually the current step) up to retryLimit.",
+      "enum": ["end", "goto", "retry"]
+    },
+    "stepId": {
+      "type": "string",
+      "description": "Target step for goto/retry within the current workflow.",
+      "minLength": 1
+    },
+    "workflowRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Target workflow for goto/retry, when transferring to another workflow."
+    },
+    "retryAfter": {
+      "type": "number",
+      "description": "Seconds to wait before a retry.",
+      "minimum": 0
+    },
+    "retryLimit": {
+      "type": "integer",
+      "description": "Maximum number of retries before the step is considered failed.",
+      "minimum": 0
+    },
+    "criteria": {
+      "type": "array",
+      "description": "Conditions under which this action fires. Omit to fire unconditionally.",
+      "items": {
+        "$ref": "criterion.json"
+      }
+    }
+  },
+  "required": ["name", "type"],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "type": { "const": "goto" } },
+        "required": ["type"]
+      },
+      "then": {
+        "anyOf": [
+          { "required": ["stepId"] },
+          { "required": ["workflowRef"] }
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

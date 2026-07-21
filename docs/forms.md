@@ -28,7 +28,7 @@ Useful fields:
 - `parameterLocations` — path, query, header, cookie, body
 - `defaultRequestContentType` / `defaultResponseContentType`
 - `pathStyle` — resource | rpc-over-http | mixed | other
-- `basePath` — documentation only. Scope matching uses Environment Target `urlRegex`; concrete requests are built from Target `baseUrl` + representation `path`.
+- `basePath` — documentation only. Scope matching uses the Target Scope `urlRegex`; concrete requests are built from Target Scope `baseUrl` + representation `path`.
 
 ### Representation (`rest-representation`)
 
@@ -80,6 +80,19 @@ A value carried in the request body uses `in: "body"`. To address an individual 
 Omit `bodyPath` when the parameter represents the whole body. `bodyPath` is only valid with `in: "body"`.
 
 OpenAPI-inspired pieces intentionally reused: `in`, path templates, optional `style` / `explode`, optional `operationId`.
+
+## Variables and placeholders
+
+WASMS uses **two distinct brace syntaxes**; keep them separate:
+
+| Syntax | Where | Meaning |
+| --- | --- | --- |
+| `{name}` | REST representation `path` | A structural **path-parameter slot**. Must have a matching `in: "path"` parameter. Resolved from an Input whose `parameter` equals `name`. |
+| `${name}` | Any Input `value` string | A **runtime variable** substituted at execution time. Must reference a Variable declared on the same Observation. |
+
+So a path `/users/{userId}` (structural slot) is filled by an Input with `parameter: "userId"` whose `value` may itself be a placeholder like `"${victimUserId}"` (runtime variable). This is Form-agnostic: the `${name}` convention applies equally to WebSocket message fields, GraphQL variables, and custom Forms.
+
+Variables carry a `provider` (`fuzz`, `role-relative`, `workflow`, `generated`, `external`) that tells automation how to resolve the placeholder. See [authoring](authoring.md#placeholders-and-variables-fuzzing-idor) for IDOR and fuzzing examples.
 
 ## WebSocket (stub)
 

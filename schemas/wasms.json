@@ -7,7 +7,7 @@
   "properties": {
     "wasmsVersion": {
       "type": "string",
-      "const": "0.2.0",
+      "const": "0.3.0",
       "description": "Specification version of this schema set."
     },
     "catalog": {
@@ -19,7 +19,7 @@
       }
     }
   },
-  "wasmsVersion": "0.2.0",
+  "wasmsVersion": "0.3.0",
   "catalog": {
     "identifier": "meta/identifier.json",
     "metadata": "meta/metadata.json",
@@ -27,7 +27,6 @@
     "reference": "meta/reference.json",
     "application": "core/application.json",
     "interface": "core/interface.json",
-    "environment": "core/environment.json",
     "targetScope": "core/target-scope.json",
     "interaction": "core/interaction.json",
     "observation": "core/observation.json",
@@ -35,7 +34,14 @@
     "output": "core/output.json",
     "outcome": "core/outcome.json",
     "state": "core/state.json",
+    "role": "core/role.json",
+    "principal": "core/principal.json",
+    "variable": "core/variable.json",
     "precondition": "core/precondition.json",
+    "workflow": "core/workflow.json",
+    "workflowStep": "core/workflow-step.json",
+    "criterion": "core/criterion.json",
+    "action": "core/action.json",
     "dataModel": "core/data-model.json",
     "entity": "core/entity.json",
     "field": "core/field.json",

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/variable-name.json",
+  "title": "Variable Name",
+  "description": "Name of a runtime variable declared on an Observation. Referenced inside value strings using the placeholder token ${name}. Names are letters, digits, and underscores, not starting with a digit.",
+  "type": "string",
+  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+  "minLength": 1,
+  "examples": ["victimUserId", "fuzz_payload", "fresh_email"]
+}

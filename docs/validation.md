@@ -43,21 +43,47 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 11. A representation's `formType` matches the Interface's Form `formType`.
 12. `bodyPath` is only present on parameters with `in: "body"`.
 
-### Interface / environment (error)
+### Interface / target scope (error)
 
-13. An Interface has exactly one `environmentRef`, and it resolves to an Environment defined on the Application.
-14. Each referenced Target used for execution has a `baseUrl` (warning if absent: the graph is descriptive but not executable for that target).
+13. An Interface has exactly one `targetScopeRef`, and it resolves to a Target Scope defined on the Application (`targetScopes` or `targetScopeRefs`).
+14. The referenced Target Scope has a `baseUrl` (warning if absent: the graph is descriptive but not executable for that surface).
+
+### Variables and placeholders (error)
+
+15. Every `${name}` token appearing in an Input `value` references a Variable with that `name` declared on the same Observation.
+16. Every declared Observation Variable is referenced by at least one `${name}` token in that Observation (warning: unused variable).
+17. Variable `name`s are unique within an Observation.
+18. A Variable with `provider: "workflow"` marks a value that only a prior step supplies; such an Interaction is `needs-workflow` for execution, not an error (see rule 24).
 
 ### Data-flow and quality (warning)
 
-15. Parameters, Inputs, and Outputs that carry business data have a `data` binding (`fieldRef` or `entityRef`).
-16. Fields marked `identifier: true` are referenced by at least one binding with `role: identifier`.
-17. An Observation has at least one of `inputs`, `outputs`, `outcomes`, or `disposition` (also enforced by schema).
-18. Sensitive fields (`sensitive: true`) that appear in Outputs are flagged for review.
+19. Parameters, Inputs, and Outputs that carry business data have a `data` binding (`fieldRef` or `entityRef`).
+20. Fields marked `identifier: true` are referenced by at least one binding with `role: identifier`.
+21. An Observation has at least one of `inputs`, `outputs`, `outcomes`, or `disposition` (also enforced by schema).
+22. Sensitive fields (`sensitive: true`) that appear in Outputs are flagged for review.
+23. `bodyPath` is only present on parameters with `in: "body"` (also flagged under Form rules).
 
 ### Executability (warning)
 
-19. For an Interaction to be executable, every `required` parameter must be satisfiable: bound to a Field with a known Value Set/example, carried by the referenced State, or supplied by a prior Interaction's output. Parameters whose values can only come from a prior step (e.g. a server-assigned `orderId`) are expected to remain unsatisfiable until Workflows exist — flag as `needs-workflow`, not as an error.
+24. For an Interaction to be executable, every `required` parameter must be satisfiable: a literal `value`, a `${name}` placeholder whose Variable provider is resolvable now (`fuzz`, `generated`, `external`, `role-relative`), a binding to a Field with a known Value Set/example, or a value carried by the referenced State. Parameters that depend on a prior step (a `workflow` Variable, or a server-assigned id) remain unsatisfiable until Workflows exist — flag as `needs-workflow`, not as an error.
+
+### Roles and Principals (error)
+
+25. Every `roleRef` (on States and Principals) resolves to a Role defined on the Application.
+26. Every `principalRef` (on States) resolves to a Principal; a State's `principalRef` Role(s) are consistent with its `roleRefs` when both are present.
+27. Each Principal `owns` entry's `entityRef` resolves to an Entity, and any `fieldRef` resolves to a Field of that Entity.
+28. A `role-relative` Variable with `ownership: "other"` used in an Observation whose State has a `principalRef` implies at least one other Principal of the same Role owns a matching Entity (warning if none is modelled — the IDOR setup is unsatisfiable).
+
+### Workflows (error)
+
+29. Each Step has exactly one of `interactionRef` / `workflowRef`, and it resolves to an Interaction / Workflow.
+30. `observationRef`, when present, resolves to an Observation of the Step's target Interaction.
+31. Step `stepId`s are unique within a Workflow; every `goto`/`retry` Action `stepId` resolves to a step in the same Workflow, and every Action `workflowRef` resolves to a Workflow.
+32. Every runtime expression resolves: `$inputs.<name>` names a declared Workflow input; `$steps.<stepId>.…` names an earlier step (no forward or self references) and, for `.outputs.<name>`, a name that step declares; `$workflows.<id>.outputs.<name>` resolves.
+33. Each Step binding has exactly one of `from` / `value`; its `target` names a parameter, `${variable}`, or `bodyPath` of the target Interaction.
+34. A Criterion of type `regex` / `jsonpath` / `xpath` has a `context` (also enforced by schema).
+35. Every `${name}` Variable of the target Interaction with `provider: workflow` is bound by the Step (warning: unresolved workflow variable).
+36. `dependsOn` and nested `workflowRef` steps do not form a cycle.
 
 ## What is intentionally not validated here
 

@@ -20,14 +20,17 @@
       "description": "Short display name (e.g. anonymous, authenticated-user, admin).",
       "minLength": 1
     },
-    "roles": {
+    "roleRefs": {
       "type": "array",
-      "description": "Coarse principal or role labels for this state. Used to build authorization matrices (state x interaction -> disposition). Empty or omitted for anonymous/unauthenticated states.",
+      "description": "Roles active in this state, referencing Application Role objects. The rows of the authorization matrix (role x interaction -> disposition). Empty or omitted for anonymous/unauthenticated states.",
       "items": {
-        "type": "string",
-        "minLength": 1
+        "$ref": "../meta/identifier.json"
       },
       "uniqueItems": true
+    },
+    "principalRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Optional concrete acting identity (Principal) for this state, used when a specific test user matters (credentials to authenticate, ownership for IDOR). Omit for an abstract role-only state; when set, its Role(s) should be consistent with roleRefs."
     },
     "request": {
       "type": "object",

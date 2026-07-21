@@ -49,6 +49,29 @@
       },
       "minItems": 1
     },
+    "priorWorkflows": {
+      "type": "array",
+      "description": "Workflows that must have completed earlier (e.g. an authentication Workflow). A Workflow that declares producesStates covering this Interaction's required States satisfies it.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "workflowRef": {
+            "$ref": "../meta/identifier.json"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "producesState": {
+            "$ref": "../meta/identifier.json",
+            "description": "State established by the prior workflow, if applicable."
+          }
+        },
+        "required": ["workflowRef", "description"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
     "otherRequirements": {
       "type": "object",
       "description": "Additional free-form requirements not expressed as States or prior Interactions. Named otherRequirements to avoid confusion with State objects.",

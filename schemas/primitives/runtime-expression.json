@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/runtime-expression.json",
+  "title": "Runtime Expression",
+  "description": "A workflow runtime expression, adapted from Arazzo. Resolves at execution time against workflow inputs, prior step responses/outputs, and the acting principal. Roots: $inputs.<name>, $steps.<stepId>.outputs.<name>, $steps.<stepId>.response.status|.body#/ptr|.headers.<name>, $workflows.<workflowId>.outputs.<name>, $principal.id|.role|.credentialRef. A bare expression starts with $. Expressions may also be embedded inside a larger string using {$expression} interpolation (e.g. \"Bearer {$steps.login.outputs.token}\"). Distinct from Observation Variable placeholders, which use ${name}.",
+  "type": "string",
+  "minLength": 1,
+  "examples": [
+    "$inputs.email",
+    "$steps.login.outputs.token",
+    "$steps.create-order.response.body#/id",
+    "$principal.id",
+    "Bearer {$steps.login.outputs.token}"
+  ]
+}

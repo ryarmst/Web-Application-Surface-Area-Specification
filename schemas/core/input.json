@@ -29,19 +29,38 @@
     "data": {
       "$ref": "data-binding.json"
     },
+    "value": {
+      "$ref": "../primitives/json-value.json",
+      "description": "The value used for this input in this observation. May be a literal, or a string containing ${name} placeholder tokens that reference Variables declared on the Observation (e.g. \"${victimUserId}\", or \"/reports/${fuzz_id}\"). Use placeholders to document and construct requests without pinning a fixed value. Prefer placeholders and data bindings over hardcoding sensitive literals."
+    },
     "constraints": {
       "type": "object",
-      "description": "Additional observed constraints for this input in this observation.",
+      "description": "Observed constraints on the value space for this input in this observation.",
       "properties": {
+        "dataType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "uuid",
+            "datetime",
+            "url",
+            "uri",
+            "email",
+            "binary",
+            "object",
+            "array",
+            "unknown",
+            "other"
+          ]
+        },
         "valueSetRef": {
           "$ref": "../meta/identifier.json"
         },
         "pattern": {
           "$ref": "../primitives/regex.json"
-        },
-        "example": {
-          "$ref": "../primitives/json-value.json",
-          "description": "Optional example value. Prefer examples over fixed required values."
         }
       },
       "additionalProperties": true

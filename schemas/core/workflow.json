@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/workflow.json",
+  "title": "Workflow",
+  "description": "An ordered composition of Interactions (and nested Workflows) that accomplishes something — a business-specific flow or a standard flow (authentication, password reset, …). Workflows are defined at Application scope and are the prescriptive, executable layer built on the observational core: each Step instantiates an observed Interaction. Steps reference Interactions by id (not OpenAPI operations), pass data via runtime expressions, and branch via Actions. A Workflow may declare the States it produces (e.g. authentication produces an authenticated State), which decouples 'I must be logged in' from the specific flow that logs in.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "standardFlow": {
+      "type": "string",
+      "description": "Optional label marking this as a recognizable standard flow, so tooling knows which test cases to apply (e.g. token-reuse and host-header tests on a password-reset). Implementations vary too widely for a template library, so this is only a category label. Recommended values (draw from a shared vocabulary; free-form so unusual flows can still be labeled): authentication, logout, registration, password-reset, password-change, email-verification, token-refresh, mfa-enrollment, mfa-challenge, account-deletion, checkout, payment.",
+      "minLength": 1
+    },
+    "inputs": {
+      "type": "array",
+      "description": "Inputs the Workflow requires, referenced by steps as $inputs.<name>.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "../primitives/variable-name.json"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string",
+            "enum": [
+              "string", "integer", "number", "boolean", "uuid", "datetime",
+              "url", "uri", "email", "binary", "object", "array", "unknown", "other"
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "fieldRef": {
+            "$ref": "../meta/identifier.json",
+            "description": "Optional Data Model field this input corresponds to."
+          },
+          "valueSetRef": {
+            "$ref": "../meta/identifier.json"
+          }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    "dependsOn": {
+      "type": "array",
+      "description": "Workflows that must have executed before this one. Prefer decoupling via producesStates / State preconditions where possible.",
+      "items": {
+        "$ref": "../meta/identifier.json"
+      },
+      "uniqueItems": true
+    },
+    "steps": {
+      "type": "array",
+      "description": "Ordered steps. Execution follows array order unless an Action redirects flow.",
+      "minItems": 1,
+      "items": {
+        "$ref": "workflow-step.json"
+      }
+    },
+    "producesStates": {
+      "type": "array",
+      "description": "States established by a successful run of this Workflow (e.g. an authenticated State). Any Interaction whose preconditions require such a State can be satisfied by running this Workflow.",
+      "items": {
+        "$ref": "../meta/identifier.json"
+      },
+      "uniqueItems": true
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Named workflow results, each a runtime expression usually over step outputs (e.g. { \"orderId\": \"$steps.create-order.outputs.id\" }).",
+      "additionalProperties": {
+        "$ref": "../primitives/runtime-expression.json"
+      }
+    },
+    "onSuccess": {
+      "type": "array",
+      "description": "Default success Actions inherited by steps that do not define their own.",
+      "items": {
+        "$ref": "action.json"
+      }
+    },
+    "onFailure": {
+      "type": "array",
+      "description": "Default failure Actions inherited by steps that do not define their own.",
+      "items": {
+        "$ref": "action.json"
+      }
+    }
+  },
+  "required": ["id", "description", "name", "steps"],
+  "additionalProperties": false
+}

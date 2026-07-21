@@ -27,9 +27,9 @@
       "$ref": "../meta/reference.json",
       "description": "Reference to a Form document when not inlined."
     },
-    "environmentRef": {
-      "$ref": "../meta/reference.json",
-      "description": "The single Environment where this Interface is reachable. An Interface is bound to exactly one Environment; the same surface exposed in a second Environment (e.g. staging) is a separate Interface. Target URL regexes on the Environment define strict scope; target baseUrl supports request construction."
+    "targetScopeRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Identifier of the single Application Target Scope where this Interface is reachable. An Interface is bound to exactly one Target Scope; the same surface reached at a different origin (e.g. staging) is a separate Interface. The Target Scope urlRegex defines strict scope; its baseUrl supports request construction."
     },
     "states": {
       "type": "array",
@@ -79,7 +79,7 @@
       }
     }
   },
-  "required": ["id", "description", "name", "environmentRef"],
+  "required": ["id", "description", "name", "targetScopeRef"],
   "anyOf": [
     {
       "required": ["form"]

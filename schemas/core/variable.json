@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/core/variable.json",
+  "title": "Variable",
+  "description": "A named runtime placeholder used to construct a request without pinning a fixed value. Declared on an Observation and referenced from value strings via the ${name} token. Variables express injection/fuzzing points, values that only a prior step can supply, resources defined relative to the acting principal (e.g. another user's id for IDOR testing), and freshly generated values. The provider tells automation how to resolve the placeholder at run time.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "$ref": "../primitives/variable-name.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provider": {
+      "type": "string",
+      "description": "How the value is resolved at run time. fuzz: an injection point exercised with a range of payloads. workflow: supplied by the output of a prior step, resolved by a Workflow Step binding (see workflow.json). role-relative: a value defined relative to the acting Principal, e.g. an id owned by a different Principal for authorization/IDOR testing (use the ownership field to say self vs other). generated: freshly generated per run (e.g. a unique email at signup). external: supplied from outside the graph (tester input, configuration).",
+      "enum": ["fuzz", "workflow", "role-relative", "generated", "external"]
+    },
+    "ownership": {
+      "type": "string",
+      "description": "For role-relative variables: whether the value refers to a resource owned by the acting Principal (self), a different Principal (other), or is unconstrained (any). Drives IDOR test setup against Principal.owns.",
+      "enum": ["self", "other", "any"]
+    },
+    "dataType": {
+      "type": "string",
+      "enum": [
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "uuid",
+        "datetime",
+        "url",
+        "uri",
+        "email",
+        "binary",
+        "object",
+        "array",
+        "unknown",
+        "other"
+      ]
+    },
+    "fieldRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Optional Data Model Field this variable draws from or targets (e.g. victimUserId -> acme:shop:data:User.id), so variable values participate in data-flow tracing."
+    },
+    "valueSetRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Optional Value Set constraining the values this variable may take."
+    },
+    "pattern": {
+      "$ref": "../primitives/regex.json",
+      "description": "Optional pattern describing the value space (useful for fuzzing scope)."
+    },
+    "example": {
+      "$ref": "../primitives/json-value.json",
+      "description": "Optional illustrative value. Not authoritative; the provider supplies the real value at run time."
+    }
+  },
+  "required": ["name", "provider"],
+  "additionalProperties": false
+}

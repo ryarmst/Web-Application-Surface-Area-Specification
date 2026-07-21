@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/target-scope.json",
   "title": "Target Scope",
-  "description": "A concrete network target where an Environment is reachable. Scope matching uses urlRegex; hostname, port, scheme, tls, and protocol document observed transport characteristics.",
+  "description": "A named, concrete network origin where an Application is reachable (e.g. production-api, staging-api). Defined at Application scope and referenced by an Interface via targetScopeRef. Scope matching uses urlRegex; baseUrl is the authoritative origin for request construction; hostname, port, scheme, tls, and protocol document observed transport characteristics.",
   "type": "object",
   "properties": {
     "id": {

@@ -21,10 +21,12 @@ Schema: `schemas/meta/identifier.json`
 | Kind | Pattern | Example |
 | --- | --- | --- |
 | Application | `org:app` | `acme:shop` |
-| Environment | `org:app:env:name` | `acme:shop:env:production` |
-| Target | `org:app:env:name:target` | `acme:shop:env:production:api` |
+| Target Scope | `org:app:target:name` | `acme:shop:target:production` |
 | Interface | `org:app:iface:name` | `acme:shop:iface:rest-api` |
 | State | `org:app:state:name` | `acme:shop:state:admin` |
+| Role | `org:app:role:name` | `acme:shop:role:admin` |
+| Principal | `org:app:principal:name` | `acme:shop:principal:customer-a` |
+| Workflow | `org:app:workflow:name` | `acme:shop:workflow:login` |
 | Interaction | `org:app:iface:name:interaction` | `acme:shop:iface:rest-api:create-order` |
 | Observation | `…:interaction:obs:name` | `acme:shop:iface:rest-api:create-order:obs:default` |
 | Entity | `org:app:data:Entity` | `acme:shop:data:Order` |
@@ -59,11 +61,15 @@ Schema: `schemas/meta/reference.json`
 
 Most collections accept either inline objects or `*Refs`:
 
+- `targetScopes` / `targetScopeRefs`
 - `interfaces` / `interfaceRefs`
 - `interactions` / `interactionRefs`
 - `states` / `stateRefs`
+- `roles` / `roleRefs`
+- `principals` / `principalRefs`
+- `workflows` / `workflowRefs`
 - `dataModel` / `dataModelRef`
 
 Prefer references for anything shared or large — States especially, since the same principal is typically reused across Interfaces. Inline is acceptable for small, single-app-only objects while authoring.
 
-The Interface `environmentRef` is a single reference, not a collection: an Interface is bound to exactly one Environment.
+The Interface `targetScopeRef` is a single identifier, not a collection: an Interface is bound to exactly one Application Target Scope.
