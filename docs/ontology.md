@@ -1,6 +1,6 @@
 # Ontology
 
-This document defines the WASMS object model for version 0.1.0.
+This document defines the WASMS object model for version 0.3.0.
 
 ## Application
 
@@ -183,4 +183,4 @@ Statuses: `observed` | `confirmed` | `refuted` | `unknown` | `outdated`
 
 ## Technology
 
-Shared library object (`library:technology:…`) with optional vendor/version. Applications and Interfaces reference Technologies by id. The library content itself is out of scope for 0.1; only the schema is defined.
+Shared library object (`library:technology:…`) with optional vendor/version. Applications and Interfaces reference Technologies by id. The library content itself is not yet seeded; only the schema is defined.

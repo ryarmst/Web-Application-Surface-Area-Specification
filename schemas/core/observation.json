@@ -17,15 +17,7 @@
     },
     "stateRef": {
       "$ref": "../meta/identifier.json",
-      "description": "Primary State in which this observation was made. MUST resolve to a State available on the owning Interface."
-    },
-    "stateRefs": {
-      "type": "array",
-      "description": "Additional States active during this observation.",
-      "items": {
-        "$ref": "../meta/identifier.json"
-      },
-      "uniqueItems": true
+      "description": "The State in which this observation was made. Required: every request happens in some State, including anonymous. MUST resolve to a State available on the owning Interface. There is no plural form — an observation is made under exactly one State; a distinct combination of conditions is a distinct State (States are never merged)."
     },
     "disposition": {
       "type": "string",
@@ -90,7 +82,7 @@
       "additionalProperties": true
     }
   },
-  "required": ["id", "description"],
+  "required": ["id", "description", "stateRef"],
   "anyOf": [
     { "required": ["inputs"] },
     { "required": ["outputs"] },

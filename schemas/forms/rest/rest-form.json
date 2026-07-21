@@ -42,7 +42,7 @@
     },
     "basePath": {
       "type": "string",
-      "description": "Optional documented base path segment common to interactions. Target matching still uses Environment urlRegex.",
+      "description": "Optional documented base path segment common to interactions. Target matching still uses the Target Scope urlRegex; concrete requests use the Target Scope baseUrl.",
       "pattern": "^/"
     }
   },

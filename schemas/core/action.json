@@ -17,12 +17,12 @@
     },
     "stepId": {
       "type": "string",
-      "description": "Target step for goto/retry within the current workflow.",
+      "description": "Target step within the current workflow. For goto, the step to jump to. For retry, the step to re-execute; omit to retry the current step (the default).",
       "minLength": 1
     },
     "workflowRef": {
       "$ref": "../meta/identifier.json",
-      "description": "Target workflow for goto/retry, when transferring to another workflow."
+      "description": "Target workflow for goto, when transferring to another workflow. Mutually exclusive with stepId."
     },
     "retryAfter": {
       "type": "number",
@@ -50,9 +50,9 @@
         "required": ["type"]
       },
       "then": {
-        "anyOf": [
-          { "required": ["stepId"] },
-          { "required": ["workflowRef"] }
+        "oneOf": [
+          { "required": ["stepId"], "not": { "required": ["workflowRef"] } },
+          { "required": ["workflowRef"], "not": { "required": ["stepId"] } }
         ]
       }
     }

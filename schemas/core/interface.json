@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interface.json",
   "title": "Interface",
-  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to one or more Environments/Targets. An Interface declares Contexts and contains Interactions. REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
+  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to a single Target Scope. An Interface declares the States available to it and contains Interactions. REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
   "type": "object",
   "properties": {
     "id": {

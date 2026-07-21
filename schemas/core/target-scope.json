@@ -18,7 +18,7 @@
     },
     "baseUrl": {
       "$ref": "../primitives/url.json",
-      "description": "Authoritative origin (and optional base path) used to construct concrete requests, e.g. https://api.acme.com. Interaction representation paths are resolved relative to this. Required in practice for automation; urlRegex remains the scope filter. When an Environment lists multiple targets they are alternative reachable origins for the same surface; automation may use any, defaulting to the first."
+      "description": "Authoritative origin (and optional base path) used to construct concrete requests, e.g. https://api.acme.com. Interaction representation paths are resolved relative to this. Required in practice for automation; urlRegex remains the scope filter. An Interface binds to exactly one Target Scope via targetScopeRef; when an Application defines several, they are alternative named origins (production-api, staging-api, …)."
     },
     "hostname": {
       "$ref": "../primitives/hostname.json"

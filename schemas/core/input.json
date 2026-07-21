@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/input.json",
   "title": "Input",
-  "description": "An observed or accepted input within an Observation. Prefer linking to representation parameters by name and to the Data Model via data bindings rather than hardcoding concrete values.",
+  "description": "A value at a wire location, carrying its location/purpose, a value source, and optional Data Model binding. A per-Form transformer realizes it on the wire. Used in two places: within an Observation (a value supplied for a representation parameter in that observation) and within a State's request shaping (an ambient value — e.g. an Authorization header — applied to every request made in that State). In an Observation, `parameter` links to a representation parameter and `location` may be omitted (inherited from the parameter); in a State, `location` is given directly and `parameter` is unused.",
   "type": "object",
   "properties": {
     "id": {
@@ -14,12 +14,21 @@
     },
     "name": {
       "type": "string",
-      "description": "Input name. For REST, usually matches a representation parameter name.",
+      "description": "Input name. For REST, usually the parameter, header, or cookie name.",
+      "minLength": 1
+    },
+    "location": {
+      "$ref": "../primitives/parameter-location.json",
+      "description": "Where this value sits on the wire (path, query, header, cookie, body). Optional in an Observation when `parameter` supplies it; give it directly for State request-shaping Inputs."
+    },
+    "bodyPath": {
+      "type": "string",
+      "description": "For location=body, addresses an individual field within a structured body: a JSON Pointer, a form-urlencoded field name, or a multipart part name. Omit when the value is the whole body.",
       "minLength": 1
     },
     "parameter": {
       "type": "string",
-      "description": "Name of the Form representation parameter this input corresponds to.",
+      "description": "Name of the Form representation parameter this input corresponds to (Observation use).",
       "minLength": 1
     },
     "required": {
@@ -27,11 +36,16 @@
       "default": false
     },
     "data": {
-      "$ref": "data-binding.json"
+      "$ref": "data-binding.json",
+      "description": "Binding to a Data Model field. In a State, a fieldRef binding is how a dynamic value (e.g. a session token produced by a login Workflow that writes that field) is populated at execution time by the transformer/executor."
     },
     "value": {
       "$ref": "../primitives/json-value.json",
-      "description": "The value used for this input in this observation. May be a literal, or a string containing ${name} placeholder tokens that reference Variables declared on the Observation (e.g. \"${victimUserId}\", or \"/reports/${fuzz_id}\"). Use placeholders to document and construct requests without pinning a fixed value. Prefer placeholders and data bindings over hardcoding sensitive literals."
+      "description": "A literal value, or a string containing ${name} Observation-Variable placeholders (e.g. \"${victimUserId}\") or {$expression} runtime-expression interpolation (e.g. \"Bearer {$steps.login.outputs.token}\"). Mutually exclusive with `from`."
+    },
+    "from": {
+      "$ref": "../primitives/runtime-expression.json",
+      "description": "A runtime expression producing the value. In a State this is typically over the acting identity, e.g. $principal.credential.secretRef. Mutually exclusive with `value`."
     },
     "constraints": {
       "type": "object",
@@ -67,5 +81,23 @@
     }
   },
   "required": ["description", "name"],
+  "not": {
+    "required": ["value", "from"]
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["bodyPath"]
+      },
+      "then": {
+        "properties": {
+          "location": {
+            "const": "body"
+          }
+        },
+        "required": ["location"]
+      }
+    }
+  ],
   "additionalProperties": false
 }

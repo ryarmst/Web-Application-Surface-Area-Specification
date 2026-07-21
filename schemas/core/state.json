@@ -34,51 +34,13 @@
     },
     "request": {
       "type": "object",
-      "description": "How requests are shaped while in this state. Supports request construction: automation applies these headers and cookies when exercising Interactions under this State.",
+      "description": "How requests are shaped while in this state. Supports request construction: automation applies these Inputs when exercising Interactions under this State. Each Input names a location (typically header or cookie) and supplies its value as a literal, a runtime expression (from, e.g. $principal.credential.secretRef), or a Data Model binding (data.fieldRef) resolved at execution time by the transformer/executor — for example a session token that a login Workflow writes to that field. Fully listed here; States are not merged, so each State restates the Inputs it needs.",
       "properties": {
-        "headers": {
+        "inputs": {
           "type": "array",
-          "description": "Headers applied to requests in this state (e.g. Authorization, X-CSRF-Token). Fully listed here; States are not merged, so each State restates the headers it needs.",
+          "description": "Ambient request-shaping Inputs (e.g. an Authorization header, a CSRF cookie). Uses the shared Input object; set location to header/cookie/etc. and give the name and value source.",
           "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "$ref": "../primitives/header-name.json"
-              },
-              "description": {
-                "type": "string"
-              },
-              "required": {
-                "type": "boolean",
-                "default": false
-              },
-              "fieldRef": {
-                "$ref": "../meta/identifier.json",
-                "description": "Optional Data Model field whose value populates this header (e.g. a session token produced by login)."
-              }
-            },
-            "required": ["name"],
-            "additionalProperties": false
-          }
-        },
-        "cookies": {
-          "type": "array",
-          "description": "Cookies applied to requests in this state.",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "$ref": "../primitives/cookie-name.json"
-              },
-              "description": {
-                "type": "string"
-              },
-              "fieldRef": {
-                "$ref": "../meta/identifier.json"
-              }
-            },
-            "required": ["name"],
-            "additionalProperties": false
+            "$ref": "input.json"
           }
         }
       },

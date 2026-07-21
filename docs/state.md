@@ -18,15 +18,15 @@ The previous model let contextual defaults cascade Application → Interface →
   "roleRefs": ["acme:shop:role:customer"],
   "principalRef": "acme:shop:principal:customer-a",
   "request": {
-    "headers": [
+    "inputs": [
       {
         "name": "Authorization",
-        "description": "Bearer token issued by login.",
+        "description": "Bearer session token issued by login.",
+        "location": "header",
         "required": true,
-        "fieldRef": "acme:shop:data:Session.token"
+        "data": { "fieldRef": "acme:shop:data:Session.token", "role": "read" }
       }
-    ],
-    "cookies": []
+    ]
   },
   "attributes": {
     "authMechanism": "bearer-jwt",
@@ -37,8 +37,16 @@ The previous model let contextual defaults cascade Application → Interface →
 
 - `roleRefs` — the Roles active in this state, referencing Application [Role](roles-and-principals.md) objects. The axis of an authorization matrix. Omit/empty for anonymous.
 - `principalRef` — optional concrete acting identity ([Principal](roles-and-principals.md)) when a specific test user matters (credentials, ownership for IDOR). Omit for an abstract role-only state.
-- `request.headers` / `request.cookies` — what automation applies to requests in this state (supports request construction). Fully listed; not merged.
+- `request.inputs` — ambient request-shaping [Inputs](forms.md#body-form-and-multipart-parameters) applied to every request in this state (an Authorization header, a CSRF cookie). Each Input names a `location` and supplies its value in one of three ways: a literal `value`, a runtime expression `from` (e.g. `$principal.credential.secretRef` for a static credential), or a `data.fieldRef` the executor resolves at run time (e.g. a session token a login Workflow writes to `Session.token`). Fully listed; not merged.
 - `attributes` — free-form for everything else: auth mechanism, session properties, feature flags, localization, proxy/edge behaviour. Adopt keys as needed.
+
+### Populating a value
+
+The three value sources cover the common cases:
+
+- **Static credential** (API key, basic auth): `from: "$principal.credential.secretRef"`.
+- **Dynamic session token** (issued by login): bind `data.fieldRef` to the field a login [Workflow](workflows.md) produces (e.g. `Session.token`); the executor injects the live value. This is the bridge from Principal credentials → Workflow outputs → the header sent on every subsequent request.
+- **Fixed value**: a literal `value` (may embed `${var}` or `{$expr}`).
 
 A State may be a pure role abstraction (`roleRefs` only, no `principalRef` and no `request`): "acting as this role; the runtime supplies credentials." Add a `principalRef` when you need a specific identity — for example the two same-role Principals an IDOR test compares.
 
@@ -48,7 +56,7 @@ A State may be a pure role abstraction (`roleRefs` only, no `principalRef` and n
 | --- | --- | --- |
 | Application | `states` / `stateRefs` | Shared States reused across Interfaces |
 | Interface | `states` / `stateRefs` | States available on this Interface |
-| Observation | `stateRef` / `stateRefs` | State the observation was made under |
+| Observation | `stateRef` (required) | The single State the observation was made under |
 | Precondition | `statesAnyOf` / `statesAllOf` | States required to attempt the Interaction |
 | Outcome | `producesState` / `clearsState` | State established or cleared (e.g. login / logout) |
 

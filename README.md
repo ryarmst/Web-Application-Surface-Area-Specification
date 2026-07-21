@@ -78,4 +78,4 @@ All schemas use **JSON Schema draft 2020-12**. Validate documents against the sc
 ## Relationship to other specs
 
 - **OpenAPI** — not compatible by design. WASMS may reuse useful ideas (parameter `in`, path templates) but remains observational and Form-agnostic.
-- **Arazzo** — workflows are out of scope for 0.1. Preconditions and Interaction identifiers are shaped so sequenced workflows can be added later without redesigning the core.
+- **Arazzo** — the direct inspiration for the Workflow layer (added in 0.3.0). WASMS Steps target `interactionRef`s instead of OpenAPI operations, and add a `$principal` expression root; see [docs/workflows.md](docs/workflows.md).

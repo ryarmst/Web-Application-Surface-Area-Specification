@@ -19,6 +19,8 @@ Roles are **flat by design — there is no inheritance hierarchy.** Applications
 
 Roles are the **rows of the authorization matrix**: an Observation's State names one or more Roles via `roleRefs`, and reading disposition per Role per Interaction across the graph yields the matrix.
 
+A State usually names a single Role. When it lists several `roleRefs`, they are read as a **conjunction** — an actor holding *all* of them — and the Observation's `disposition` applies to that role-set as a unit. For clean matrix rows, prefer the minimal Role(s) that actually gate the Interaction; model "an actor with roles X and Y" as multiple `roleRefs` only when both are genuinely required.
+
 ## Principal
 
 A Principal is a concrete acting identity used in testing — usually a test user account, sometimes a service account or API client. It carries roles, optional credentials, and an ownership list.

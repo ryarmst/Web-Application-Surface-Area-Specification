@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/primitives/parameter-location.json",
+  "title": "Parameter Location",
+  "description": "Where a value sits on the wire, as an abstract purpose that a per-Form transformer realizes concretely. The vocabulary is HTTP/REST-shaped because the web entry point is HTTP; other Forms map it (e.g. a GraphQL variable or a WebSocket message field is body/body with a path). Shared by REST parameter `in`, Observation Input `location`, and State request-shaping Inputs.",
+  "type": "string",
+  "enum": ["path", "query", "header", "cookie", "body"]
+}

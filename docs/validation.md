@@ -28,7 +28,7 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 ### Referential integrity (error)
 
 1. Every `*Ref` / `*Refs` identifier and every inline reference `id` resolves to an object of the expected kind somewhere in the graph.
-2. `Observation.stateRef` / `stateRefs` resolve to a State available on the Interaction's Interface (inline `states` or `stateRefs`, including Application-level shared States pulled in by `stateRefs`).
+2. `Observation.stateRef` (required) resolves to a State available on the Interaction's Interface (inline `states` or `stateRefs`, including Application-level shared States pulled in by `stateRefs`). Every Observation names exactly one State.
 3. `Precondition.statesAnyOf` / `statesAllOf` resolve to States available on the Interface.
 4. `stateRef`, `producesState`, `clearsState`, `producesState` (precondition prior-interactions) all resolve to declared States.
 5. `entityRef` resolves to an Entity; every `fieldRef` resolves to a Field, and its `Entity.` prefix matches an existing Entity id.
@@ -61,7 +61,7 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 20. Fields marked `identifier: true` are referenced by at least one binding with `role: identifier`.
 21. An Observation has at least one of `inputs`, `outputs`, `outcomes`, or `disposition` (also enforced by schema).
 22. Sensitive fields (`sensitive: true`) that appear in Outputs are flagged for review.
-23. `bodyPath` is only present on parameters with `in: "body"` (also flagged under Form rules).
+23. An Input has at most one value source (`value` or `from`, not both); its `bodyPath` is only present with `location: "body"`; a State request-shaping Input has a `location` (typically `header` or `cookie`) and a value source or `data` binding.
 
 ### Executability (warning)
 
@@ -69,7 +69,7 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 
 ### Roles and Principals (error)
 
-25. Every `roleRef` (on States and Principals) resolves to a Role defined on the Application.
+25. Every `roleRefs` entry (on States and Principals) resolves to a Role defined on the Application.
 26. Every `principalRef` (on States) resolves to a Principal; a State's `principalRef` Role(s) are consistent with its `roleRefs` when both are present.
 27. Each Principal `owns` entry's `entityRef` resolves to an Entity, and any `fieldRef` resolves to a Field of that Entity.
 28. A `role-relative` Variable with `ownership: "other"` used in an Observation whose State has a `principalRef` implies at least one other Principal of the same Role owns a matching Entity (warning if none is modelled — the IDOR setup is unsatisfiable).

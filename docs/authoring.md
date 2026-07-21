@@ -1,6 +1,6 @@
 # Authoring guide
 
-How to map an application with WASMS 0.1 (JSON only).
+How to map an application with WASMS 0.3.0 (JSON only).
 
 ## Suggested workflow
 
@@ -78,21 +78,22 @@ Do not fork Interactions for every input combination. Add Observations:
 
 Document a request with abstract values by declaring **Variables** on the Observation and referencing them from Input `value`s with `${name}`. The `provider` tells later automation how to resolve each placeholder.
 
-IDOR: a `customer` role reading another customer's record. The role is a State (no concrete credentials restated); the victim's id is a `role-relative` variable; the result is `denied`.
+IDOR: `customer-b` (a `customer`) reading `customer-a`'s record. The State names a concrete Principal (`principalRef`); the victim's id is a `role-relative` variable with `ownership: "other"`; the result is `denied` (if it were `allowed`, that is the finding).
 
 ```json
 {
   "id": "acme:shop:iface:rest-api:get-user:obs:idor",
-  "description": "Customer reads another customer's record.",
-  "stateRef": "acme:shop:state:customer",
-  "when": { "target": "other-user" },
+  "description": "customer-b reads customer-a's record.",
+  "stateRef": "acme:shop:state:customer-b",
+  "when": { "target": "other-owner" },
   "variables": [
     {
       "name": "victimUserId",
       "provider": "role-relative",
+      "ownership": "other",
       "dataType": "uuid",
       "fieldRef": "acme:shop:data:User.id",
-      "description": "Id of a record owned by a different customer."
+      "description": "Id of a record owned by a different customer (e.g. customer-a's)."
     }
   ],
   "inputs": [

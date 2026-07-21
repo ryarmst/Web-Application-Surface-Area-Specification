@@ -67,13 +67,13 @@ Use a **Data Binding** wherever wire data corresponds to model data:
 | Observation Input `data` | Variant-specific binding |
 | Observation Output `data` | Returned value → field |
 | Outcome `entityRef` / `fieldRefs` | Effect target |
-| State `request.headers[].fieldRef` / `cookies[].fieldRef` | Ambient header/cookie value → field |
+| State `request.inputs[].data` | Ambient header/cookie value → field |
 
 Roles: `read`, `write`, `read-write`, `identifier`, `filter`, `unknown`.
 
-### Auth token flow (single-step)
+### Auth token flow
 
-A login Observation's Output binds to a field (e.g. `Session.token` with `role: write`); a State's `request.headers[].fieldRef` binds that same field into the `Authorization` header. Joining on `fieldRef` shows the login-issued value flowing into later authenticated requests. Multi-step propagation and value hand-off between interactions are deferred to Workflows; the bindings here express the single-step correspondence.
+A login Observation's Output binds to a field (e.g. `Session.token` with `role: write`); a State's `request.inputs[]` Authorization header binds that same field via `data.fieldRef`. Joining on `fieldRef` shows the login-issued value flowing into later authenticated requests, and tells an executor which produced value to inject. Multi-step propagation is orchestrated by [Workflows](workflows.md) (a login Workflow produces the field and the authenticated State); the bindings here express the single-step correspondence.
 
 ## Path parameters
 

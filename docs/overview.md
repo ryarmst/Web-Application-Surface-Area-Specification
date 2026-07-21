@@ -1,6 +1,6 @@
 # Overview
 
-WASMS (Web Application Surface Area Specification) describes the externally observable surface of a web application so humans (and later tools) can map, analyze, and exercise it.
+WASMS (Web Application Surface Mapping Specification) describes the externally observable surface of a web application so humans (and later tools) can map, analyze, and exercise it.
 
 ## Why not a sitemap or OpenAPI?
 

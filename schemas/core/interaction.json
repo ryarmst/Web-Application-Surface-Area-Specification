@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interaction.json",
   "title": "Interaction",
-  "description": "An observable capability or unit of externally observable behavior on an Interface. The Interaction owns its Form-specific representation (sufficiently detailed to be executable) and one or more Observations describing Inputs, Outputs, and Outcomes under specific Contexts. Separate Interfaces (e.g. REST vs GraphQL) MUST use separate Interactions even when capabilities are equivalent.",
+  "description": "An observable capability or unit of externally observable behavior on an Interface. The Interaction owns its Form-specific representation (sufficiently detailed to be executable) and one or more Observations describing Inputs, Outputs, and Outcomes under specific States. Separate Interfaces (e.g. REST vs GraphQL) MUST use separate Interactions even when capabilities are equivalent.",
   "type": "object",
   "properties": {
     "id": {
@@ -57,7 +57,7 @@
     },
     "observations": {
       "type": "array",
-      "description": "Observed Input/Context → Output/Outcome sets. Use multiple observations to capture behavioral variants.",
+      "description": "Observed Input/State → Output/Outcome sets. Use multiple observations to capture behavioral variants.",
       "minItems": 1,
       "items": {
         "$ref": "observation.json"

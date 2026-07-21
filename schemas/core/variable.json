@@ -59,5 +59,16 @@
     }
   },
   "required": ["name", "provider"],
+  "allOf": [
+    {
+      "if": {
+        "properties": { "provider": { "const": "role-relative" } },
+        "required": ["provider"]
+      },
+      "then": {
+        "required": ["ownership"]
+      }
+    }
+  ],
   "additionalProperties": false
 }

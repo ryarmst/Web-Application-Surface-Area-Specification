@@ -83,12 +83,14 @@ Adapted from Arazzo; resolved at execution time. Bare form starts with `$`; embe
 | `$steps.<stepId>.response.body#/ptr` | A value in an earlier response body (JSON Pointer) |
 | `$steps.<stepId>.response.headers.<name>` | A response header of an earlier step |
 | `$workflows.<workflowId>.outputs.<name>` | Output of a depended-upon workflow |
-| `$principal.id` / `$principal.role` / `$principal.credentialRef` | The acting identity from the step's State |
+| `$principal.id` / `$principal.username` / `$principal.roleRefs` / `$principal.credential.secretRef` | The acting identity from the step's State (fields match `principal.json`) |
 | `$statusCode`, `$response`, `$request` | The current step's response/request (in criteria) |
 
 ## Criteria
 
 A Criterion asserts a condition. `type` is `simple` (operators `==`, `!=`, `<`, `>`, `<=`, `>=`, `&&`, `||`), `regex`, `jsonpath`, or `xpath`. `context` (a runtime expression selecting what to evaluate) is required for `regex`/`jsonpath`/`xpath`. All criteria in a list must hold.
+
+Inside a step's `successCriteria`, the shorthand roots `$statusCode`, `$response`, `$request`, `$url`, and `$method` refer to **that step's own** exchange (equivalent to `$steps.<thisStep>…`). Use the full `$steps.<other>…` form to reference an earlier step.
 
 ## Control flow
 
@@ -103,6 +105,8 @@ Defaults: a successful step proceeds to the next; a failed step fails the workfl
 ## Workflows and Interactions
 
 Workflows and Interactions are **separate but interoperable** schemas. Both can establish States (Interactions via `outcome.producesState`, Workflows via `producesStates`), and a `precondition` may name `priorWorkflows` as well as `priorInteractions`. This gives the "a workflow is one more capability that accomplishes something" feel without collapsing the two shapes into one object.
+
+**Precedence when expressing prerequisites:** prefer required **States** (`preconditions.statesAllOf`) — any Interaction outcome or Workflow that `producesStates` the required State satisfies it, which keeps the requirement decoupled from a specific flow. Use `priorInteractions` / `priorWorkflows` only when a specific prior step matters and no State captures it. Workflow `dependsOn` is for whole-workflow ordering, not per-Interaction gating.
 
 ## Relationship to Arazzo
 
