@@ -51,6 +51,6 @@ Future work for WASMS. Not scheduled; listed to guide design continuity.
 
 - [x] End-to-end fictional SPA Application under `examples/simple-spa`
 - [x] Static graph explorer, request composer, and guided tutorial
-- [ ] Browser loader for multi-file graphs and Reference URI resolution
+- [x] Browser loader for multi-file graphs by object id (explorer); URI-based folder resolution still open
 - [ ] Mapping cookbook (auth code flows, file upload, SSE, …)
 - [ ] Versioning and compatibility policy beyond 0.3.0

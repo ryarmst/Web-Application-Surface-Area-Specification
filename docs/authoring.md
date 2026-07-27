@@ -4,23 +4,23 @@ How to map an application with WASMS 0.3.0 (JSON only).
 
 ## Suggested workflow
 
-1. Create the Application document (`org:app`).
-2. Define Target Scopes (URL regex for scope, `baseUrl` for execution, port, scheme, TLS, protocol).
-3. Draft the Data Model entities/fields you already know; extend as you explore.
-4. Add Value Sets for observed enums.
-5. Define Roles and Principals, then States that reference them (`roleRefs`, optional `principalRef`). Put shared ones at Application scope. A State can be a pure role abstraction (`roleRefs` only) when you don't want to restate concrete credentials.
-6. Create one Interface per distinct Form/surface **per Target Scope** (REST API, GraphQL, …), each with a single `targetScopeRef` and its available States.
-7. For each observed capability, add an Interaction with:
+1. Create the Application document (`org:app`) with Reference arrays only (`targetScopeRefs`, `interfaceRefs`, …).
+2. Create Target Scope documents and list them from the Application.
+3. Draft Entity documents and a Data Model that references them; extend as you explore.
+4. Add Value Set documents for observed enums.
+5. Define Role and Principal documents, then State documents that reference them (`roleRefs`, optional `principalRef`). List shared States from the Application. A State can be a pure role abstraction (`roleRefs` only) when you don't want to restate concrete credentials.
+6. Create a Form document and one Interface document per distinct Form/surface **per Target Scope**, each with `formRef`, a single `targetScopeRef`, and `stateRefs` / `interactionRefs`.
+7. For each observed capability, create an Interaction document with:
    - representation (executable shape)
    - preconditions (required States / prior interactions)
    - one or more observations (stateRef + disposition, plus inputs/outputs/outcomes)
-8. Attach Findings where you observe behavioral states (CORS, CSRF posture, …).
+8. Attach Findings as separate documents and reference them where needed.
 9. Reference Technologies from the shared library schema (library files come later).
-10. Compose multi-step flows as [Workflows](workflows.md) at Application scope once the Interactions they use exist.
+10. Compose multi-step flows as Workflow documents referenced from the Application once the Interactions they use exist.
 
 ## File layout
 
-See [overview.md](overview.md) for a recommended multi-file tree. Prefer one Interaction per file once an Interface grows.
+See [overview.md](overview.md) for a recommended multi-file tree. Every shared object is its own document; parents hold References only. Prefer one Interaction per file once an Interface grows.
 
 ## Minimal Interaction checklist (REST)
 

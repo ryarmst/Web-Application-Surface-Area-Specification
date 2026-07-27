@@ -27,8 +27,8 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 
 ### Referential integrity (error)
 
-1. Every `*Ref` / `*Refs` identifier and every inline reference `id` resolves to an object of the expected kind somewhere in the graph.
-2. `Observation.stateRef` (required) resolves to a State available on the Interaction's Interface (inline `states` or `stateRefs`, including Application-level shared States pulled in by `stateRefs`). Every Observation names exactly one State.
+1. Every `*Ref` / `*Refs` identifier resolves to an object of the expected kind somewhere in the graph.
+2. `Observation.stateRef` (required) resolves to a State available on the Interaction's Interface (`stateRefs`, including Application-level shared States pulled in by Interface `stateRefs`). Every Observation names exactly one State.
 3. `Precondition.statesAnyOf` / `statesAllOf` resolve to States available on the Interface.
 4. `stateRef`, `producesState`, `clearsState`, `producesState` (precondition prior-interactions) all resolve to declared States.
 5. `entityRef` resolves to an Entity; every `fieldRef` resolves to a Field, and its `Entity.` prefix matches an existing Entity id.
@@ -45,7 +45,7 @@ A graph is well-formed when all of the following hold. Severity is a suggested d
 
 ### Interface / target scope (error)
 
-13. An Interface has exactly one `targetScopeRef`, and it resolves to a Target Scope defined on the Application (`targetScopes` or `targetScopeRefs`).
+13. An Interface has exactly one `targetScopeRef`, and it resolves to a Target Scope listed on the Application (`targetScopeRefs`).
 14. The referenced Target Scope has a `baseUrl` (warning if absent: the graph is descriptive but not executable for that surface).
 
 ### Variables and placeholders (error)

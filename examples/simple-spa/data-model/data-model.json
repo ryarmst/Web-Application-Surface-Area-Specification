@@ -1,0 +1,22 @@
+{
+  "id": "acme:store:data",
+  "description": "Business entities visible through the storefront.",
+  "entityRefs": [
+    {
+      "id": "acme:store:data:User",
+      "uri": "entities/user.json"
+    },
+    {
+      "id": "acme:store:data:Product",
+      "uri": "entities/product.json"
+    },
+    {
+      "id": "acme:store:data:CartItem",
+      "uri": "entities/cartitem.json"
+    },
+    {
+      "id": "acme:store:data:Session",
+      "uri": "entities/session.json"
+    }
+  ]
+}

@@ -32,7 +32,7 @@ Shared objects (especially Technologies, and often Entities/Value Sets) are refe
 }
 ```
 
-A typical application tree:
+A typical application tree (refs only — no embedded object bodies):
 
 ```
 apps/acme-shop/

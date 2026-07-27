@@ -1,0 +1,76 @@
+{
+  "id": "acme:store:iface:rest-api:list-products",
+  "name": "List products",
+  "description": "Search or browse the public product catalog.",
+  "representation": {
+    "formType": "rest",
+    "method": "GET",
+    "path": "/products",
+    "parameters": [
+      {
+        "name": "category",
+        "in": "query",
+        "description": "Optional category filter.",
+        "dataType": "string",
+        "valueSetRef": "acme:store:values:product-category",
+        "data": {
+          "fieldRef": "acme:store:data:Product.category",
+          "role": "filter"
+        }
+      }
+    ],
+    "responseContentTypes": [
+      "application/json"
+    ],
+    "operationId": "listProducts"
+  },
+  "observations": [
+    {
+      "id": "acme:store:iface:rest-api:list-products:obs:anonymous",
+      "description": "Anonymous catalog browsing with an optional category.",
+      "stateRef": "acme:store:state:anonymous",
+      "variables": [
+        {
+          "name": "category",
+          "description": "Category chosen by the tester.",
+          "provider": "external",
+          "dataType": "string",
+          "fieldRef": "acme:store:data:Product.category",
+          "valueSetRef": "acme:store:values:product-category",
+          "example": "books"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "category",
+          "description": "Catalog category filter.",
+          "parameter": "category",
+          "value": "${category}",
+          "data": {
+            "fieldRef": "acme:store:data:Product.category",
+            "role": "filter"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "products",
+          "description": "Matching Product records.",
+          "location": "body",
+          "data": {
+            "entityRef": "acme:store:data:Product",
+            "role": "read"
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "description": "Products matching the filter are read.",
+          "effect": "search",
+          "entityRef": "acme:store:data:Product"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ]
+}

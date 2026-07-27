@@ -1,0 +1,19 @@
+{
+  "id": "acme:store:data:CartItem",
+  "name": "CartItem",
+  "description": "A product and quantity in a customer's cart.",
+  "fields": [
+    {
+      "id": "acme:store:data:CartItem.productId",
+      "name": "productId",
+      "description": "Referenced Product id.",
+      "dataType": "string"
+    },
+    {
+      "id": "acme:store:data:CartItem.quantity",
+      "name": "quantity",
+      "description": "Requested quantity.",
+      "dataType": "integer"
+    }
+  ]
+}

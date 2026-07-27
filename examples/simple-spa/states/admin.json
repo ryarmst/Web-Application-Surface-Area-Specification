@@ -1,0 +1,26 @@
+{
+  "id": "acme:store:state:admin",
+  "name": "admin",
+  "description": "Authenticated as a store administrator.",
+  "roleRefs": [
+    "acme:store:role:admin"
+  ],
+  "principalRef": "acme:store:principal:admin",
+  "request": {
+    "inputs": [
+      {
+        "name": "Authorization",
+        "description": "Administrative bearer credential.",
+        "location": "header",
+        "from": "$principal.credential.secretRef",
+        "required": true
+      },
+      {
+        "name": "X-Admin-Console",
+        "description": "Fixed client marker used by the administrative SPA.",
+        "location": "header",
+        "value": "store-console"
+      }
+    ]
+  }
+}

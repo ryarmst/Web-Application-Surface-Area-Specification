@@ -1,0 +1,19 @@
+{
+  "id": "acme:store:values:product-category",
+  "name": "product-category",
+  "description": "Observed catalog categories.",
+  "values": [
+    {
+      "value": "books",
+      "description": "Books and printed media."
+    },
+    {
+      "value": "electronics",
+      "description": "Consumer electronics."
+    },
+    {
+      "value": "home",
+      "description": "Home goods."
+    }
+  ]
+}

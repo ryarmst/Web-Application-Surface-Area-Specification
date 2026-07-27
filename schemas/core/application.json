@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/application.json",
   "title": "Application",
-  "description": "Top-level WASMS object. An Application is a multi-file graph root that references Target Scopes, Interfaces, a Data Model, shared States, Roles, Principals, Workflows, Value Sets, and Technologies. It is descriptive of observed surface area, not a prescriptive API contract.",
+  "description": "Top-level WASMS object. An Application is a multi-file graph root that references Target Scopes, Interfaces, a Data Model, shared States, Roles, Principals, Workflows, Value Sets, and Technologies by Reference. Child objects are independent documents — they are never embedded in the Application. It is descriptive of observed surface area, not a prescriptive API contract.",
   "type": "object",
   "properties": {
     "id": {
@@ -20,26 +20,11 @@
       "description": "Human-readable application name.",
       "minLength": 1
     },
-    "targetScopes": {
-      "type": "array",
-      "description": "Inline Target Scope definitions (named reachable origins for this Application, e.g. production-api, staging-api). Interfaces bind to one Target Scope by id.",
-      "items": {
-        "$ref": "target-scope.json"
-      },
-      "minItems": 1
-    },
     "targetScopeRefs": {
       "type": "array",
+      "description": "References to Target Scope documents (named reachable origins). Interfaces bind to one Target Scope by id.",
       "items": {
         "$ref": "../meta/reference.json"
-      },
-      "minItems": 1
-    },
-    "interfaces": {
-      "type": "array",
-      "description": "Inline Interface definitions. Prefer interfaceRefs for multi-file graphs.",
-      "items": {
-        "$ref": "interface.json"
       },
       "minItems": 1
     },
@@ -51,21 +36,13 @@
       },
       "minItems": 1
     },
-    "dataModel": {
-      "$ref": "data-model.json"
-    },
     "dataModelRef": {
-      "$ref": "../meta/reference.json"
-    },
-    "valueSets": {
-      "type": "array",
-      "description": "Application-level allow-lists / enums referenced by Fields and parameters.",
-      "items": {
-        "$ref": "value-set.json"
-      }
+      "$ref": "../meta/reference.json",
+      "description": "Reference to the Application Data Model document."
     },
     "valueSetRefs": {
       "type": "array",
+      "description": "References to Application-level allow-lists / enums.",
       "items": {
         "$ref": "../meta/reference.json"
       }
@@ -77,93 +54,42 @@
         "$ref": "../meta/reference.json"
       }
     },
-    "states": {
-      "type": "array",
-      "description": "Application-level States shared across Interfaces (e.g. an admin principal reused on REST and GraphQL Interfaces). Interfaces reference these via stateRefs. States are fully specified and are not merged or inherited.",
-      "items": {
-        "$ref": "state.json"
-      }
-    },
     "stateRefs": {
       "type": "array",
+      "description": "References to Application-level States shared across Interfaces. Interfaces pull these in via their own stateRefs. States are fully specified and are not merged or inherited.",
       "items": {
         "$ref": "../meta/reference.json"
-      }
-    },
-    "roles": {
-      "type": "array",
-      "description": "Authorization Roles recognized by the Application (rows of the authorization matrix). Referenced by States and Principals.",
-      "items": {
-        "$ref": "role.json"
       }
     },
     "roleRefs": {
       "type": "array",
+      "description": "References to authorization Role documents (rows of the authorization matrix).",
       "items": {
         "$ref": "../meta/reference.json"
-      }
-    },
-    "principals": {
-      "type": "array",
-      "description": "Concrete acting identities (test users, service accounts) with roles, credentials, and ownership. Used by States, Workflows, and IDOR/authorization testing.",
-      "items": {
-        "$ref": "principal.json"
       }
     },
     "principalRefs": {
       "type": "array",
+      "description": "References to Principal documents (concrete acting identities).",
       "items": {
         "$ref": "../meta/reference.json"
-      }
-    },
-    "workflows": {
-      "type": "array",
-      "description": "Application-level Workflows: executable compositions of Interactions that accomplish business-specific or standard flows.",
-      "items": {
-        "$ref": "workflow.json"
       }
     },
     "workflowRefs": {
       "type": "array",
+      "description": "References to Workflow documents.",
       "items": {
         "$ref": "../meta/reference.json"
       }
     },
-    "findings": {
-      "type": "array",
-      "items": {
-        "$ref": "finding.json"
-      }
-    },
     "findingRefs": {
       "type": "array",
+      "description": "References to Finding documents at Application scope.",
       "items": {
         "$ref": "../meta/reference.json"
       }
     }
   },
-  "required": ["id", "description", "name"],
-  "allOf": [
-    {
-      "anyOf": [
-        {
-          "required": ["interfaces"]
-        },
-        {
-          "required": ["interfaceRefs"]
-        }
-      ]
-    },
-    {
-      "anyOf": [
-        {
-          "required": ["targetScopes"]
-        },
-        {
-          "required": ["targetScopeRefs"]
-        }
-      ]
-    }
-  ],
+  "required": ["id", "description", "name", "targetScopeRefs", "interfaceRefs"],
   "additionalProperties": false
 }

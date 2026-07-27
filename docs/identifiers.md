@@ -52,24 +52,28 @@ Cross-document links use a Reference object:
 ```
 
 - `id` is required and is the stable identity.
-- `uri` is optional local resolution until a registry exists.
+- `uri` is optional local resolution until a registry exists (relative to the referring file).
 - Do not embed Technology (or other shared library) objects inside Applications.
 
 Schema: `schemas/meta/reference.json`
 
-## Inline vs referenced
+## Refs only (no embedded objects)
 
-Most collections accept either inline objects or `*Refs`:
+Graph collections are References, not nested object bodies:
 
-- `targetScopes` / `targetScopeRefs`
-- `interfaces` / `interfaceRefs`
-- `interactions` / `interactionRefs`
-- `states` / `stateRefs`
-- `roles` / `roleRefs`
-- `principals` / `principalRefs`
-- `workflows` / `workflowRefs`
-- `dataModel` / `dataModelRef`
+- `targetScopeRefs`, `interfaceRefs`, `interactionRefs`
+- `stateRefs`, `roleRefs`, `principalRefs`
+- `workflowRefs`, `valueSetRefs`, `findingRefs`
+- `dataModelRef`, `formRef`, `entityRefs`
+- `technologies` (already Reference arrays)
 
-Prefer references for anything shared or large — States especially, since the same principal is typically reused across Interfaces. Inline is acceptable for small, single-app-only objects while authoring.
+Parents never embed Target Scopes, Interfaces, States, Roles, Principals, Workflows, Forms, Entities, Value Sets, or Findings. Each of those is its own document with a stable `id`.
 
-The Interface `targetScopeRef` is a single identifier, not a collection: an Interface is bound to exactly one Application Target Scope.
+Exceptions that remain nested because they are owned and not shared:
+
+- Interaction `representation` and `observations`
+- Entity `fields`
+- Observation Inputs / Outputs / Outcomes / Variables
+- Workflow `steps`
+
+Bare identifier fields (not Reference objects) are used for single required links such as Interface `targetScopeRef` and Observation `stateRef`.

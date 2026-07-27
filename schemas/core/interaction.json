@@ -57,20 +57,15 @@
     },
     "observations": {
       "type": "array",
-      "description": "Observed Input/State → Output/Outcome sets. Use multiple observations to capture behavioral variants.",
+      "description": "Observed Input/State → Output/Outcome sets owned by this Interaction. Observations are not shared across Interactions, so they remain nested here rather than referenced. Use multiple observations to capture behavioral variants.",
       "minItems": 1,
       "items": {
         "$ref": "observation.json"
       }
     },
-    "findings": {
-      "type": "array",
-      "items": {
-        "$ref": "finding.json"
-      }
-    },
     "findingRefs": {
       "type": "array",
+      "description": "References to Finding documents attached to this Interaction.",
       "items": {
         "$ref": "../meta/reference.json"
       }

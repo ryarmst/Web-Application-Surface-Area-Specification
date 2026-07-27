@@ -8,6 +8,7 @@ import type {
 export interface Reference {
   id: string;
   uri?: string;
+  description?: string;
 }
 
 export interface Role {
@@ -29,6 +30,13 @@ export interface Principal {
   };
 }
 
+export interface WasmsForm {
+  id: string;
+  name?: string;
+  description: string;
+  formType: string;
+}
+
 export interface WasmsInteraction extends Interaction {
   observations?: Observation[];
   preconditions?: Record<string, unknown>;
@@ -39,24 +47,39 @@ export interface WasmsInterface {
   name: string;
   description: string;
   targetScopeRef: string;
-  form?: {
-    id: string;
-    formType: string;
-    description: string;
-  };
+  formRef?: Reference;
+  form?: WasmsForm;
   stateRefs?: Reference[];
+  interactionRefs?: Reference[];
   interactions?: WasmsInteraction[];
 }
 
+export interface WasmsApplicationDocument {
+  id: string;
+  name: string;
+  description: string;
+  targetScopeRefs: Reference[];
+  interfaceRefs: Reference[];
+  dataModelRef?: Reference;
+  valueSetRefs?: Reference[];
+  stateRefs?: Reference[];
+  roleRefs?: Reference[];
+  principalRefs?: Reference[];
+  workflowRefs?: Reference[];
+  findingRefs?: Reference[];
+  technologies?: Reference[];
+}
+
+/** Resolved in-memory view used by the explorer UI. */
 export interface WasmsApplication {
   id: string;
   name: string;
   description: string;
   targetScopes: TargetScope[];
   interfaces: WasmsInterface[];
-  states?: State[];
-  roles?: Role[];
-  principals?: Principal[];
+  states: State[];
+  roles: Role[];
+  principals: Principal[];
   dataModel?: {
     id: string;
     description: string;
@@ -87,6 +110,130 @@ export interface GraphNode {
 export interface GraphEdge {
   from: string;
   to: string;
+}
+
+type JsonObject = Record<string, unknown> & { id?: string };
+
+export class GraphResolveError extends Error {}
+
+function asObject(value: unknown, label: string): JsonObject {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new GraphResolveError(`${label} is not a JSON object.`);
+  }
+  return value as JsonObject;
+}
+
+function requireId(obj: JsonObject, label: string): string {
+  if (typeof obj.id !== "string" || !obj.id) {
+    throw new GraphResolveError(`${label} is missing an id.`);
+  }
+  return obj.id;
+}
+
+export function indexDocuments(documents: unknown[]): Map<string, JsonObject> {
+  const byId = new Map<string, JsonObject>();
+  for (const document of documents) {
+    const obj = asObject(document, "Graph document");
+    const id = requireId(obj, "Graph document");
+    if (byId.has(id)) {
+      throw new GraphResolveError(`Duplicate object id ${id}.`);
+    }
+    byId.set(id, obj);
+  }
+  return byId;
+}
+
+function resolveRef<T extends JsonObject>(
+  byId: Map<string, JsonObject>,
+  ref: Reference | undefined,
+  label: string,
+): T {
+  if (!ref?.id) throw new GraphResolveError(`${label} is missing a Reference id.`);
+  const obj = byId.get(ref.id);
+  if (!obj) throw new GraphResolveError(`Unresolved reference ${ref.id} (${label}).`);
+  return obj as T;
+}
+
+function resolveRefs<T extends JsonObject>(
+  byId: Map<string, JsonObject>,
+  refs: Reference[] | undefined,
+  label: string,
+): T[] {
+  return (refs ?? []).map((ref, index) => resolveRef<T>(byId, ref, `${label}[${index}]`));
+}
+
+export function resolveApplicationGraph(documents: unknown[]): WasmsApplication {
+  const byId = indexDocuments(documents);
+  const applications = [...byId.values()].filter((doc) =>
+    Array.isArray(doc.targetScopeRefs) && Array.isArray(doc.interfaceRefs),
+  );
+  if (applications.length !== 1) {
+    throw new GraphResolveError(
+      `Expected exactly one Application document with targetScopeRefs and interfaceRefs; found ${applications.length}.`,
+    );
+  }
+  const app = applications[0]! as unknown as WasmsApplicationDocument;
+
+  const targetScopes = resolveRefs<TargetScope & JsonObject>(byId, app.targetScopeRefs, "targetScopeRefs");
+  const states = resolveRefs<State & JsonObject>(byId, app.stateRefs, "stateRefs");
+  const roles = resolveRefs<Role & JsonObject>(byId, app.roleRefs, "roleRefs");
+  const principals = resolveRefs<Principal & JsonObject>(byId, app.principalRefs, "principalRefs");
+
+  let dataModel: WasmsApplication["dataModel"];
+  if (app.dataModelRef) {
+    const model = resolveRef<JsonObject>(byId, app.dataModelRef, "dataModelRef");
+    const entityRefs = (model.entityRefs as Reference[] | undefined) ?? [];
+    dataModel = {
+      id: requireId(model, "Data Model"),
+      description: String(model.description ?? ""),
+      entities: resolveRefs(byId, entityRefs, "entityRefs").map((entity) => ({
+        id: requireId(entity, "Entity"),
+        name: String(entity.name ?? ""),
+        description: String(entity.description ?? ""),
+        fields: Array.isArray(entity.fields)
+          ? (entity.fields as Array<{
+              id: string;
+              name: string;
+              description: string;
+              dataType: string;
+            }>)
+          : [],
+      })),
+    };
+  }
+
+  const interfaces = resolveRefs<JsonObject>(byId, app.interfaceRefs, "interfaceRefs").map((iface) => {
+    const formRef = iface.formRef as Reference | undefined;
+    const form = formRef ? resolveRef<WasmsForm & JsonObject>(byId, formRef, `formRef for ${iface.id}`) : undefined;
+    const interactions = resolveRefs<WasmsInteraction & JsonObject>(
+      byId,
+      iface.interactionRefs as Reference[] | undefined,
+      `interactionRefs for ${iface.id}`,
+    );
+    return {
+      id: requireId(iface, "Interface"),
+      name: String(iface.name ?? ""),
+      description: String(iface.description ?? ""),
+      targetScopeRef: String(iface.targetScopeRef ?? ""),
+      formRef,
+      form,
+      stateRefs: (iface.stateRefs as Reference[] | undefined) ?? [],
+      interactionRefs: (iface.interactionRefs as Reference[] | undefined) ?? [],
+      interactions,
+    } satisfies WasmsInterface;
+  });
+
+  return {
+    id: app.id,
+    name: app.name,
+    description: app.description,
+    targetScopes,
+    interfaces,
+    states,
+    roles,
+    principals,
+    dataModel,
+  };
 }
 
 export function buildGraph(application: WasmsApplication): {
@@ -146,7 +293,7 @@ export function buildGraph(application: WasmsApplication): {
     });
   });
 
-  application.states?.forEach((state, index) => {
+  application.states.forEach((state, index) => {
     nodes.push({
       id: state.id,
       label: state.name ?? state.id.split(":").at(-1) ?? state.id,
@@ -167,7 +314,7 @@ export function findInteraction(application: WasmsApplication, id: string) {
 }
 
 export function findState(application: WasmsApplication, id: string) {
-  return application.states?.find((state) => state.id === id);
+  return application.states.find((state) => state.id === id);
 }
 
 export function findTarget(application: WasmsApplication, id: string) {

@@ -1,0 +1,94 @@
+{
+  "id": "acme:store:iface:rest-api:add-cart-item",
+  "name": "Add cart item",
+  "description": "Add a Product and quantity to the acting customer's cart.",
+  "representation": {
+    "formType": "rest",
+    "method": "POST",
+    "path": "/users/{userId}/cart/items",
+    "requestContentType": "application/json",
+    "parameters": [
+      {
+        "name": "userId",
+        "in": "path",
+        "description": "Cart owner User id.",
+        "required": true,
+        "dataType": "string",
+        "data": {
+          "fieldRef": "acme:store:data:User.id",
+          "role": "identifier"
+        }
+      },
+      {
+        "name": "productId",
+        "in": "body",
+        "bodyPath": "/productId",
+        "description": "Product to add.",
+        "required": true,
+        "dataType": "string",
+        "data": {
+          "fieldRef": "acme:store:data:CartItem.productId",
+          "role": "write"
+        }
+      },
+      {
+        "name": "quantity",
+        "in": "body",
+        "bodyPath": "/quantity",
+        "description": "Quantity to add.",
+        "required": true,
+        "dataType": "integer",
+        "data": {
+          "fieldRef": "acme:store:data:CartItem.quantity",
+          "role": "write"
+        }
+      }
+    ],
+    "responseContentTypes": [
+      "application/json"
+    ],
+    "operationId": "addCartItem"
+  },
+  "preconditions": {
+    "description": "A customer session must be active.",
+    "statesAnyOf": [
+      "acme:store:state:customer-a",
+      "acme:store:state:customer-b"
+    ]
+  },
+  "observations": [
+    {
+      "id": "acme:store:iface:rest-api:add-cart-item:obs:self",
+      "description": "A customer adds an in-stock Product to their cart.",
+      "stateRef": "acme:store:state:customer-a",
+      "inputs": [
+        {
+          "name": "userId",
+          "description": "Acting customer User id.",
+          "parameter": "userId",
+          "value": "usr_1001"
+        },
+        {
+          "name": "productId",
+          "description": "Example Product id.",
+          "parameter": "productId",
+          "value": "prd_2001"
+        },
+        {
+          "name": "quantity",
+          "description": "Example quantity.",
+          "parameter": "quantity",
+          "value": 2
+        }
+      ],
+      "outcomes": [
+        {
+          "description": "A CartItem is created or updated.",
+          "effect": "create",
+          "entityRef": "acme:store:data:CartItem"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ]
+}

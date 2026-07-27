@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/data-model.json",
   "title": "Data Model",
-  "description": "Conceptual business data model for an Application. Interactions map Inputs/Outputs and Outcomes to Entities and Fields for data-flow analysis.",
+  "description": "Conceptual business data model for an Application. Entities are independent documents linked by Reference. Interactions map Inputs/Outputs and Outcomes to Entities and Fields for data-flow analysis.",
   "type": "object",
   "properties": {
     "id": {
@@ -15,15 +15,9 @@
     "metadata": {
       "$ref": "../meta/metadata.json"
     },
-    "entities": {
-      "type": "array",
-      "items": {
-        "$ref": "entity.json"
-      }
-    },
     "entityRefs": {
       "type": "array",
-      "description": "References to Entity documents stored as separate files.",
+      "description": "References to Entity documents.",
       "items": {
         "$ref": "../meta/reference.json"
       }

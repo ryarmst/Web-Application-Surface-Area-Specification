@@ -1,0 +1,15 @@
+{
+  "id": "acme:store:iface:rest-api:form",
+  "description": "Resource-oriented JSON REST interface.",
+  "formType": "rest",
+  "parameterLocations": [
+    "path",
+    "query",
+    "header",
+    "cookie",
+    "body"
+  ],
+  "defaultRequestContentType": "application/json",
+  "defaultResponseContentType": "application/json",
+  "pathStyle": "resource"
+}

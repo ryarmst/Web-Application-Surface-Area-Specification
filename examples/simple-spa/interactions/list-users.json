@@ -1,0 +1,76 @@
+{
+  "id": "acme:store:iface:rest-api:list-users",
+  "name": "List users",
+  "description": "Administrative search of storefront users.",
+  "representation": {
+    "formType": "rest",
+    "method": "GET",
+    "path": "/admin/users",
+    "parameters": [
+      {
+        "name": "page",
+        "in": "query",
+        "description": "One-based page number.",
+        "dataType": "integer"
+      }
+    ],
+    "responseContentTypes": [
+      "application/json"
+    ],
+    "operationId": "listUsers"
+  },
+  "preconditions": {
+    "description": "The administrative State is required.",
+    "statesAllOf": [
+      "acme:store:state:admin"
+    ]
+  },
+  "observations": [
+    {
+      "id": "acme:store:iface:rest-api:list-users:obs:admin",
+      "description": "An administrator lists the first page of users.",
+      "stateRef": "acme:store:state:admin",
+      "inputs": [
+        {
+          "name": "page",
+          "description": "First page.",
+          "parameter": "page",
+          "value": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "users",
+          "description": "Page of User records.",
+          "location": "body",
+          "data": {
+            "entityRef": "acme:store:data:User",
+            "role": "read"
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "description": "User records are read.",
+          "effect": "search",
+          "entityRef": "acme:store:data:User"
+        }
+      ],
+      "disposition": "allowed"
+    },
+    {
+      "id": "acme:store:iface:rest-api:list-users:obs:customer",
+      "description": "A customer attempts to use the administrative listing.",
+      "stateRef": "acme:store:state:customer-a",
+      "inputs": [
+        {
+          "name": "page",
+          "description": "First page.",
+          "parameter": "page",
+          "value": 1
+        }
+      ],
+      "disposition": "denied"
+    }
+  ]
+}

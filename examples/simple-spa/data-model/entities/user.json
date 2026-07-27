@@ -1,0 +1,27 @@
+{
+  "id": "acme:store:data:User",
+  "name": "User",
+  "description": "A storefront user account.",
+  "fields": [
+    {
+      "id": "acme:store:data:User.id",
+      "name": "id",
+      "description": "Stable user identifier.",
+      "dataType": "string",
+      "identifier": true
+    },
+    {
+      "id": "acme:store:data:User.email",
+      "name": "email",
+      "description": "Login and notification address.",
+      "dataType": "email",
+      "sensitive": true
+    },
+    {
+      "id": "acme:store:data:User.displayName",
+      "name": "displayName",
+      "description": "Customer-facing display name.",
+      "dataType": "string"
+    }
+  ]
+}

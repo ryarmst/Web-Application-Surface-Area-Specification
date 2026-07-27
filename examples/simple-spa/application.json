@@ -4,695 +4,74 @@
   "description": "A fictional single-page storefront used to demonstrate WASMS navigation, authorization states, data flow, and REST request generation.",
   "metadata": {
     "version": "1.0.0",
-    "tags": ["example", "spa", "rest"]
+    "tags": [
+      "example",
+      "spa",
+      "rest"
+    ]
   },
-  "targetScopes": [
+  "targetScopeRefs": [
     {
       "id": "acme:store:target:production-api",
-      "description": "Fictional production REST API.",
-      "urlRegex": "^https://api\\.acme-store\\.example/v1/.*$",
-      "baseUrl": "https://api.acme-store.example/v1/",
-      "hostname": "api.acme-store.example",
-      "port": 443,
-      "scheme": "https",
-      "tls": true,
-      "protocol": "HTTP/1.1"
+      "uri": "targets/production-api.json"
     }
   ],
-  "roles": [
+  "interfaceRefs": [
+    {
+      "id": "acme:store:iface:rest-api",
+      "uri": "interfaces/rest-api.json"
+    }
+  ],
+  "dataModelRef": {
+    "id": "acme:store:data",
+    "uri": "data-model/data-model.json"
+  },
+  "valueSetRefs": [
+    {
+      "id": "acme:store:values:product-category",
+      "uri": "value-sets/product-category.json"
+    }
+  ],
+  "roleRefs": [
     {
       "id": "acme:store:role:customer",
-      "name": "customer",
-      "description": "A signed-in storefront customer.",
-      "entitlements": ["view-profile", "manage-own-cart", "place-order"]
+      "uri": "roles/customer.json"
     },
     {
       "id": "acme:store:role:admin",
-      "name": "admin",
-      "description": "A back-office store administrator.",
-      "entitlements": ["view-users", "manage-products", "view-orders"]
+      "uri": "roles/admin.json"
     }
   ],
-  "principals": [
+  "principalRefs": [
     {
       "id": "acme:store:principal:customer-a",
-      "name": "customer-a",
-      "description": "Primary customer test identity.",
-      "username": "alice@example.test",
-      "roleRefs": ["acme:store:role:customer"],
-      "credential": {
-        "type": "bearer-token",
-        "secretRef": "secret:acme-store/customer-a",
-        "description": "Resolved outside the WASMS graph."
-      },
-      "owns": [
-        {
-          "entityRef": "acme:store:data:User",
-          "fieldRef": "acme:store:data:User.id",
-          "value": "usr_1001",
-          "description": "Alice's user record."
-        }
-      ]
+      "uri": "principals/customer-a.json"
     },
     {
       "id": "acme:store:principal:customer-b",
-      "name": "customer-b",
-      "description": "Second same-role identity used for ownership tests.",
-      "username": "bob@example.test",
-      "roleRefs": ["acme:store:role:customer"],
-      "credential": {
-        "type": "bearer-token",
-        "secretRef": "secret:acme-store/customer-b"
-      },
-      "owns": [
-        {
-          "entityRef": "acme:store:data:User",
-          "fieldRef": "acme:store:data:User.id",
-          "value": "usr_1002"
-        }
-      ]
+      "uri": "principals/customer-b.json"
     },
     {
       "id": "acme:store:principal:admin",
-      "name": "store-admin",
-      "description": "Administrative test identity.",
-      "username": "admin@example.test",
-      "roleRefs": ["acme:store:role:admin"],
-      "credential": {
-        "type": "bearer-token",
-        "secretRef": "secret:acme-store/admin"
-      }
+      "uri": "principals/store-admin.json"
     }
   ],
-  "states": [
+  "stateRefs": [
     {
       "id": "acme:store:state:anonymous",
-      "name": "anonymous",
-      "description": "No authenticated identity or ambient request values."
+      "uri": "states/anonymous.json"
     },
     {
       "id": "acme:store:state:customer-a",
-      "name": "customer-a",
-      "description": "Authenticated as the primary customer.",
-      "roleRefs": ["acme:store:role:customer"],
-      "principalRef": "acme:store:principal:customer-a",
-      "request": {
-        "inputs": [
-          {
-            "name": "Authorization",
-            "description": "Bearer credential resolved by the caller.",
-            "location": "header",
-            "from": "$principal.credential.secretRef",
-            "required": true
-          }
-        ]
-      }
+      "uri": "states/customer-a.json"
     },
     {
       "id": "acme:store:state:customer-b",
-      "name": "customer-b",
-      "description": "Authenticated as the second customer for ownership comparisons.",
-      "roleRefs": ["acme:store:role:customer"],
-      "principalRef": "acme:store:principal:customer-b",
-      "request": {
-        "inputs": [
-          {
-            "name": "Authorization",
-            "description": "Bearer credential resolved by the caller.",
-            "location": "header",
-            "from": "$principal.credential.secretRef",
-            "required": true
-          }
-        ]
-      }
+      "uri": "states/customer-b.json"
     },
     {
       "id": "acme:store:state:admin",
-      "name": "admin",
-      "description": "Authenticated as a store administrator.",
-      "roleRefs": ["acme:store:role:admin"],
-      "principalRef": "acme:store:principal:admin",
-      "request": {
-        "inputs": [
-          {
-            "name": "Authorization",
-            "description": "Administrative bearer credential.",
-            "location": "header",
-            "from": "$principal.credential.secretRef",
-            "required": true
-          },
-          {
-            "name": "X-Admin-Console",
-            "description": "Fixed client marker used by the administrative SPA.",
-            "location": "header",
-            "value": "store-console"
-          }
-        ]
-      }
-    }
-  ],
-  "dataModel": {
-    "id": "acme:store:data",
-    "description": "Business entities visible through the storefront.",
-    "entities": [
-      {
-        "id": "acme:store:data:User",
-        "name": "User",
-        "description": "A storefront user account.",
-        "fields": [
-          {
-            "id": "acme:store:data:User.id",
-            "name": "id",
-            "description": "Stable user identifier.",
-            "dataType": "string",
-            "identifier": true
-          },
-          {
-            "id": "acme:store:data:User.email",
-            "name": "email",
-            "description": "Login and notification address.",
-            "dataType": "email",
-            "sensitive": true
-          },
-          {
-            "id": "acme:store:data:User.displayName",
-            "name": "displayName",
-            "description": "Customer-facing display name.",
-            "dataType": "string"
-          }
-        ]
-      },
-      {
-        "id": "acme:store:data:Product",
-        "name": "Product",
-        "description": "A product available in the catalog.",
-        "fields": [
-          {
-            "id": "acme:store:data:Product.id",
-            "name": "id",
-            "description": "Stable product identifier.",
-            "dataType": "string",
-            "identifier": true
-          },
-          {
-            "id": "acme:store:data:Product.category",
-            "name": "category",
-            "description": "Catalog category.",
-            "dataType": "string",
-            "valueSetRef": "acme:store:values:product-category"
-          }
-        ]
-      },
-      {
-        "id": "acme:store:data:CartItem",
-        "name": "CartItem",
-        "description": "A product and quantity in a customer's cart.",
-        "fields": [
-          {
-            "id": "acme:store:data:CartItem.productId",
-            "name": "productId",
-            "description": "Referenced Product id.",
-            "dataType": "string"
-          },
-          {
-            "id": "acme:store:data:CartItem.quantity",
-            "name": "quantity",
-            "description": "Requested quantity.",
-            "dataType": "integer"
-          }
-        ]
-      },
-      {
-        "id": "acme:store:data:Session",
-        "name": "Session",
-        "description": "Authenticated application session.",
-        "fields": [
-          {
-            "id": "acme:store:data:Session.token",
-            "name": "token",
-            "description": "Bearer token returned by login.",
-            "dataType": "string",
-            "sensitive": true
-          }
-        ]
-      }
-    ]
-  },
-  "valueSets": [
-    {
-      "id": "acme:store:values:product-category",
-      "name": "product-category",
-      "description": "Observed catalog categories.",
-      "values": [
-        {"value": "books", "description": "Books and printed media."},
-        {"value": "electronics", "description": "Consumer electronics."},
-        {"value": "home", "description": "Home goods."}
-      ]
-    }
-  ],
-  "interfaces": [
-    {
-      "id": "acme:store:iface:rest-api",
-      "name": "Storefront REST API",
-      "description": "JSON API used by the fictional browser SPA.",
-      "targetScopeRef": "acme:store:target:production-api",
-      "form": {
-        "id": "acme:store:iface:rest-api:form",
-        "description": "Resource-oriented JSON REST interface.",
-        "formType": "rest",
-        "parameterLocations": ["path", "query", "header", "cookie", "body"],
-        "defaultRequestContentType": "application/json",
-        "defaultResponseContentType": "application/json",
-        "pathStyle": "resource"
-      },
-      "stateRefs": [
-        {"id": "acme:store:state:anonymous"},
-        {"id": "acme:store:state:customer-a"},
-        {"id": "acme:store:state:customer-b"},
-        {"id": "acme:store:state:admin"}
-      ],
-      "interactions": [
-        {
-          "id": "acme:store:iface:rest-api:list-products",
-          "name": "List products",
-          "description": "Search or browse the public product catalog.",
-          "representation": {
-            "formType": "rest",
-            "method": "GET",
-            "path": "/products",
-            "parameters": [
-              {
-                "name": "category",
-                "in": "query",
-                "description": "Optional category filter.",
-                "dataType": "string",
-                "valueSetRef": "acme:store:values:product-category",
-                "data": {
-                  "fieldRef": "acme:store:data:Product.category",
-                  "role": "filter"
-                }
-              }
-            ],
-            "responseContentTypes": ["application/json"],
-            "operationId": "listProducts"
-          },
-          "observations": [
-            {
-              "id": "acme:store:iface:rest-api:list-products:obs:anonymous",
-              "description": "Anonymous catalog browsing with an optional category.",
-              "stateRef": "acme:store:state:anonymous",
-              "variables": [
-                {
-                  "name": "category",
-                  "description": "Category chosen by the tester.",
-                  "provider": "external",
-                  "dataType": "string",
-                  "fieldRef": "acme:store:data:Product.category",
-                  "valueSetRef": "acme:store:values:product-category",
-                  "example": "books"
-                }
-              ],
-              "inputs": [
-                {
-                  "name": "category",
-                  "description": "Catalog category filter.",
-                  "parameter": "category",
-                  "value": "${category}",
-                  "data": {
-                    "fieldRef": "acme:store:data:Product.category",
-                    "role": "filter"
-                  }
-                }
-              ],
-              "outputs": [
-                {
-                  "name": "products",
-                  "description": "Matching Product records.",
-                  "location": "body",
-                  "data": {
-                    "entityRef": "acme:store:data:Product",
-                    "role": "read"
-                  }
-                }
-              ],
-              "outcomes": [
-                {
-                  "description": "Products matching the filter are read.",
-                  "effect": "search",
-                  "entityRef": "acme:store:data:Product"
-                }
-              ],
-              "disposition": "allowed"
-            }
-          ]
-        },
-        {
-          "id": "acme:store:iface:rest-api:login",
-          "name": "Log in",
-          "description": "Create a session using an email address and password.",
-          "representation": {
-            "formType": "rest",
-            "method": "POST",
-            "path": "/sessions",
-            "requestContentType": "application/json",
-            "parameters": [
-              {
-                "name": "email",
-                "in": "body",
-                "bodyPath": "/email",
-                "description": "Account email address.",
-                "required": true,
-                "dataType": "string",
-                "data": {
-                  "fieldRef": "acme:store:data:User.email",
-                  "role": "identifier"
-                }
-              },
-              {
-                "name": "password",
-                "in": "body",
-                "bodyPath": "/password",
-                "description": "Account password.",
-                "required": true,
-                "dataType": "string"
-              }
-            ],
-            "responseContentTypes": ["application/json"],
-            "operationId": "createSession"
-          },
-          "observations": [
-            {
-              "id": "acme:store:iface:rest-api:login:obs:valid",
-              "description": "Valid customer credentials create a session.",
-              "stateRef": "acme:store:state:anonymous",
-              "inputs": [
-                {
-                  "name": "email",
-                  "description": "Example customer email.",
-                  "parameter": "email",
-                  "value": "alice@example.test"
-                },
-                {
-                  "name": "password",
-                  "description": "Visible example placeholder, not a real secret.",
-                  "parameter": "password",
-                  "value": "${password}"
-                }
-              ],
-              "variables": [
-                {
-                  "name": "password",
-                  "description": "Password supplied by the tester.",
-                  "provider": "external",
-                  "dataType": "string",
-                  "example": "example-only"
-                }
-              ],
-              "outputs": [
-                {
-                  "name": "token",
-                  "description": "Bearer token returned in the response body.",
-                  "location": "body",
-                  "data": {
-                    "fieldRef": "acme:store:data:Session.token",
-                    "role": "write"
-                  }
-                }
-              ],
-              "outcomes": [
-                {
-                  "description": "An authenticated customer State is established.",
-                  "effect": "authenticate",
-                  "producesState": "acme:store:state:customer-a"
-                }
-              ],
-              "disposition": "allowed"
-            }
-          ]
-        },
-        {
-          "id": "acme:store:iface:rest-api:get-profile",
-          "name": "Get profile",
-          "description": "Read a user profile by id; includes an ownership-control observation.",
-          "representation": {
-            "formType": "rest",
-            "method": "GET",
-            "path": "/users/{userId}",
-            "parameters": [
-              {
-                "name": "userId",
-                "in": "path",
-                "description": "Target User id.",
-                "required": true,
-                "dataType": "string",
-                "data": {
-                  "fieldRef": "acme:store:data:User.id",
-                  "role": "identifier"
-                }
-              }
-            ],
-            "responseContentTypes": ["application/json"],
-            "operationId": "getProfile"
-          },
-          "preconditions": {
-            "description": "A customer session must be active.",
-            "statesAnyOf": [
-              "acme:store:state:customer-a",
-              "acme:store:state:customer-b"
-            ]
-          },
-          "observations": [
-            {
-              "id": "acme:store:iface:rest-api:get-profile:obs:self",
-              "description": "A customer reads their own profile.",
-              "stateRef": "acme:store:state:customer-a",
-              "inputs": [
-                {
-                  "name": "userId",
-                  "description": "The acting customer's User id.",
-                  "parameter": "userId",
-                  "value": "usr_1001",
-                  "data": {
-                    "fieldRef": "acme:store:data:User.id",
-                    "role": "identifier"
-                  }
-                }
-              ],
-              "outputs": [
-                {
-                  "name": "profile",
-                  "description": "The customer's User record.",
-                  "location": "body",
-                  "data": {
-                    "entityRef": "acme:store:data:User",
-                    "role": "read"
-                  }
-                }
-              ],
-              "outcomes": [
-                {
-                  "description": "The customer's User record is read.",
-                  "effect": "read",
-                  "entityRef": "acme:store:data:User"
-                }
-              ],
-              "disposition": "allowed",
-              "when": {"ownership": "self"}
-            },
-            {
-              "id": "acme:store:iface:rest-api:get-profile:obs:other",
-              "description": "A customer attempts to read another customer's profile.",
-              "stateRef": "acme:store:state:customer-b",
-              "variables": [
-                {
-                  "name": "victimUserId",
-                  "description": "A User id owned by a different customer.",
-                  "provider": "role-relative",
-                  "ownership": "other",
-                  "dataType": "string",
-                  "fieldRef": "acme:store:data:User.id",
-                  "example": "usr_1001"
-                }
-              ],
-              "inputs": [
-                {
-                  "name": "userId",
-                  "description": "The other customer's User id.",
-                  "parameter": "userId",
-                  "value": "${victimUserId}",
-                  "data": {
-                    "fieldRef": "acme:store:data:User.id",
-                    "role": "identifier"
-                  }
-                }
-              ],
-              "disposition": "denied",
-              "when": {"ownership": "other"}
-            }
-          ]
-        },
-        {
-          "id": "acme:store:iface:rest-api:add-cart-item",
-          "name": "Add cart item",
-          "description": "Add a Product and quantity to the acting customer's cart.",
-          "representation": {
-            "formType": "rest",
-            "method": "POST",
-            "path": "/users/{userId}/cart/items",
-            "requestContentType": "application/json",
-            "parameters": [
-              {
-                "name": "userId",
-                "in": "path",
-                "description": "Cart owner User id.",
-                "required": true,
-                "dataType": "string",
-                "data": {
-                  "fieldRef": "acme:store:data:User.id",
-                  "role": "identifier"
-                }
-              },
-              {
-                "name": "productId",
-                "in": "body",
-                "bodyPath": "/productId",
-                "description": "Product to add.",
-                "required": true,
-                "dataType": "string",
-                "data": {
-                  "fieldRef": "acme:store:data:CartItem.productId",
-                  "role": "write"
-                }
-              },
-              {
-                "name": "quantity",
-                "in": "body",
-                "bodyPath": "/quantity",
-                "description": "Quantity to add.",
-                "required": true,
-                "dataType": "integer",
-                "data": {
-                  "fieldRef": "acme:store:data:CartItem.quantity",
-                  "role": "write"
-                }
-              }
-            ],
-            "responseContentTypes": ["application/json"],
-            "operationId": "addCartItem"
-          },
-          "preconditions": {
-            "description": "A customer session must be active.",
-            "statesAnyOf": ["acme:store:state:customer-a", "acme:store:state:customer-b"]
-          },
-          "observations": [
-            {
-              "id": "acme:store:iface:rest-api:add-cart-item:obs:self",
-              "description": "A customer adds an in-stock Product to their cart.",
-              "stateRef": "acme:store:state:customer-a",
-              "inputs": [
-                {
-                  "name": "userId",
-                  "description": "Acting customer User id.",
-                  "parameter": "userId",
-                  "value": "usr_1001"
-                },
-                {
-                  "name": "productId",
-                  "description": "Example Product id.",
-                  "parameter": "productId",
-                  "value": "prd_2001"
-                },
-                {
-                  "name": "quantity",
-                  "description": "Example quantity.",
-                  "parameter": "quantity",
-                  "value": 2
-                }
-              ],
-              "outcomes": [
-                {
-                  "description": "A CartItem is created or updated.",
-                  "effect": "create",
-                  "entityRef": "acme:store:data:CartItem"
-                }
-              ],
-              "disposition": "allowed"
-            }
-          ]
-        },
-        {
-          "id": "acme:store:iface:rest-api:list-users",
-          "name": "List users",
-          "description": "Administrative search of storefront users.",
-          "representation": {
-            "formType": "rest",
-            "method": "GET",
-            "path": "/admin/users",
-            "parameters": [
-              {
-                "name": "page",
-                "in": "query",
-                "description": "One-based page number.",
-                "dataType": "integer"
-              }
-            ],
-            "responseContentTypes": ["application/json"],
-            "operationId": "listUsers"
-          },
-          "preconditions": {
-            "description": "The administrative State is required.",
-            "statesAllOf": ["acme:store:state:admin"]
-          },
-          "observations": [
-            {
-              "id": "acme:store:iface:rest-api:list-users:obs:admin",
-              "description": "An administrator lists the first page of users.",
-              "stateRef": "acme:store:state:admin",
-              "inputs": [
-                {
-                  "name": "page",
-                  "description": "First page.",
-                  "parameter": "page",
-                  "value": 1
-                }
-              ],
-              "outputs": [
-                {
-                  "name": "users",
-                  "description": "Page of User records.",
-                  "location": "body",
-                  "data": {
-                    "entityRef": "acme:store:data:User",
-                    "role": "read"
-                  }
-                }
-              ],
-              "outcomes": [
-                {
-                  "description": "User records are read.",
-                  "effect": "search",
-                  "entityRef": "acme:store:data:User"
-                }
-              ],
-              "disposition": "allowed"
-            },
-            {
-              "id": "acme:store:iface:rest-api:list-users:obs:customer",
-              "description": "A customer attempts to use the administrative listing.",
-              "stateRef": "acme:store:state:customer-a",
-              "inputs": [
-                {
-                  "name": "page",
-                  "description": "First page.",
-                  "parameter": "page",
-                  "value": 1
-                }
-              ],
-              "disposition": "denied"
-            }
-          ]
-        }
-      ]
+      "uri": "states/admin.json"
     }
   ]
 }

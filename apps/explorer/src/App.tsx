@@ -4,7 +4,7 @@ import {
   type JsonValue,
   type Observation,
 } from "@wasms/rest-transformer";
-import exampleModel from "../../../examples/simple-spa/application.json";
+import { loadBundledExample, loadGraphFromFiles } from "./loadGraph";
 import {
   buildGraph,
   findInteraction,
@@ -130,7 +130,7 @@ function RequestComposer({
   const observations = interaction?.observations ?? [];
   const [observationId, setObservationId] = useState(observations[0]?.id ?? "");
   const observation = observations.find(({ id }) => id === observationId) ?? observations[0];
-  const [stateId, setStateId] = useState(observation?.stateRef ?? application.states?.[0]?.id ?? "");
+  const [stateId, setStateId] = useState(observation?.stateRef ?? application.states[0]?.id ?? "");
   const [values, setValues] = useState<Record<string, JsonValue>>({});
   const [runtimeValues, setRuntimeValues] = useState<Record<string, JsonValue>>({});
   const [editedRaw, setEditedRaw] = useState("");
@@ -144,7 +144,7 @@ function RequestComposer({
   useEffect(() => {
     const next = findInteraction(application, interactionId)?.observations?.[0];
     setObservationId(next?.id ?? "");
-    setStateId(next?.stateRef ?? application.states?.[0]?.id ?? "");
+    setStateId(next?.stateRef ?? application.states[0]?.id ?? "");
     setValues({});
     setRuntimeValues({});
   }, [application, interactionId]);
@@ -206,7 +206,7 @@ function RequestComposer({
         <label>
           State
           <select value={stateId} onChange={(event) => setStateId(event.target.value)}>
-            {application.states?.map((item) => (
+            {application.states.map((item) => (
               <option key={item.id} value={item.id}>{item.name ?? item.id}</option>
             ))}
           </select>
@@ -319,7 +319,7 @@ const tutorialSteps = [
   {
     number: "01",
     title: "Start at the Application",
-    body: "The Application is the graph root. It names the system and links its reachable targets, interfaces, shared States, roles, principals, data model, and workflows.",
+    body: "The Application is the graph root. It names the system and references independent Target Scopes, Interfaces, States, roles, principals, data model documents, and workflows.",
     object: "acme:store",
   },
   {
@@ -386,7 +386,7 @@ function Tutorial() {
 }
 
 export default function App() {
-  const [application, setApplication] = useState<WasmsApplication>(exampleModel as unknown as WasmsApplication);
+  const [application, setApplication] = useState<WasmsApplication>(() => loadBundledExample());
   const [view, setView] = useState<View>("graph");
   const [selectedId, setSelectedId] = useState(application.id);
   const [composeInteractionId, setComposeInteractionId] = useState<string>();
@@ -404,17 +404,14 @@ export default function App() {
     return () => window.removeEventListener("compose", compose);
   }, []);
 
-  const loadModel = async (file: File) => {
+  const loadModel = async (files: FileList) => {
     try {
-      const parsed = JSON.parse(await file.text()) as WasmsApplication;
-      if (!parsed.id || !Array.isArray(parsed.interfaces) || !Array.isArray(parsed.targetScopes)) {
-        throw new Error("Expected an inline Application document with interfaces and targetScopes.");
-      }
-      setApplication(parsed);
-      setSelectedId(parsed.id);
+      const resolved = await loadGraphFromFiles(files);
+      setApplication(resolved);
+      setSelectedId(resolved.id);
       setLoadError("");
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load this model.");
+      setLoadError(error instanceof Error ? error.message : "Unable to load this graph.");
     }
   };
 
@@ -436,13 +433,14 @@ export default function App() {
           ))}
         </nav>
         <label className="load-button">
-          Load Application JSON
+          Load graph JSON files
           <input
             type="file"
             accept="application/json,.json"
+            multiple
             onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void loadModel(file);
+              const files = event.target.files;
+              if (files?.length) void loadModel(files);
             }}
           />
         </label>

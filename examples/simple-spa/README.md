@@ -1,8 +1,28 @@
 # Acme Store example
 
-`application.json` models a fictional browser storefront backed by a REST API.
+A multi-file WASMS graph for a fictional browser storefront backed by a REST API.
 
-It demonstrates:
+## Layout
+
+```
+application.json          # graph root (refs only)
+targets/
+roles/
+principals/
+states/
+value-sets/
+data-model/
+  data-model.json
+  entities/
+forms/
+interfaces/
+interactions/
+derived-requests.http
+```
+
+Every Application / Interface / Data Model collection uses References. Observations stay nested inside their Interaction because they are not shared.
+
+## What it demonstrates
 
 - Anonymous, customer, and administrator States
 - Concrete Principals and same-role ownership for IDOR testing
@@ -14,4 +34,4 @@ It demonstrates:
 
 `derived-requests.http` shows representative raw HTTP generated from the model. Placeholder values remain visible when a tester, secret store, or Workflow must supply them.
 
-The example is bundled into `apps/explorer`; it is not a live target application and the `.example` hostname is intentionally non-routable.
+The example is bundled into `apps/explorer`. It is not a live target application; the `.example` hostname is intentionally non-routable.

@@ -11,7 +11,7 @@ Static React application for navigating a modeled Application and deriving raw H
 - Structured unresolved-value diagnostics
 - Editable and copyable raw HTTP
 - Guided WASMS tutorial
-- Local loading of an inline Application JSON document
+- Local loading of a multi-file Application graph (select all JSON files)
 
 The app generates requests but never sends them.
 
@@ -36,4 +36,4 @@ The production output is written to `apps/explorer/dist`. Vite uses a relative a
 
 ## Current loading boundary
 
-The file picker accepts one self-contained Application document with inline `targetScopes` and `interfaces`. Resolving a multi-file graph from browser-selected files is future work.
+The bundled Acme Store example is resolved from many JSON documents under `examples/simple-spa`. The file picker accepts multiple JSON files from a refs-only graph (one Application plus the documents it references). Folder-drop / zip import is future work.

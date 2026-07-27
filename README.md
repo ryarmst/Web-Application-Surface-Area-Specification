@@ -26,7 +26,7 @@ TODO.md           # planned work
 ## Core ideas
 
 - **Descriptive, not prescriptive** — record observations and conclusions, not expected contracts.
-- **Composable objects** — small objects linked by stable identifiers in a multi-file graph.
+- **Composable objects** — small independent documents linked by stable Reference ids in a multi-file graph.
 - **Behavior vs representation** — an Interaction is what happens; a Form describes how it appears on the wire.
 - **State, not inheritance** — ambient conditions (principal/role, applied headers) are self-contained State objects referenced explicitly; no cascade or merge.
 - **Executable detail** — a sufficiently complete REST model can combine Interaction representation, Target `baseUrl`, State request Inputs, and resolved values to construct an invocation.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interface.json",
   "title": "Interface",
-  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to a single Target Scope. An Interface declares the States available to it and contains Interactions. REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
+  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to a single Target Scope. An Interface declares the States available to it and references its Interactions. Child objects are independent documents linked by Reference; REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
   "type": "object",
   "properties": {
     "id": {
@@ -19,42 +19,24 @@
       "type": "string",
       "minLength": 1
     },
-    "form": {
-      "$ref": "../forms/form.json",
-      "description": "Inline Form grammar for this Interface."
-    },
     "formRef": {
       "$ref": "../meta/reference.json",
-      "description": "Reference to a Form document when not inlined."
+      "description": "Reference to the Form document that defines this Interface's wire grammar."
     },
     "targetScopeRef": {
       "$ref": "../meta/identifier.json",
       "description": "Identifier of the single Application Target Scope where this Interface is reachable. An Interface is bound to exactly one Target Scope; the same surface reached at a different origin (e.g. staging) is a separate Interface. The Target Scope urlRegex defines strict scope; its baseUrl supports request construction."
     },
-    "states": {
-      "type": "array",
-      "description": "Named States available on this Interface (inline). States are fully specified and are not merged or inherited.",
-      "items": {
-        "$ref": "state.json"
-      }
-    },
     "stateRefs": {
       "type": "array",
-      "description": "References to States available on this Interface (e.g. shared Application-level States).",
+      "description": "References to States available on this Interface (often shared Application-level States). States are fully specified and are not merged or inherited.",
       "items": {
         "$ref": "../meta/reference.json"
       }
     },
-    "interactions": {
-      "type": "array",
-      "description": "Inline Interactions for this Interface.",
-      "items": {
-        "$ref": "interaction.json"
-      }
-    },
     "interactionRefs": {
       "type": "array",
-      "description": "References to Interaction documents stored as separate files.",
+      "description": "References to Interaction documents for this Interface.",
       "items": {
         "$ref": "../meta/reference.json"
       }
@@ -66,27 +48,14 @@
         "$ref": "../meta/reference.json"
       }
     },
-    "findings": {
-      "type": "array",
-      "items": {
-        "$ref": "finding.json"
-      }
-    },
     "findingRefs": {
       "type": "array",
+      "description": "References to Finding documents attached to this Interface.",
       "items": {
         "$ref": "../meta/reference.json"
       }
     }
   },
-  "required": ["id", "description", "name", "targetScopeRef"],
-  "anyOf": [
-    {
-      "required": ["form"]
-    },
-    {
-      "required": ["formRef"]
-    }
-  ],
+  "required": ["id", "description", "name", "targetScopeRef", "formRef"],
   "additionalProperties": false
 }
