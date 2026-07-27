@@ -1,5 +1,7 @@
 # Examples
 
-Application model examples are intentionally omitted in WASMS 0.3.0.
+Examples are concrete Application models and derived artifacts used by documentation, tests, and the visual explorer.
 
-This directory is reserved for future multi-file sample graphs used in documentation and validator fixtures.
+- [`simple-spa`](simple-spa) models the fictional Acme Store SPA and includes representative raw HTTP derived from its REST Interactions.
+
+Future examples may use multi-file graphs. The first example is one self-contained Application document so it can be loaded directly in a static browser application.

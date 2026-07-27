@@ -40,7 +40,8 @@ Future work for WASMS. Not scheduled; listed to guide design continuity.
 
 - [ ] Workflow executor: resolve runtime expressions, run steps, evaluate criteria and branching
 - [ ] Secure credential storage / resolution for `Principal.credential.secretRef`
-- [ ] Transform REST Interactions → concrete HTTP requests
+- [x] Proof-of-concept REST Interaction → raw HTTP transformer
+- [ ] Production transformer: full REST serialization styles, expression evaluation, and multi-file graph resolution
 - [ ] Parameter generation from Data Model + Value Sets, and from `${variable}` providers (fuzz/generated)
 - [ ] Session handling for authenticated sequences via Workflows that `producesStates`
 - [ ] Security scan drivers consuming Findings + Interactions + `standardFlow` labels
@@ -48,6 +49,8 @@ Future work for WASMS. Not scheduled; listed to guide design continuity.
 
 ## Documentation and examples
 
-- [ ] End-to-end sample application graph under `examples/`
+- [x] End-to-end fictional SPA Application under `examples/simple-spa`
+- [x] Static graph explorer, request composer, and guided tutorial
+- [ ] Browser loader for multi-file graphs and Reference URI resolution
 - [ ] Mapping cookbook (auth code flows, file upload, SSE, …)
-- [ ] Versioning and compatibility policy beyond 0.1.0
+- [ ] Versioning and compatibility policy beyond 0.3.0

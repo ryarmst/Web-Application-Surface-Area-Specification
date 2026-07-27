@@ -1,12 +1,12 @@
 # Web Application Surface Mapping Specification (WASMS)
 
-WASMS is a descriptive specification for mapping the surface area of web applications and services. It is a set of related JSON Schema documents, documentation, and (later) tooling.
+WASMS is a descriptive specification for mapping the surface area of web applications and services. It includes related JSON Schema documents, documentation, examples, and proof-of-concept tooling.
 
 Testers record what they observe: interfaces, interactions, inputs, outcomes, the states they occur in, and behavioral findings. The model is intentionally not a prescriptive API contract (unlike OpenAPI).
 
 ## Status
 
-Version **0.3.0** — schemas and documentation only. No application models or CLI yet. 0.3.0 added first-class **Role** and **Principal** objects (with ownership for IDOR), an executable **Workflow** layer (Arazzo-inspired: steps over Interaction ids, runtime expressions, criteria, and branching), and moved States to `roleRefs` / `principalRef`. 0.2.0 had replaced the inherited scoped-context model with self-contained **State** objects, collapsed Environment into a directly-referenced **Target Scope**, and added Variable placeholders and observation `disposition` / `examples` / `provenance`.
+Version **0.3.0**. The repository includes schemas, documentation, a fictional SPA model, a REST request-transformer proof of concept, and a static visual explorer. A CLI is not yet included. 0.3.0 added first-class **Role** and **Principal** objects (with ownership for IDOR), an executable **Workflow** layer (Arazzo-inspired: steps over Interaction ids, runtime expressions, criteria, and branching), and moved States to `roleRefs` / `principalRef`.
 
 ## Repository layout
 
@@ -17,7 +17,9 @@ schemas/
   core/           # Application, Interface, Interaction, Data Model, Finding, ...
   forms/          # Form grammars (REST, WebSocket stub, GraphQL stub)
 docs/             # human documentation
-examples/         # reserved for future sample application graphs
+examples/         # sample application graphs and derived artifacts
+packages/         # reusable tooling (REST request transformer)
+apps/             # publishable applications (visual explorer)
 TODO.md           # planned work
 ```
 
@@ -27,7 +29,7 @@ TODO.md           # planned work
 - **Composable objects** — small objects linked by stable identifiers in a multi-file graph.
 - **Behavior vs representation** — an Interaction is what happens; a Form describes how it appears on the wire.
 - **State, not inheritance** — ambient conditions (principal/role, applied headers) are self-contained State objects referenced explicitly; no cascade or merge.
-- **Executable detail** — Interaction representations (REST method/path/params) plus Target `baseUrl` and State headers are detailed enough to construct real invocations.
+- **Executable detail** — a sufficiently complete REST model can combine Interaction representation, Target `baseUrl`, State request Inputs, and resolved values to construct an invocation.
 - **Data flow** — Inputs/Outputs/parameters bind to an Application Data Model for cross-interaction tracing.
 - **Authorization matrix** — each Observation records the State it ran in and a `disposition` (allowed/denied/…), so access-control coverage falls out of the graph. Roles are the matrix rows; Principals add concrete identities and ownership for IDOR.
 - **Executable workflows** — multi-step flows compose Interactions with runtime expressions, criteria, and branching (Arazzo-inspired), ready to drive automation.
@@ -39,7 +41,7 @@ TODO.md           # planned work
 | Application | Graph root: target scopes, interfaces, data model, states, roles, principals, workflows, technologies |
 | Target Scope | Named reachable origin: URL regex (scope) + baseUrl (execution), host, port, scheme, TLS, HTTP protocol |
 | Interface | A Form-scoped surface bound to one Target Scope, with its available States and Interactions |
-| State | Role/principal + request-shaping headers/cookies; self-contained, referenced not inherited |
+| State | Role/principal + request-shaping Inputs; self-contained, referenced not inherited |
 | Role | Flat authorization role; rows of the authorization matrix |
 | Principal | Concrete test identity: username, roles, credentials, owned entities (IDOR) |
 | Form | Protocol grammar (REST, GraphQL, WebSocket, …) |
@@ -74,6 +76,24 @@ See [docs/identifiers.md](docs/identifiers.md).
 ## JSON Schema
 
 All schemas use **JSON Schema draft 2020-12**. Validate documents against the schema for that object kind (for example `schemas/core/application.json`).
+
+## Proof-of-concept tooling
+
+- [`packages/rest-transformer`](packages/rest-transformer) derives structured and raw HTTP from REST Interactions.
+- [`apps/explorer`](apps/explorer) visualizes an Application graph and provides a request composer and guided tutorial.
+- [`examples/simple-spa`](examples/simple-spa) is the bundled Acme Store model.
+
+Install and verify the workspace:
+```
+npm install
+npm test
+npm run build
+```
+
+Start the explorer locally:
+```
+npm run dev
+```
 
 ## Relationship to other specs
 
