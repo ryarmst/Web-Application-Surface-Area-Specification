@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interface.json",
   "title": "Interface",
-  "description": "A distinct surface through which an Application is reached, defined by a Form and scoped to a single Target Scope. An Interface declares the States available to it and references its Interactions. Child objects are independent documents linked by Reference; REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
+  "description": "A distinct surface through which an Application is reached, defined by its formType and scoped to a single Target Scope. An Interface declares the States available to it and references its Interactions. Child objects are independent documents linked by Reference; REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
   "type": "object",
   "properties": {
     "id": {
@@ -19,9 +19,15 @@
       "type": "string",
       "minLength": 1
     },
-    "formRef": {
-      "$ref": "../meta/reference.json",
-      "description": "Reference to the Form document that defines this Interface's wire grammar."
+    "formType": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Protocol grammar for this Interface (e.g. rest, graphql, websocket). Open vocabulary; canonical values are maintained in a registry outside the schemas. Determines which representation schema this Interface's Interactions must satisfy. An Interface has exactly one formType; the same origin reached with a different grammar is a separate Interface."
+    },
+    "formConfig": {
+      "type": "object",
+      "description": "Optional interface-level protocol configuration, interpreted according to formType. Open by design so new protocols need no schema change — e.g. httpPath / supportsGet / supportsPost for graphql, upgradePath / subprotocols / messageContentType for websocket. REST Interfaces normally need none. Keys SHOULD follow the registry vocabulary once one exists.",
+      "additionalProperties": true
     },
     "targetScopeRef": {
       "$ref": "../meta/identifier.json",
@@ -56,6 +62,6 @@
       }
     }
   },
-  "required": ["id", "description", "name", "targetScopeRef", "formRef"],
+  "required": ["id", "description", "name", "targetScopeRef", "formType"],
   "additionalProperties": false
 }

@@ -5,10 +5,6 @@
   "description": "Stub wire representation for a WebSocket Interaction. Expanded in later revisions.",
   "type": "object",
   "properties": {
-    "formType": {
-      "type": "string",
-      "const": "websocket"
-    },
     "direction": {
       "type": "string",
       "enum": ["client-to-server", "server-to-client", "bidirectional"]
@@ -24,6 +20,5 @@
       "type": "string"
     }
   },
-  "required": ["formType"],
   "additionalProperties": false
 }

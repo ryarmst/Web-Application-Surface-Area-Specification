@@ -2,13 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/forms/rest/rest-representation.json",
   "title": "REST Representation",
-  "description": "Executable wire representation of an Interaction on a REST Interface. Owned by the Interaction (not the Form). The Form defines REST grammar; this object supplies method, path template, and parameter slots. Path template tokens {name} MUST correspond to parameters with in=path and SHOULD bind those parameters to Data Model fields.",
+  "description": "Executable wire representation of an Interaction on a REST Interface. Supplies method, path template, and parameter slots. Path template tokens {name} MUST correspond to parameters with in=path and SHOULD bind those parameters to Data Model fields.",
   "type": "object",
   "properties": {
-    "formType": {
-      "type": "string",
-      "const": "rest"
-    },
     "method": {
       "$ref": "../../primitives/http-method.json"
     },
@@ -27,18 +23,36 @@
     "requestContentType": {
       "$ref": "../../primitives/mime-type.json"
     },
-    "responseContentTypes": {
-      "type": "array",
-      "items": {
-        "$ref": "../../primitives/mime-type.json"
-      },
-      "uniqueItems": true
+    "responseContentType": {
+      "$ref": "../../primitives/mime-type.json"
     },
     "operationId": {
       "type": "string",
       "description": "Optional local operation name inspired by OpenAPI operationId. Does not replace the WASMS Interaction id."
     }
   },
-  "required": ["formType", "method", "path"],
+  "required": ["method", "path"],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "parameters": {
+            "contains": {
+              "properties": {
+                "in": {
+                  "const": "body"
+                }
+              },
+              "required": ["in"]
+            }
+          }
+        },
+        "required": ["parameters"]
+      },
+      "then": {
+        "required": ["requestContentType"]
+      }
+    }
+  ],
   "additionalProperties": false
 }

@@ -1,0 +1,9 @@
+WASMS linter rules (not expressible in JSON Schema)
+
+Form collapse (0.4.0)
+1. Interaction.formType MUST equal the formType of the Interface named by Interaction.interfaceRef (when interfaceRef is present).
+2. Interaction.interfaceRef, when present, MUST resolve to an existing Interface, and that Interface's interactionRefs SHOULD include this Interaction (bidirectional consistency). When interfaceRef is absent, tooling SHOULD warn that Target Scope / baseUrl cannot be resolved from the Interaction alone.
+3. Interface.formType and Interaction.formType SHOULD be a registered canonical value; warn, do not error, on unregistered values.
+4. formConfig keys SHOULD be registered for the given formType; warn on unknown keys.
+5. Every {token} in a REST representation path MUST have a matching parameter with in: "path", and every in: "path" parameter MUST appear as a token.
+6. Two Interactions on the same Interface with the same method + path MUST NOT share the same requestContentType.

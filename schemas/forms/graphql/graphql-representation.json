@@ -2,13 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/forms/graphql/graphql-representation.json",
   "title": "GraphQL Representation",
-  "description": "Stub wire representation for a GraphQL Interaction (query, mutation, or subscription).",
+  "description": "Stub wire representation for a GraphQL Interaction (query, mutation, or subscription). Expanded in later revisions.",
   "type": "object",
   "properties": {
-    "formType": {
-      "type": "string",
-      "const": "graphql"
-    },
     "operationType": {
       "type": "string",
       "enum": ["query", "mutation", "subscription"]
@@ -21,6 +17,6 @@
       "type": "string"
     }
   },
-  "required": ["formType", "operationType"],
+  "required": ["operationType"],
   "additionalProperties": false
 }

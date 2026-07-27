@@ -7,7 +7,7 @@
   "properties": {
     "wasmsVersion": {
       "type": "string",
-      "const": "0.3.0",
+      "const": "0.4.0",
       "description": "Specification version of this schema set."
     },
     "catalog": {
@@ -19,7 +19,7 @@
       }
     }
   },
-  "wasmsVersion": "0.3.0",
+  "wasmsVersion": "0.4.0",
   "catalog": {
     "identifier": "meta/identifier.json",
     "metadata": "meta/metadata.json",
@@ -49,13 +49,9 @@
     "dataBinding": "core/data-binding.json",
     "finding": "core/finding.json",
     "technology": "core/technology.json",
-    "form": "forms/form.json",
-    "restForm": "forms/rest/rest-form.json",
     "restRepresentation": "forms/rest/rest-representation.json",
     "restParameter": "forms/rest/rest-parameter.json",
-    "websocketForm": "forms/websocket/websocket-form.json",
     "websocketRepresentation": "forms/websocket/websocket-representation.json",
-    "graphqlForm": "forms/graphql/graphql-form.json",
     "graphqlRepresentation": "forms/graphql/graphql-representation.json"
   }
 }

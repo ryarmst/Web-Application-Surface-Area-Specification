@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interaction.json",
   "title": "Interaction",
-  "description": "An observable capability or unit of externally observable behavior on an Interface. The Interaction owns its Form-specific representation (sufficiently detailed to be executable) and one or more Observations describing Inputs, Outputs, and Outcomes under specific States. Separate Interfaces (e.g. REST vs GraphQL) MUST use separate Interactions even when capabilities are equivalent.",
+  "description": "An observable capability or unit of externally observable behavior on an Interface. The Interaction owns a formType-selected wire representation (sufficiently detailed to be executable) and one or more Observations describing Inputs, Outputs, and Outcomes under specific States. Separate Interfaces (e.g. REST vs GraphQL) MUST use separate Interactions even when capabilities are equivalent.",
   "type": "object",
   "properties": {
     "id": {
@@ -20,37 +20,19 @@
       "description": "Short display name for the capability.",
       "minLength": 1
     },
+    "interfaceRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Identifier of the Interface that owns this Interaction. Lets a resolver reach the owning Interface, and through it the Target Scope and baseUrl, from an Interaction document alone."
+    },
+    "formType": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Protocol grammar of this Interaction's representation. MUST equal the formType of the Interface named by interfaceRef."
+    },
     "representation": {
-      "description": "Form-specific wire representation owned by this Interaction.",
-      "oneOf": [
-        {
-          "$ref": "../forms/rest/rest-representation.json"
-        },
-        {
-          "$ref": "../forms/websocket/websocket-representation.json"
-        },
-        {
-          "$ref": "../forms/graphql/graphql-representation.json"
-        },
-        {
-          "title": "Custom Representation",
-          "type": "object",
-          "properties": {
-            "formType": {
-              "type": "string",
-              "minLength": 1,
-              "not": {
-                "enum": ["rest", "websocket", "graphql"]
-              }
-            },
-            "notes": {
-              "type": "string"
-            }
-          },
-          "required": ["formType"],
-          "additionalProperties": true
-        }
-      ]
+      "type": "object",
+      "description": "Wire representation of this Interaction, sufficiently detailed to be executable. Its required shape is determined by formType.",
+      "additionalProperties": true
     },
     "preconditions": {
       "$ref": "precondition.json"
@@ -71,6 +53,59 @@
       }
     }
   },
-  "required": ["id", "description", "name", "representation"],
+  "required": ["id", "description", "name", "formType", "representation"],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "formType": {
+            "const": "rest"
+          }
+        },
+        "required": ["formType"]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../forms/rest/rest-representation.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "formType": {
+            "const": "graphql"
+          }
+        },
+        "required": ["formType"]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../forms/graphql/graphql-representation.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "formType": {
+            "const": "websocket"
+          }
+        },
+        "required": ["formType"]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../forms/websocket/websocket-representation.json"
+          }
+        }
+      }
+    }
+  ],
   "additionalProperties": false
 }

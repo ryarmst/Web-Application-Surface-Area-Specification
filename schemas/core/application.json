@@ -25,16 +25,14 @@
       "description": "References to Target Scope documents (named reachable origins). Interfaces bind to one Target Scope by id.",
       "items": {
         "$ref": "../meta/reference.json"
-      },
-      "minItems": 1
+      }
     },
     "interfaceRefs": {
       "type": "array",
       "description": "References to Interface documents.",
       "items": {
         "$ref": "../meta/reference.json"
-      },
-      "minItems": 1
+      }
     },
     "dataModelRef": {
       "$ref": "../meta/reference.json",
@@ -90,6 +88,6 @@
       }
     }
   },
-  "required": ["id", "description", "name", "targetScopeRefs", "interfaceRefs"],
+  "required": ["id", "description", "name"],
   "additionalProperties": false
 }
