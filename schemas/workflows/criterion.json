@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/core/criterion.json",
+  "$id": "https://wasms.dev/schemas/workflows/criterion.json",
   "title": "Criterion",
   "description": "An assertion evaluated at workflow execution time, adapted from Arazzo. Used for step successCriteria and to gate Actions. All criteria in a list must hold (logical AND).",
   "type": "object",

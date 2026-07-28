@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/core/workflow.json",
+  "$id": "https://wasms.dev/schemas/workflows/workflow.json",
   "title": "Workflow",
   "description": "An ordered composition of Interactions (and nested Workflows) that accomplishes something — a business-specific flow or a standard flow (authentication, password reset, …). Workflows are defined at Application scope and are the prescriptive, executable layer built on the observational core: each Step instantiates an observed Interaction. Steps reference Interactions by id (not OpenAPI operations), pass data via runtime expressions, and branch via Actions. A Workflow may declare the States it produces (e.g. authentication produces an authenticated State), which decouples 'I must be logged in' from the specific flow that logs in.",
   "type": "object",

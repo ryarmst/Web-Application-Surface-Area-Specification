@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/core/action.json",
+  "$id": "https://wasms.dev/schemas/workflows/action.json",
   "title": "Action",
   "description": "A control-flow action taken after a step, adapted from Arazzo success/failure actions. Used in step onSuccess and onFailure lists (and workflow-level defaults). When criteria are present, the action fires only if all criteria hold; the first matching action in the list wins.",
   "type": "object",

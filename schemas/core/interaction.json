@@ -35,7 +35,7 @@
       "additionalProperties": true
     },
     "preconditions": {
-      "$ref": "precondition.json"
+      "$ref": "../workflows/precondition.json"
     },
     "observations": {
       "type": "array",

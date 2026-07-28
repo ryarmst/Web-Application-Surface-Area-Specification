@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/core/precondition.json",
+  "$id": "https://wasms.dev/schemas/workflows/precondition.json",
   "title": "Precondition",
-  "description": "Requirements that must hold before an Interaction can occur: required States and/or prior Interactions or Workflows. Preconditions scope a single Interaction; multi-step orchestration lives in Workflows (workflow.json). Prefer decoupling via required States (which any producing Interaction or Workflow can satisfy) over naming specific prior steps.",
+  "description": "Requirements that must hold before an Interaction can occur: required States and/or prior Interactions or Workflows. Preconditions scope a single Interaction; multi-step orchestration lives in Workflows (workflows/workflow.json). Prefer decoupling via required States (which any producing Interaction or Workflow can satisfy) over naming specific prior steps.",
   "type": "object",
   "properties": {
     "description": {

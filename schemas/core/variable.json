@@ -14,7 +14,7 @@
     },
     "provider": {
       "type": "string",
-      "description": "How the value is resolved at run time. fuzz: an injection point exercised with a range of payloads. workflow: supplied by the output of a prior step, resolved by a Workflow Step binding (see workflow.json). role-relative: a value defined relative to the acting Principal, e.g. an id owned by a different Principal for authorization/IDOR testing (use the ownership field to say self vs other). generated: freshly generated per run (e.g. a unique email at signup). external: supplied from outside the graph (tester input, configuration).",
+      "description": "How the value is resolved at run time. fuzz: an injection point exercised with a range of payloads. workflow: supplied by the output of a prior step, resolved by a Workflow Step binding (see workflows/workflow.json). role-relative: a value defined relative to the acting Principal, e.g. an id owned by a different Principal for authorization/IDOR testing (use the ownership field to say self vs other). generated: freshly generated per run (e.g. a unique email at signup). external: supplied from outside the graph (tester input, configuration).",
       "enum": ["fuzz", "workflow", "role-relative", "generated", "external"]
     },
     "ownership": {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/core/workflow-step.json",
+  "$id": "https://wasms.dev/schemas/workflows/workflow-step.json",
   "title": "Workflow Step",
   "description": "One step of a Workflow. A step invokes an Interaction (or a nested Workflow) as a given Principal/State, binds that target's parameters and ${variables} to runtime expressions or literals, asserts successCriteria, extracts named outputs for later steps, and may branch via onSuccess/onFailure actions. Steps execute in array order unless an Action redirects flow.",
   "type": "object",
