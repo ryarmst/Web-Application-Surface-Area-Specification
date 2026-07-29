@@ -4,16 +4,14 @@
   "description": "A product and quantity in a customer's cart.",
   "fields": [
     {
-      "id": "acme:store:data:CartItem.productId",
       "name": "productId",
       "description": "Referenced Product id.",
-      "dataType": "string"
+      "shapeRef": "acme:store:shape:product-id"
     },
     {
-      "id": "acme:store:data:CartItem.quantity",
       "name": "quantity",
       "description": "Requested quantity.",
-      "dataType": "integer"
+      "shapeRef": "acme:store:shape:quantity"
     }
   ]
 }

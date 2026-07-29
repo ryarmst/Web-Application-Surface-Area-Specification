@@ -14,7 +14,7 @@
   "owns": [
     {
       "entityRef": "acme:store:data:User",
-      "fieldRef": "acme:store:data:User.id",
+      "shapeRef": "acme:store:shape:user-id",
       "value": "usr_1001",
       "description": "Alice's user record."
     }

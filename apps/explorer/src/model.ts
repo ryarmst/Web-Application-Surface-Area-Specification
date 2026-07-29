@@ -30,11 +30,13 @@ export interface Principal {
   };
 }
 
-export interface WasmsForm {
+export interface Shape {
   id: string;
   name?: string;
   description: string;
-  formType: string;
+  kind: string;
+  semantic?: string;
+  tracking?: "essential" | "secret" | "ignore";
 }
 
 export interface WasmsInteraction extends Interaction {
@@ -47,8 +49,8 @@ export interface WasmsInterface {
   name: string;
   description: string;
   targetScopeRef: string;
-  formRef?: Reference;
-  form?: WasmsForm;
+  formType: string;
+  formConfig?: Record<string, unknown>;
   stateRefs?: Reference[];
   interactionRefs?: Reference[];
   interactions?: WasmsInteraction[];
@@ -61,7 +63,7 @@ export interface WasmsApplicationDocument {
   targetScopeRefs: Reference[];
   interfaceRefs: Reference[];
   dataModelRef?: Reference;
-  valueSetRefs?: Reference[];
+  shapeRefs?: Reference[];
   stateRefs?: Reference[];
   roleRefs?: Reference[];
   principalRefs?: Reference[];
@@ -80,6 +82,7 @@ export interface WasmsApplication {
   states: State[];
   roles: Role[];
   principals: Principal[];
+  shapes: Shape[];
   dataModel?: {
     id: string;
     description: string;
@@ -88,10 +91,9 @@ export interface WasmsApplication {
       name: string;
       description: string;
       fields?: Array<{
-        id: string;
         name: string;
-        description: string;
-        dataType: string;
+        description?: string;
+        shapeRef: string;
       }>;
     }>;
   };
@@ -178,6 +180,7 @@ export function resolveApplicationGraph(documents: unknown[]): WasmsApplication 
   const states = resolveRefs<State & JsonObject>(byId, app.stateRefs, "stateRefs");
   const roles = resolveRefs<Role & JsonObject>(byId, app.roleRefs, "roleRefs");
   const principals = resolveRefs<Principal & JsonObject>(byId, app.principalRefs, "principalRefs");
+  const shapes = resolveRefs<Shape & JsonObject>(byId, app.shapeRefs, "shapeRefs");
 
   let dataModel: WasmsApplication["dataModel"];
   if (app.dataModelRef) {
@@ -191,20 +194,13 @@ export function resolveApplicationGraph(documents: unknown[]): WasmsApplication 
         name: String(entity.name ?? ""),
         description: String(entity.description ?? ""),
         fields: Array.isArray(entity.fields)
-          ? (entity.fields as Array<{
-              id: string;
-              name: string;
-              description: string;
-              dataType: string;
-            }>)
+          ? (entity.fields as Array<{ name: string; description?: string; shapeRef: string }>)
           : [],
       })),
     };
   }
 
   const interfaces = resolveRefs<JsonObject>(byId, app.interfaceRefs, "interfaceRefs").map((iface) => {
-    const formRef = iface.formRef as Reference | undefined;
-    const form = formRef ? resolveRef<WasmsForm & JsonObject>(byId, formRef, `formRef for ${iface.id}`) : undefined;
     const interactions = resolveRefs<WasmsInteraction & JsonObject>(
       byId,
       iface.interactionRefs as Reference[] | undefined,
@@ -215,8 +211,8 @@ export function resolveApplicationGraph(documents: unknown[]): WasmsApplication 
       name: String(iface.name ?? ""),
       description: String(iface.description ?? ""),
       targetScopeRef: String(iface.targetScopeRef ?? ""),
-      formRef,
-      form,
+      formType: String(iface.formType ?? ""),
+      formConfig: (iface.formConfig as Record<string, unknown> | undefined),
       stateRefs: (iface.stateRefs as Reference[] | undefined) ?? [],
       interactionRefs: (iface.interactionRefs as Reference[] | undefined) ?? [],
       interactions,
@@ -232,6 +228,7 @@ export function resolveApplicationGraph(documents: unknown[]): WasmsApplication 
     states,
     roles,
     principals,
+    shapes,
     dataModel,
   };
 }
@@ -271,7 +268,7 @@ export function buildGraph(application: WasmsApplication): {
       id: iface.id,
       label: iface.name,
       kind: "interface",
-      subtitle: iface.form?.formType.toUpperCase() ?? "Referenced Form",
+      subtitle: iface.formType.toUpperCase(),
       x: 300,
       y: 220 + index * 120,
       data: iface,
@@ -319,6 +316,10 @@ export function findState(application: WasmsApplication, id: string) {
 
 export function findTarget(application: WasmsApplication, id: string) {
   return application.targetScopes.find((target) => target.id === id);
+}
+
+export function findShape(application: WasmsApplication, id: string | undefined) {
+  return id ? application.shapes.find((shape) => shape.id === id) : undefined;
 }
 
 export function findInterfaceForInteraction(application: WasmsApplication, interactionId: string) {

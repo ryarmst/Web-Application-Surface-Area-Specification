@@ -33,9 +33,9 @@
       "$ref": "../meta/identifier.json",
       "description": "Data Model Entity affected by this outcome."
     },
-    "fieldRefs": {
+    "shapeRefs": {
       "type": "array",
-      "description": "Specific Fields affected, when known.",
+      "description": "Specific Shapes affected, when known.",
       "items": {
         "$ref": "../meta/identifier.json"
       },

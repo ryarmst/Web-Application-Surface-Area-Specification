@@ -19,7 +19,7 @@ It never sends traffic or resolves secrets.
 2. The Interaction REST representation
 3. State request-shaping Inputs
 4. An optional Observation and its Inputs
-5. Caller-provided values, runtime-expression values, and Data Model values
+5. Caller-provided values, runtime-expression values, and Shape values
 
 ## Resolution policy
 
@@ -28,7 +28,7 @@ Value precedence is:
 1. Caller `values` by parameter or Input name
 2. Input literal `value`
 3. Exact runtime-expression lookup in `runtimeValues`
-4. Exact `data.fieldRef` lookup in `dataValues`
+4. Exact `shapeRef` lookup in `shapeValues`
 5. A visible placeholder plus an unresolved diagnostic
 
 The transformer deliberately does not select an Observation, activate States, execute Workflows, or resolve `secretRef`. Those operations need policies outside the current JSON Schemas. Callers must select the State and Observation and provide resolved values.
@@ -39,7 +39,7 @@ The transformer deliberately does not select an Observation, activate States, ex
 - Query parameters, including repeated values for arrays
 - Headers and cookies
 - JSON bodies using JSON Pointer `bodyPath`
-- Form URL-encoded bodies
+- URL-encoded request bodies
 - Basic multipart bodies suitable for inspection
 
 Unsupported content types produce a diagnostic and a best-effort body.

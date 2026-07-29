@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/delimited-list.json",
+  "title": "Delimited List Shape",
+  "description": "Several values joined into one string with a separator, such as comma-separated ids or pipe-separated options.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "separator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pairSeparator": {
+      "type": "string",
+      "description": "Separator between a key and value when each entry is a pair."
+    },
+    "items": {
+      "type": "object",
+      "properties": {
+        "shapeRef": {
+          "$ref": "../meta/identifier.json"
+        },
+        "shape": {
+          "$ref": "shape-base.json"
+        }
+      },
+      "oneOf": [
+        { "required": ["shapeRef"] },
+        { "required": ["shape"] }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": ["separator", "items"],
+  "unevaluatedProperties": false
+}

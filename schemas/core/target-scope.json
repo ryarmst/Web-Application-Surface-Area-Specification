@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/target-scope.json",
   "title": "Target Scope",
-  "description": "A named, concrete network origin where an Application is reachable (e.g. production-api, staging-api). Defined at Application scope and referenced by an Interface via targetScopeRef. Scope matching uses urlRegex; baseUrl is the authoritative origin for request construction; hostname, port, scheme, tls, and protocol document observed transport characteristics.",
+  "description": "A named network origin where an Application is reachable. urlRegex defines scope; baseUrl builds requests.",
   "type": "object",
   "properties": {
     "id": {
@@ -18,7 +18,7 @@
     },
     "baseUrl": {
       "$ref": "../primitives/url.json",
-      "description": "Authoritative origin (and optional base path) used to construct concrete requests, e.g. https://api.acme.com. Interaction representation paths are resolved relative to this. Required in practice for automation; urlRegex remains the scope filter. An Interface binds to exactly one Target Scope via targetScopeRef; when an Application defines several, they are alternative named origins (production-api, staging-api, …)."
+      "description": "Origin and optional base path used to construct requests. Interaction paths resolve relative to it."
     },
     "hostname": {
       "$ref": "../primitives/hostname.json"

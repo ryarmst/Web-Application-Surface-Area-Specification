@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/json-array.json",
+  "title": "JSON Array Shape",
+  "description": "A JSON list whose entries share one Shape, such as search results, identifiers, or line items.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "items": {
+      "type": "object",
+      "properties": {
+        "shapeRef": {
+          "$ref": "../meta/identifier.json"
+        },
+        "shape": {
+          "$ref": "shape-base.json"
+        }
+      },
+      "oneOf": [
+        { "required": ["shapeRef"] },
+        { "required": ["shape"] }
+      ],
+      "additionalProperties": false
+    },
+    "minItems": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxItems": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": ["items"],
+  "unevaluatedProperties": false
+}

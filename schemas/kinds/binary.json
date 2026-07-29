@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/binary.json",
+  "title": "Binary Shape",
+  "description": "Raw bytes such as an uploaded file, image, document, or compressed payload.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "contentType": {
+      "$ref": "../primitives/mime-type.json",
+      "description": "Media type of the bytes when known."
+    },
+    "maxBytes": {
+      "type": "integer",
+      "description": "Largest accepted size in bytes."
+    }
+  },
+  "unevaluatedProperties": false
+}

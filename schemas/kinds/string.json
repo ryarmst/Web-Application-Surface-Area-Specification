@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/string.json",
+  "title": "String Shape",
+  "description": "Text such as a name, token, search term, or free-form input.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "pattern": {
+      "$ref": "../primitives/regex.json",
+      "description": "Pattern accepted by the application."
+    },
+    "minLength": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxLength": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "unevaluatedProperties": false
+}

@@ -2,26 +2,21 @@
   "id": "acme:store:iface:rest-api:list-products",
   "name": "List products",
   "description": "Search or browse the public product catalog.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
   "representation": {
-    "formType": "rest",
     "method": "GET",
     "path": "/products",
     "parameters": [
       {
         "name": "category",
         "in": "query",
-        "description": "Optional category filter.",
-        "dataType": "string",
-        "valueSetRef": "acme:store:values:product-category",
-        "data": {
-          "fieldRef": "acme:store:data:Product.category",
-          "role": "filter"
-        }
+        "presence": "optional",
+        "shapeRef": "acme:store:shape:product-category",
+        "semantic": "filter"
       }
     ],
-    "responseContentTypes": [
-      "application/json"
-    ],
+    "responseContentType": "application/json",
     "operationId": "listProducts"
   },
   "observations": [
@@ -34,9 +29,7 @@
           "name": "category",
           "description": "Category chosen by the tester.",
           "provider": "external",
-          "dataType": "string",
-          "fieldRef": "acme:store:data:Product.category",
-          "valueSetRef": "acme:store:values:product-category",
+          "shapeRef": "acme:store:shape:product-category",
           "example": "books"
         }
       ],
@@ -45,11 +38,7 @@
           "name": "category",
           "description": "Catalog category filter.",
           "parameter": "category",
-          "value": "${category}",
-          "data": {
-            "fieldRef": "acme:store:data:Product.category",
-            "role": "filter"
-          }
+          "value": "${category}"
         }
       ],
       "outputs": [
@@ -57,10 +46,8 @@
           "name": "products",
           "description": "Matching Product records.",
           "location": "body",
-          "data": {
-            "entityRef": "acme:store:data:Product",
-            "role": "read"
-          }
+          "shapeRef": "acme:store:shape:product-list",
+          "entityRef": "acme:store:data:Product"
         }
       ],
       "outcomes": [

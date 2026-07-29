@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/forms/rest/rest-representation.json",
   "title": "REST Representation",
-  "description": "Executable wire representation of an Interaction on a REST Interface. Supplies method, path template, and parameter slots. Path template tokens {name} MUST correspond to parameters with in=path and SHOULD bind those parameters to Data Model fields.",
+  "description": "Executable REST wire representation with a method, path template, and Shape-backed parameters.",
   "type": "object",
   "properties": {
     "method": {

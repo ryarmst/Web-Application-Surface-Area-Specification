@@ -13,13 +13,14 @@
         "description": "Administrative bearer credential.",
         "location": "header",
         "from": "$principal.credential.secretRef",
-        "required": true
+        "shapeRef": "acme:store:shape:authorization-header"
       },
       {
         "name": "X-Admin-Console",
         "description": "Fixed client marker used by the administrative SPA.",
         "location": "header",
-        "value": "store-console"
+        "value": "store-console",
+        "shapeRef": "acme:store:shape:admin-console-marker"
       }
     ]
   }

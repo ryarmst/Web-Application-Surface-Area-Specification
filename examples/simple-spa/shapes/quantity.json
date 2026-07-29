@@ -1,0 +1,9 @@
+{
+  "id": "acme:store:shape:quantity",
+  "name": "Quantity",
+  "description": "Number of units requested for a cart item.",
+  "kind": "https://wasms.dev/schemas/kinds/integer.json",
+  "semantic": "quantity",
+  "tracking": "ignore",
+  "minimum": 1
+}

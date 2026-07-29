@@ -13,7 +13,7 @@
         "description": "Bearer credential resolved by the caller.",
         "location": "header",
         "from": "$principal.credential.secretRef",
-        "required": true
+        "shapeRef": "acme:store:shape:authorization-header"
       }
     ]
   }

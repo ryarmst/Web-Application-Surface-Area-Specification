@@ -8,12 +8,6 @@ export type JsonValue =
 
 export type ParameterLocation = "path" | "query" | "header" | "cookie" | "body";
 
-export interface DataBinding {
-  fieldRef?: string;
-  entityRef?: string;
-  role?: string;
-}
-
 export interface InputValue {
   name: string;
   description?: string;
@@ -22,23 +16,23 @@ export interface InputValue {
   bodyPath?: string;
   value?: JsonValue;
   from?: string;
-  data?: DataBinding;
-  required?: boolean;
+  shapeRef?: string;
+  entityRef?: string;
 }
 
 export interface RestParameter {
   name: string;
   in: ParameterLocation;
   bodyPath?: string;
-  description?: string;
-  required?: boolean;
-  contentType?: string;
-  dataType?: string;
-  data?: DataBinding;
+  presence?: "required" | "optional" | "nullable" | "empty-allowed" | "valueless";
+  repeatable?: boolean;
+  shapeRef?: string;
+  shape?: Record<string, unknown>;
+  semantic?: string;
+  entityRef?: string;
 }
 
 export interface RestRepresentation {
-  formType: "rest";
   method: string;
   path: string;
   parameters?: RestParameter[];
@@ -49,6 +43,7 @@ export interface Interaction {
   id: string;
   name?: string;
   description?: string;
+  formType: "rest";
   representation: RestRepresentation;
 }
 
@@ -80,7 +75,7 @@ export interface TransformDiagnostic {
     | "missing-required-value"
     | "unresolved-variable"
     | "unresolved-expression"
-    | "unresolved-data-binding"
+    | "unresolved-shape-value"
     | "unknown-parameter"
     | "unsupported-content-type"
     | "invalid-base-url";
@@ -105,7 +100,7 @@ export interface TransformRequest {
   state?: State;
   values?: Record<string, JsonValue>;
   runtimeValues?: Record<string, JsonValue>;
-  dataValues?: Record<string, JsonValue>;
+  shapeValues?: Record<string, JsonValue>;
 }
 
 export interface TransformResult {
@@ -203,20 +198,20 @@ function resolveInput(
     return `\${${input.from}}`;
   }
 
-  const fieldRef = input.data?.fieldRef ?? input.parameterDefinition?.data?.fieldRef;
-  if (fieldRef) {
-    const value = request.dataValues?.[fieldRef];
+  const shapeRef = input.shapeRef ?? input.parameterDefinition?.shapeRef;
+  if (shapeRef) {
+    const value = request.shapeValues?.[shapeRef];
     if (value !== undefined) return value;
     unresolved.push({
-      code: "unresolved-data-binding",
-      message: `No runtime value is available for Data Model field ${fieldRef}.`,
-      target: fieldRef,
+      code: "unresolved-shape-value",
+      message: `No runtime value is available for Shape ${shapeRef}.`,
+      target: shapeRef,
       source: input.source,
     });
-    return `\${data:${fieldRef}}`;
+    return `\${shape:${shapeRef}}`;
   }
 
-  if (input.required || input.parameterDefinition?.required) {
+  if (input.parameterDefinition?.presence === "required") {
     unresolved.push({
       code: "missing-required-value",
       message: `Required ${input.location} input ${input.parameter ?? input.name} has no value source.`,
@@ -306,12 +301,11 @@ function collectInputs(request: TransformRequest, diagnostics: TransformDiagnost
     if (consumed.has(parameter.name)) continue;
     inputs.push({
       name: parameter.name,
-      description: parameter.description,
       parameter: parameter.name,
       location: parameter.in,
       bodyPath: parameter.bodyPath,
-      required: parameter.required,
-      data: parameter.data,
+      shapeRef: parameter.shapeRef,
+      entityRef: parameter.entityRef,
       source: "parameter",
       parameterDefinition: parameter,
     });
@@ -359,7 +353,6 @@ export function transformRestRequest(request: TransformRequest): TransformResult
 
   const contentType =
     representation.requestContentType ??
-    bodyInputs.find(({ input }) => input.parameterDefinition?.contentType)?.input.parameterDefinition?.contentType ??
     (bodyInputs.length ? "application/json" : undefined);
   let body: string | undefined;
 

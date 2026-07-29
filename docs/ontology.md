@@ -1,186 +1,74 @@
 # Ontology
 
-This document defines the WASMS object model for version 0.3.0.
+This page summarizes the WASMS 0.5.0 object model.
 
-## Application
+## Application graph
 
-Top-level graph root.
+An **Application** is the graph root. It references Target Scopes, Interfaces, Shapes, a Data Model, States, Roles, Principals, Workflows, Findings, and Technologies.
 
-Contains or references:
+A **Target Scope** is a named reachable origin. `urlRegex` defines scope. `baseUrl` is used to build requests.
 
-- Target Scopes (named reachable origins)
-- Interfaces
-- Data Model
-- Value Sets (shared enums / allow-lists)
-- Technologies
-- Application-level shared States
-- Roles and Principals
-- Workflows
-- Findings
+An **Interface** is one application surface at one Target Scope. `formType` names its protocol grammar, such as `rest`, `graphql`, or `websocket`.
 
-Schema: `schemas/core/application.json`
+An **Interaction** is one observed capability. It contains:
 
-## Target Scope
+- a `formType`-specific wire representation
+- optional preconditions
+- Observations
+- Finding references
 
-A **Target Scope** is a named, concrete origin where the Application is reachable (production-api, staging-api, …). Target Scopes are defined at Application scope and referenced by Interfaces. There is no separate Environment object — a Target Scope *is* the reachability context.
+`interfaceRef` is optional. When present, it links the Interaction back to its Interface.
 
-- `urlRegex` (required) — strict match for in-scope URLs; include path constraints here (the scope filter)
-- `baseUrl` — authoritative origin used to construct concrete requests
-- `hostname`, `ipAddress`, `port`, `scheme` (`http`/`https`), `tls`, `protocol` (`HTTP/1.1`, `HTTP/2`, …)
+## Behavior
 
-Schema: `target-scope.json`
+An **Observation** records one behavioral variant:
 
-## Interface
+- exactly one `stateRef`
+- Inputs supplied to the Interaction
+- Outputs returned by it
+- Outcomes caused by it
+- a request-level `disposition`
 
-A distinct application surface with:
+`disposition` is `allowed`, `denied`, `not-found`, `invalid`, `error`, or `other`.
 
-- a **Form** (grammar of the interface)
-- exactly one **`targetScopeRef`** (scope) — the same surface at another origin is a separate Interface
-- available **States** (anonymous, authenticated-user, …)
-- **Interactions**
-- optional Interface-level technologies and findings
+An **Input** supplies a value. It either names a representation `parameter` or has a direct `shapeRef`. Its value comes from `value`, `from`, or a `${variable}` placeholder.
 
-REST and GraphQL are separate Interfaces. Equivalent capabilities get separate Interactions on each Interface.
+An **Output** records a returned value and requires a `shapeRef`.
 
-Schema: `schemas/core/interface.json`
+An **Outcome** records an effect such as `create`, `read`, `update`, `delete`, `authenticate`, or `state-change`. It may name affected Entities, Shapes, and States.
 
-## Form
+A **Variable** declares how a `${name}` placeholder is resolved. Its provider is `fuzz`, `workflow`, `role-relative`, `generated`, or `external`. Every Variable has a `shapeRef`.
 
-Form = protocol grammar (routing, input locations, message structure). Forms are reusable and extensible.
+## State and authorization
 
-Shipped in 0.1:
+A **State** is a complete request context. It may name active Roles, a concrete Principal, and ambient Inputs such as headers or cookies. States are referenced; they are never inherited or merged.
 
-- **REST Form** — full enough for mapping
-- **WebSocket Form** — stub (HTTP upgrade remains the web entry)
-- **GraphQL Form** — stub
-- **Custom** — soap / aura / rpc / custom placeholder
+A **Role** is a flat authorization label.
 
-The Form does not own individual operations. Interactions own representations.
+A **Principal** is a concrete test identity. It can reference credentials and owned Entity instances. Ownership uses the Shape of the identifying value.
 
-Schemas under `schemas/forms/`
+Reading Observation `stateRef` and `disposition` across Interactions produces an authorization matrix.
 
-## Interaction
+## Data
 
-Observable capability on one Interface.
+A **Shape** describes one value. A **Kind** is the JSON Schema selected by the Shape's `kind` URL. An **Encoding** names a transform around a wire value.
 
-Owns:
+See [Shapes, Kinds, and Encodings](shapes.md).
 
-- `representation` — Form-specific executable shape
-- `preconditions` — required States and/or prior Interactions
-- `observations` — Input/State → Output/Outcome sets with a disposition
-- optional findings
+A **Data Model** optionally groups business concepts.
 
-### REST representation
+An **Entity** groups Shapes as `{ name, shapeRef }` entries. Entities give business meaning to data but do not define transport payloads.
 
-```json
-{
-  "formType": "rest",
-  "method": "POST",
-  "path": "/orders/{orderId}",
-  "parameters": [
-    {
-      "name": "orderId",
-      "in": "path",
-      "required": true,
-      "data": {
-        "fieldRef": "acme:shop:data:Order.id",
-        "role": "identifier"
-      }
-    }
-  ]
-}
-```
+Wire values, Variables, Outputs, Entity properties, and ownership records join through the same `shapeRef`.
 
-Path `{tokens}` must match `in=path` parameter names. Bind parameters to Data Model fields so URL data participates in data-flow tracing.
+## Workflows
 
-Schema: `schemas/core/interaction.json`
+A **Workflow** is an ordered executable sequence of Interactions or nested Workflows. Steps bind inputs, evaluate success criteria, extract outputs, and branch with `end`, `goto`, or `retry`.
 
-## Observation, Input, Output, Outcome
+See [Workflows](workflows.md).
 
-**Observation** — one observed variant of an Interaction: a `stateRef` + inputs and the resulting outputs/outcomes, plus:
+## Findings and Technologies
 
-- `disposition` — request-level result: `allowed` | `denied` | `not-found` | `invalid` | `error` | `other`. This is the authorization/QA-matrix axis.
-- `variables` — named runtime placeholders (see [Variable](#variable)) referenced from Input `value`s via `${name}`.
-- `examples` — references (`ref` + optional `medium`) to concrete captured exchanges in an external evidence store built later.
-- `provenance` — optional when/how the observation was recorded.
-- `when` — input-shaped discriminator between siblings under the same State.
+A **Finding** records observed behavior with provenance. It is not limited to vulnerability reports.
 
-An Observation must carry at least one of `inputs`, `outputs`, `outcomes`, or `disposition`.
-
-**Input** — accepted/observed input; prefer `parameter` name + `data` binding over hardcoded values. An Input's `value` may be a literal or a string containing `${name}` placeholders that reference the Observation's Variables. `constraints` describe the value space (dataType, valueSetRef, pattern).
-
-**Output** — returned data; bind to Data Model fields when possible.
-
-## Variable
-
-A **Variable** is a named runtime placeholder declared on an Observation and referenced from Input `value`s via the `${name}` token. It lets you document and construct a request without pinning a fixed value.
-
-- `provider` — how the value is resolved at run time: `fuzz` (an injection point exercised with many payloads), `workflow` (supplied by a prior step, resolved by a Workflow Step binding), `role-relative` (a value defined relative to the acting Principal, e.g. another user's id for IDOR testing), `generated` (fresh per run), `external` (tester/config supplied).
-- `ownership` — for `role-relative` variables: `self` | `other` | `any`, resolved against `Principal.owns` (the IDOR axis).
-- Optional `dataType`, `valueSetRef`, `pattern`, `fieldRef` (data-flow binding), and `example`.
-
-Two brace syntaxes coexist and mean different things: `{name}` in a REST `path` is a structural **path-parameter slot**; `${name}` in a `value` is a **runtime variable** substituted at execution time. See [Forms](forms.md#variables-and-placeholders).
-
-Schema: `variable.json`
-
-**Outcome** — effect:
-
-- `create` | `read` | `update` | `delete` | `search`
-- `side-effect` | `authenticate` | `deauthenticate` | `authorize` | `state-change` | `other`
-
-Outcomes may set `entityRef` / `fieldRefs` and `producesState` / `clearsState`.
-
-Outputs describe representation data; Outcomes describe effects; disposition describes whether the attempt was permitted. All can appear on the same Observation.
-
-## State and Precondition
-
-**States** are declared on (or referenced by) the Interface, and may be shared at Application scope. A State is a self-contained set of conditions — `roleRefs` / optional `principalRef` plus request-shaping headers/cookies — with no inheritance or merge. See [state.md](state.md).
-
-**Preconditions** on an Interaction express:
-
-- `statesAnyOf` / `statesAllOf`
-- `priorInteractions` (interactionRef + description, optional `producesState`)
-- `priorWorkflows` (workflowRef + description, optional `producesState`)
-- free-form `otherRequirements`
-
-## Role and Principal
-
-**Role** — a flat authorization role (`customer`, `admin`, …); no inheritance hierarchy. The rows of the authorization matrix.
-
-**Principal** — a concrete acting identity (test user, service account): `username`, `roleRefs`, `credential` (prefer `secretRef` over inline secrets), and `owns` (Entity instances it owns, for IDOR). States reference Roles via `roleRefs` and an optional concrete `principalRef`.
-
-See [roles-and-principals.md](roles-and-principals.md). Schemas: `role.json`, `principal.json`.
-
-## Workflow
-
-**Workflow** — an Application-level, ordered composition of Interactions (and nested Workflows) that accomplishes a business-specific or standard flow. The prescriptive/executable layer over the observational core.
-
-- `steps` — each targets an `interactionRef` (or `workflowRef`), runs as a `stateRef`, resolves parameters/`${variables}` via `bindings` to runtime expressions, asserts `successCriteria`, extracts `outputs`, and branches via `onSuccess`/`onFailure` Actions (`end`/`goto`/`retry`).
-- `producesStates` — States a successful run establishes; satisfies Interaction preconditions requiring them.
-- `standardFlow` — optional category label (e.g. `authentication`, `password-reset`) for test targeting; no template library.
-- `inputs` / `outputs` — referenced by runtime expressions `$inputs.<name>` / `$steps.<id>.outputs.<name>`.
-
-See [workflows.md](workflows.md). Schemas: `workflow.json`, `workflow-step.json`, `criterion.json`, `action.json`.
-
-## Data Model, Entity, Field, Value Set
-
-The Data Model holds conceptual business entities, not transport DTOs.
-
-- **Entity** — User, Order, Payment, …
-- **Field** — typed properties; may reference a Value Set; may be `sensitive` or `identifier`
-- **Value Set** — application-level allow-list referenced by fields and parameters
-- **Data Binding** — `fieldRef` / `entityRef` + `role` (`read`, `write`, `read-write`, `identifier`, `filter`)
-
-## Finding
-
-Behavioral observation, not a classic pentest finding write-up.
-
-Required: `name`, `state`, `description`, `status`, `provenance`. Optional `code` carries a stable taxonomy identifier (from a shared vocabulary, once one exists) so findings aggregate across documents where free-text `name`/`state` would not.
-
-Example: CORS on an Interface with `state: reflects-origin-with-credentials`.
-
-Statuses: `observed` | `confirmed` | `refuted` | `unknown` | `outdated`
-
-## Technology
-
-Shared library object (`library:technology:…`) with optional vendor/version. Applications and Interfaces reference Technologies by id. The library content itself is not yet seeded; only the schema is defined.
+A **Technology** is a reusable library object for software used by an Application or Interface.

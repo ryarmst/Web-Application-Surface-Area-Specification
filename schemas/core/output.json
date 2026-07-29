@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/output.json",
   "title": "Output",
-  "description": "An observed output produced by an Interaction under a given Observation. Link to the Data Model so values that are written by one Interaction can be read by another.",
+  "description": "A value observed in an Interaction result. Its Shape describes the value, and an optional Entity gives it business context.",
   "type": "object",
   "properties": {
     "id": {
@@ -18,16 +18,21 @@
     },
     "location": {
       "type": "string",
-      "description": "Where the output was observed. Protocol-specific values (e.g. body, header) are allowed; prefer Form vocabulary when applicable.",
+      "description": "Where the output was observed. Protocol-specific values such as body and header are allowed.",
       "minLength": 1
     },
-    "data": {
-      "$ref": "data-binding.json"
+    "shapeRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Shape that describes this value."
+    },
+    "entityRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Entity intended by this value. Use only when several Entities share the same Shape."
     },
     "example": {
       "$ref": "../primitives/json-value.json"
     }
   },
-  "required": ["description", "name"],
+  "required": ["description", "name", "shapeRef"],
   "additionalProperties": false
 }

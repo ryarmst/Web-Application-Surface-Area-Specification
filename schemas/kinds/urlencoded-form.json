@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/urlencoded-form.json",
+  "title": "URL-Encoded Form Shape",
+  "description": "Named fields sent as application/x-www-form-urlencoded data. Use keyStyle to record how nested names appear on the wire.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shapeRef": {
+            "$ref": "../meta/identifier.json"
+          },
+          "shape": {
+            "$ref": "shape-base.json"
+          },
+          "presence": {
+            "enum": ["required", "optional", "nullable", "empty-allowed", "valueless"]
+          },
+          "repeatable": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": ["key"],
+        "oneOf": [
+          { "required": ["shapeRef"] },
+          { "required": ["shape"] }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "keyStyle": {
+      "type": "string",
+      "enum": ["flat", "bracket", "bracket-indexed", "bracket-empty", "dot", "slash", "colon"],
+      "default": "flat"
+    }
+  },
+  "required": ["fields"],
+  "unevaluatedProperties": false
+}

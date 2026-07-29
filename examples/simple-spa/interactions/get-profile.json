@@ -2,26 +2,21 @@
   "id": "acme:store:iface:rest-api:get-profile",
   "name": "Get profile",
   "description": "Read a user profile by id; includes an ownership-control observation.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
   "representation": {
-    "formType": "rest",
     "method": "GET",
     "path": "/users/{userId}",
     "parameters": [
       {
         "name": "userId",
         "in": "path",
-        "description": "Target User id.",
-        "required": true,
-        "dataType": "string",
-        "data": {
-          "fieldRef": "acme:store:data:User.id",
-          "role": "identifier"
-        }
+        "presence": "required",
+        "shapeRef": "acme:store:shape:user-id",
+        "semantic": "identifier"
       }
     ],
-    "responseContentTypes": [
-      "application/json"
-    ],
+    "responseContentType": "application/json",
     "operationId": "getProfile"
   },
   "preconditions": {
@@ -41,11 +36,7 @@
           "name": "userId",
           "description": "The acting customer's User id.",
           "parameter": "userId",
-          "value": "usr_1001",
-          "data": {
-            "fieldRef": "acme:store:data:User.id",
-            "role": "identifier"
-          }
+          "value": "usr_1001"
         }
       ],
       "outputs": [
@@ -53,10 +44,8 @@
           "name": "profile",
           "description": "The customer's User record.",
           "location": "body",
-          "data": {
-            "entityRef": "acme:store:data:User",
-            "role": "read"
-          }
+          "shapeRef": "acme:store:shape:user-profile",
+          "entityRef": "acme:store:data:User"
         }
       ],
       "outcomes": [
@@ -81,8 +70,7 @@
           "description": "A User id owned by a different customer.",
           "provider": "role-relative",
           "ownership": "other",
-          "dataType": "string",
-          "fieldRef": "acme:store:data:User.id",
+          "shapeRef": "acme:store:shape:user-id",
           "example": "usr_1001"
         }
       ],
@@ -91,11 +79,7 @@
           "name": "userId",
           "description": "The other customer's User id.",
           "parameter": "userId",
-          "value": "${victimUserId}",
-          "data": {
-            "fieldRef": "acme:store:data:User.id",
-            "role": "identifier"
-          }
+          "value": "${victimUserId}"
         }
       ],
       "disposition": "denied",

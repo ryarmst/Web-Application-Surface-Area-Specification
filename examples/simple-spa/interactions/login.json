@@ -2,8 +2,9 @@
   "id": "acme:store:iface:rest-api:login",
   "name": "Log in",
   "description": "Create a session using an email address and password.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
   "representation": {
-    "formType": "rest",
     "method": "POST",
     "path": "/sessions",
     "requestContentType": "application/json",
@@ -12,26 +13,19 @@
         "name": "email",
         "in": "body",
         "bodyPath": "/email",
-        "description": "Account email address.",
-        "required": true,
-        "dataType": "string",
-        "data": {
-          "fieldRef": "acme:store:data:User.email",
-          "role": "identifier"
-        }
+        "presence": "required",
+        "shapeRef": "acme:store:shape:email",
+        "semantic": "identifier"
       },
       {
         "name": "password",
         "in": "body",
         "bodyPath": "/password",
-        "description": "Account password.",
-        "required": true,
-        "dataType": "string"
+        "presence": "required",
+        "shapeRef": "acme:store:shape:password"
       }
     ],
-    "responseContentTypes": [
-      "application/json"
-    ],
+    "responseContentType": "application/json",
     "operationId": "createSession"
   },
   "observations": [
@@ -58,7 +52,7 @@
           "name": "password",
           "description": "Password supplied by the tester.",
           "provider": "external",
-          "dataType": "string",
+          "shapeRef": "acme:store:shape:password",
           "example": "example-only"
         }
       ],
@@ -67,10 +61,8 @@
           "name": "token",
           "description": "Bearer token returned in the response body.",
           "location": "body",
-          "data": {
-            "fieldRef": "acme:store:data:Session.token",
-            "role": "write"
-          }
+          "shapeRef": "acme:store:shape:session-token",
+          "entityRef": "acme:store:data:Session"
         }
       ],
       "outcomes": [

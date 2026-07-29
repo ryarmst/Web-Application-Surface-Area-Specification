@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/xml-element.json",
+  "title": "XML Element Shape",
+  "description": "An XML element with named attributes, child elements, and optional text content.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "elementName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attributes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/childEntry"
+      }
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/childEntry"
+      }
+    },
+    "textContent": {
+      "type": "object",
+      "properties": {
+        "shapeRef": {
+          "$ref": "../meta/identifier.json"
+        },
+        "shape": {
+          "$ref": "shape-base.json"
+        }
+      },
+      "oneOf": [
+        { "required": ["shapeRef"] },
+        { "required": ["shape"] }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": ["elementName"],
+  "$defs": {
+    "childEntry": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shapeRef": {
+          "$ref": "../meta/identifier.json"
+        },
+        "shape": {
+          "$ref": "shape-base.json"
+        },
+        "presence": {
+          "enum": ["required", "optional", "nullable", "empty-allowed", "valueless"]
+        },
+        "repeatable": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": ["key"],
+      "oneOf": [
+        { "required": ["shapeRef"] },
+        { "required": ["shape"] }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false
+}

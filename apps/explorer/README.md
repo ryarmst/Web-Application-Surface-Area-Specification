@@ -8,6 +8,7 @@ Static React application for navigating a modeled Application and deriving raw H
 - Raw object inspection
 - REST request composer
 - State, Observation, and parameter selection
+- Shape and Kind resolution for input values
 - Structured unresolved-value diagnostics
 - Editable and copyable raw HTTP
 - Guided WASMS tutorial
@@ -36,4 +37,4 @@ The production output is written to `apps/explorer/dist`. Vite uses a relative a
 
 ## Current loading boundary
 
-The bundled Acme Store example is resolved from many JSON documents under `examples/simple-spa`. The file picker accepts multiple JSON files from a refs-only graph (one Application plus the documents it references). Folder-drop / zip import is future work.
+The bundled Acme Store example is resolved from JSON documents under `examples/simple-spa`, including standalone Shapes. The file picker accepts multiple JSON files from one refs-only graph. Folder-drop and zip import are future work.

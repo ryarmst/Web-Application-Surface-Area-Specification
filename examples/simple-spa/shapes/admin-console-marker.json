@@ -1,0 +1,8 @@
+{
+  "id": "acme:store:shape:admin-console-marker",
+  "name": "Admin console marker",
+  "description": "Fixed header value sent by the administrative client.",
+  "kind": "https://wasms.dev/schemas/kinds/string.json",
+  "semantic": "client-marker",
+  "tracking": "ignore"
+}

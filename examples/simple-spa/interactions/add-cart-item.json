@@ -2,8 +2,9 @@
   "id": "acme:store:iface:rest-api:add-cart-item",
   "name": "Add cart item",
   "description": "Add a Product and quantity to the acting customer's cart.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
   "representation": {
-    "formType": "rest",
     "method": "POST",
     "path": "/users/{userId}/cart/items",
     "requestContentType": "application/json",
@@ -11,42 +12,27 @@
       {
         "name": "userId",
         "in": "path",
-        "description": "Cart owner User id.",
-        "required": true,
-        "dataType": "string",
-        "data": {
-          "fieldRef": "acme:store:data:User.id",
-          "role": "identifier"
-        }
+        "presence": "required",
+        "shapeRef": "acme:store:shape:user-id",
+        "semantic": "identifier"
       },
       {
         "name": "productId",
         "in": "body",
         "bodyPath": "/productId",
-        "description": "Product to add.",
-        "required": true,
-        "dataType": "string",
-        "data": {
-          "fieldRef": "acme:store:data:CartItem.productId",
-          "role": "write"
-        }
+        "presence": "required",
+        "shapeRef": "acme:store:shape:product-id",
+        "entityRef": "acme:store:data:CartItem"
       },
       {
         "name": "quantity",
         "in": "body",
         "bodyPath": "/quantity",
-        "description": "Quantity to add.",
-        "required": true,
-        "dataType": "integer",
-        "data": {
-          "fieldRef": "acme:store:data:CartItem.quantity",
-          "role": "write"
-        }
+        "presence": "required",
+        "shapeRef": "acme:store:shape:quantity"
       }
     ],
-    "responseContentTypes": [
-      "application/json"
-    ],
+    "responseContentType": "application/json",
     "operationId": "addCartItem"
   },
   "preconditions": {

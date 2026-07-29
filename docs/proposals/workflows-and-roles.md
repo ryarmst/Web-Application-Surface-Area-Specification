@@ -2,6 +2,8 @@
 
 Status: **accepted — implemented in 0.3.0**. This document is retained only for design rationale. The **normative** specifications are [roles-and-principals.md](../roles-and-principals.md) and [workflows.md](../workflows.md); prefer those for anything concrete (this page intentionally omits schema sketches so it cannot be copied as current).
 
+WASMS 0.5 later replaced the older data typing model with Shapes. That change does not alter the workflow and authorization decisions described here.
+
 ## Decisions as implemented
 
 - **Roles are flat** — no inheritance hierarchy (applications vary too much for a modeled `admin ⊇ customer` to be reliable).

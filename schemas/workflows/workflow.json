@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/workflows/workflow.json",
   "title": "Workflow",
-  "description": "An ordered composition of Interactions (and nested Workflows) that accomplishes something — a business-specific flow or a standard flow (authentication, password reset, …). Workflows are defined at Application scope and are the prescriptive, executable layer built on the observational core: each Step instantiates an observed Interaction. Steps reference Interactions by id (not OpenAPI operations), pass data via runtime expressions, and branch via Actions. A Workflow may declare the States it produces (e.g. authentication produces an authenticated State), which decouples 'I must be logged in' from the specific flow that logs in.",
+  "description": "An executable sequence of Interactions or nested Workflows. Steps bind values, check results, and branch. A Workflow may produce States.",
   "type": "object",
   "properties": {
     "id": {
@@ -21,7 +21,7 @@
     },
     "standardFlow": {
       "type": "string",
-      "description": "Optional label marking this as a recognizable standard flow, so tooling knows which test cases to apply (e.g. token-reuse and host-header tests on a password-reset). Implementations vary too widely for a template library, so this is only a category label. Recommended values (draw from a shared vocabulary; free-form so unusual flows can still be labeled): authentication, logout, registration, password-reset, password-change, email-verification, token-refresh, mfa-enrollment, mfa-challenge, account-deletion, checkout, payment.",
+      "description": "Optional category such as authentication, password-reset, checkout, or payment.",
       "minLength": 1
     },
     "inputs": {
@@ -36,26 +36,16 @@
           "description": {
             "type": "string"
           },
-          "dataType": {
-            "type": "string",
-            "enum": [
-              "string", "integer", "number", "boolean", "uuid", "datetime",
-              "url", "uri", "email", "binary", "object", "array", "unknown", "other"
-            ]
-          },
           "required": {
             "type": "boolean",
             "default": false
           },
-          "fieldRef": {
+          "shapeRef": {
             "$ref": "../meta/identifier.json",
-            "description": "Optional Data Model field this input corresponds to."
-          },
-          "valueSetRef": {
-            "$ref": "../meta/identifier.json"
+            "description": "Shape that describes values accepted by this workflow input."
           }
         },
-        "required": ["name"],
+        "required": ["name", "shapeRef"],
         "additionalProperties": false
       }
     },

@@ -1,0 +1,9 @@
+{
+  "id": "acme:store:shape:page",
+  "name": "Page number",
+  "description": "One-based result page requested by the caller.",
+  "kind": "https://wasms.dev/schemas/kinds/integer.json",
+  "semantic": "pagination",
+  "tracking": "ignore",
+  "minimum": 1
+}

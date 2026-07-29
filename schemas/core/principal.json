@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/principal.json",
   "title": "Principal",
-  "description": "A concrete acting identity used in testing — typically a test user account, but may be a service account or API client. A Principal has one or more Roles, optional credentials for authenticating, and an ownership list recording which Entity instances it owns. Ownership drives authorization/IDOR testing: two Principals of the same Role, one owning a resource and one not, reveal whether ownership is enforced. States reference a Principal (concrete identity) and/or Roles (abstract class).",
+  "description": "A concrete test identity with Roles, optional credentials, and owned Entity instances. Principals support authentication and ownership tests.",
   "type": "object",
   "properties": {
     "id": {
@@ -67,9 +67,9 @@
             "$ref": "../meta/identifier.json",
             "description": "The owned Entity (e.g. acme:shop:data:Order)."
           },
-          "fieldRef": {
+          "shapeRef": {
             "$ref": "../meta/identifier.json",
-            "description": "The identifying Field of the owned instance (e.g. acme:shop:data:Order.id)."
+            "description": "Shape of the value that identifies the owned instance."
           },
           "value": {
             "$ref": "../primitives/json-value.json",

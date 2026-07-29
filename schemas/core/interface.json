@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/interface.json",
   "title": "Interface",
-  "description": "A distinct surface through which an Application is reached, defined by its formType and scoped to a single Target Scope. An Interface declares the States available to it and references its Interactions. Child objects are independent documents linked by Reference; REST and GraphQL surfaces are separate Interfaces with separate Interactions.",
+  "description": "One protocol surface at one Target Scope. It names its formType and references available States and Interactions.",
   "type": "object",
   "properties": {
     "id": {
@@ -22,16 +22,16 @@
     "formType": {
       "type": "string",
       "minLength": 1,
-      "description": "Protocol grammar for this Interface (e.g. rest, graphql, websocket). Open vocabulary; canonical values are maintained in a registry outside the schemas. Determines which representation schema this Interface's Interactions must satisfy. An Interface has exactly one formType; the same origin reached with a different grammar is a separate Interface."
+      "description": "Protocol grammar, such as rest, graphql, or websocket. Interactions on this Interface use the same formType."
     },
     "formConfig": {
       "type": "object",
-      "description": "Optional interface-level protocol configuration, interpreted according to formType. Open by design so new protocols need no schema change — e.g. httpPath / supportsGet / supportsPost for graphql, upgradePath / subprotocols / messageContentType for websocket. REST Interfaces normally need none. Keys SHOULD follow the registry vocabulary once one exists.",
+      "description": "Optional protocol settings interpreted according to formType.",
       "additionalProperties": true
     },
     "targetScopeRef": {
       "$ref": "../meta/identifier.json",
-      "description": "Identifier of the single Application Target Scope where this Interface is reachable. An Interface is bound to exactly one Target Scope; the same surface reached at a different origin (e.g. staging) is a separate Interface. The Target Scope urlRegex defines strict scope; its baseUrl supports request construction."
+      "description": "The single Target Scope where this Interface is reachable."
     },
     "stateRefs": {
       "type": "array",

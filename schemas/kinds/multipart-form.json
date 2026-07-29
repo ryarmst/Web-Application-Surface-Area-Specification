@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/multipart-form.json",
+  "title": "Multipart Form Shape",
+  "description": "Named multipart/form-data parts, including text fields and file uploads with per-part metadata.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shapeRef": {
+            "$ref": "../meta/identifier.json"
+          },
+          "shape": {
+            "$ref": "shape-base.json"
+          },
+          "presence": {
+            "enum": ["required", "optional", "nullable", "empty-allowed", "valueless"]
+          },
+          "repeatable": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "partContentType": {
+            "$ref": "../primitives/mime-type.json"
+          }
+        },
+        "required": ["key"],
+        "oneOf": [
+          { "required": ["shapeRef"] },
+          { "required": ["shape"] }
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["parts"],
+  "unevaluatedProperties": false
+}

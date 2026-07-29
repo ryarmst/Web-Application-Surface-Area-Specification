@@ -2,24 +2,34 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/wasms.json",
   "title": "WASMS Schema Catalog",
-  "description": "Catalog of Web Application Surface Mapping Specification (WASMS) schemas. This is a manifest, not a document envelope: each WASMS document validates against the specific object schema for its kind (e.g. application.json). The catalog property lists every schema by logical name relative to this file.",
+  "description": "Manifest of WASMS schemas. Each document validates against its object schema; each Shape validates against its Kind schema.",
   "type": "object",
   "properties": {
     "wasmsVersion": {
       "type": "string",
-      "const": "0.4.0",
+      "const": "0.5.0",
       "description": "Specification version of this schema set."
     },
     "catalog": {
       "type": "object",
-      "description": "Map of logical schema name to file path relative to this catalog.",
+      "description": "Map of schema names to paths relative to this catalog.",
+      "properties": {
+        "kinds": {
+          "type": "object",
+          "description": "Shape Kind schemas. shape-base.json is shared support, not a Kind.",
+          "additionalProperties": {
+            "type": "string",
+            "format": "uri-reference"
+          }
+        }
+      },
       "additionalProperties": {
         "type": "string",
         "format": "uri-reference"
       }
     }
   },
-  "wasmsVersion": "0.4.0",
+  "wasmsVersion": "0.5.0",
   "catalog": {
     "identifier": "meta/identifier.json",
     "metadata": "meta/metadata.json",
@@ -44,14 +54,30 @@
     "action": "workflows/action.json",
     "dataModel": "core/data-model.json",
     "entity": "core/entity.json",
-    "field": "core/field.json",
-    "valueSet": "core/value-set.json",
-    "dataBinding": "core/data-binding.json",
     "finding": "core/finding.json",
     "technology": "core/technology.json",
     "restRepresentation": "forms/rest/rest-representation.json",
     "restParameter": "forms/rest/rest-parameter.json",
     "websocketRepresentation": "forms/websocket/websocket-representation.json",
-    "graphqlRepresentation": "forms/graphql/graphql-representation.json"
+    "graphqlRepresentation": "forms/graphql/graphql-representation.json",
+    "encodings": "encodings/encoding.json",
+    "kinds": {
+      "string": "kinds/string.json",
+      "integer": "kinds/integer.json",
+      "number": "kinds/number.json",
+      "boolean": "kinds/boolean.json",
+      "nullValue": "kinds/null-value.json",
+      "binary": "kinds/binary.json",
+      "enum": "kinds/enum.json",
+      "uuid": "kinds/uuid.json",
+      "isoDatetime": "kinds/iso-datetime.json",
+      "jsonObject": "kinds/json-object.json",
+      "jsonArray": "kinds/json-array.json",
+      "urlencodedForm": "kinds/urlencoded-form.json",
+      "multipartForm": "kinds/multipart-form.json",
+      "delimitedList": "kinds/delimited-list.json",
+      "xmlElement": "kinds/xml-element.json",
+      "opaque": "kinds/opaque.json"
+    }
   }
 }

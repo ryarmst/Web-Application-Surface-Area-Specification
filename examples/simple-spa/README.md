@@ -10,11 +10,10 @@ targets/
 roles/
 principals/
 states/
-value-sets/
+shapes/
 data-model/
   data-model.json
   entities/
-forms/
 interfaces/
 interactions/
 derived-requests.http
@@ -28,7 +27,7 @@ Every Application / Interface / Data Model collection uses References. Observati
 - Concrete Principals and same-role ownership for IDOR testing
 - Public, authenticated, ownership-sensitive, and administrative Interactions
 - Path, query, header, and JSON-body Inputs
-- Data Model bindings and Value Sets
+- Shared Shapes, enum values, and optional Entities
 - Observation Variables with external and role-relative providers
 - Allowed and denied dispositions
 

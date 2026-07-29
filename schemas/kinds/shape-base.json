@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/shape-base.json",
+  "title": "Shape Base",
+  "description": "Properties shared by every Shape. Shape documents use a Kind schema for validation.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/identifier.json",
+      "description": "Stable identifier for a standalone Shape. Inline Shapes omit it."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "format": "uri",
+      "description": "The $id URL of the Kind schema that validates this Shape."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "encodings": {
+      "type": "array",
+      "description": "Transforms wrapping this value on the wire, ordered from the wire inward. A value sent as base64 of a URL-encoded string is [\"wasms:encoding:base64\", \"wasms:encoding:url-encode\"].",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "../meta/identifier.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "encodingRef": {
+                "$ref": "../meta/identifier.json"
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": ["encodingRef"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "semantic": {
+      "type": "string",
+      "description": "What the value means to the application, such as identifier, credential, quantity, or content.",
+      "minLength": 1
+    },
+    "tracking": {
+      "type": "string",
+      "description": "Whether observed values should be recorded.",
+      "enum": ["essential", "secret", "ignore"],
+      "default": "ignore"
+    },
+    "examples": {
+      "type": "array",
+      "description": "A few illustrative values, not an observed-value store.",
+      "items": {
+        "$ref": "../primitives/json-value.json"
+      }
+    },
+    "metadata": {
+      "$ref": "../meta/metadata.json"
+    }
+  },
+  "required": ["description", "kind"]
+}

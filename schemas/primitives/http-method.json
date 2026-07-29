@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/primitives/http-method.json",
   "title": "HTTP Method",
-  "description": "HTTP request method. Included as a primitive for REST Form representations; not part of the core transport-agnostic ontology.",
+  "description": "HTTP request method used by REST representations.",
   "type": "string",
   "enum": [
     "GET",

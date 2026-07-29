@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/integer.json",
+  "title": "Integer Shape",
+  "description": "A whole number, such as a count, quantity, page, or numeric identifier.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "minimum": {
+      "type": "integer"
+    },
+    "maximum": {
+      "type": "integer"
+    }
+  },
+  "unevaluatedProperties": false
+}

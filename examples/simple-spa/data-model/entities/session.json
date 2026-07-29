@@ -4,11 +4,9 @@
   "description": "Authenticated application session.",
   "fields": [
     {
-      "id": "acme:store:data:Session.token",
       "name": "token",
       "description": "Bearer token returned by login.",
-      "dataType": "string",
-      "sensitive": true
+      "shapeRef": "acme:store:shape:session-token"
     }
   ]
 }

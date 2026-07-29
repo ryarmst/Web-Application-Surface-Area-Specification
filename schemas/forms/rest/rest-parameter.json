@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/forms/rest/rest-parameter.json",
   "title": "REST Parameter",
-  "description": "A parameter slot on a REST Interaction representation. Captures location and accepted shape without requiring concrete values. Path/query/header/cookie/body parameters SHOULD bind to the Application Data Model via data.fieldRef so URL path segments and other wire locations participate in data-flow tracing.",
+  "description": "A named value at a REST wire location. The parameter points to a standalone Shape or contains a one-off inline Shape.",
   "type": "object",
   "properties": {
     "name": {
@@ -12,7 +12,7 @@
     },
     "in": {
       "type": "string",
-      "description": "Where the parameter appears on the wire. Use body for a value carried in the request body; for an individual field within a structured body (JSON property, urlencoded field, or multipart part) set bodyPath to address it. Model file uploads as body parameters with dataType binary and the multipart content type.",
+      "description": "Where the value appears on the wire.",
       "enum": ["path", "query", "header", "cookie", "body"]
     },
     "bodyPath": {
@@ -20,55 +20,38 @@
       "description": "For in=body parameters, addresses an individual field within a structured body: a JSON Pointer (e.g. /items/0/sku), a form-urlencoded field name, or a multipart part name. Omit when the parameter is the whole body.",
       "minLength": 1
     },
-    "description": {
-      "type": "string"
+    "presence": {
+      "type": "string",
+      "enum": ["required", "optional", "nullable", "empty-allowed", "valueless"],
+      "default": "optional"
     },
-    "required": {
+    "repeatable": {
       "type": "boolean",
+      "description": "Whether the parameter may appear more than once.",
       "default": false
     },
-    "contentType": {
-      "$ref": "../../primitives/mime-type.json",
-      "description": "Relevant especially for body parameters."
-    },
-    "dataType": {
-      "type": "string",
-      "enum": [
-        "string",
-        "integer",
-        "number",
-        "boolean",
-        "uuid",
-        "datetime",
-        "object",
-        "array",
-        "binary",
-        "unknown",
-        "other"
-      ]
-    },
-    "data": {
-      "$ref": "../../core/data-binding.json",
-      "description": "Binding to Application Data Model (e.g. path {userId} → User.id)."
-    },
-    "valueSetRef": {
+    "shapeRef": {
       "$ref": "../../meta/identifier.json",
-      "description": "Allow-list of accepted values defined at Application scope."
+      "description": "Standalone Shape that describes the value."
     },
-    "style": {
+    "shape": {
+      "$ref": "../../kinds/shape-base.json",
+      "description": "Inline Shape for a value used only by this parameter."
+    },
+    "semantic": {
       "type": "string",
-      "description": "Optional serialization style inspired by OpenAPI (simple, form, deepObject, etc.).",
-      "enum": ["simple", "form", "label", "matrix", "spaceDelimited", "pipeDelimited", "deepObject"]
+      "description": "Parameter-specific meaning that overrides the Shape's semantic.",
+      "minLength": 1
     },
-    "explode": {
-      "type": "boolean"
-    },
-    "schema": {
-      "type": "object",
-      "description": "Optional JSON Schema fragment describing accepted structure for complex body/object parameters.",
-      "additionalProperties": true
+    "entityRef": {
+      "$ref": "../../meta/identifier.json",
+      "description": "Entity intended by this value. Use only when several Entities share the same Shape."
     }
   },
   "required": ["name", "in"],
+  "oneOf": [
+    { "required": ["shapeRef"] },
+    { "required": ["shape"] }
+  ],
   "additionalProperties": false
 }

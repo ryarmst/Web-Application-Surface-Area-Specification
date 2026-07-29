@@ -1,0 +1,6 @@
+{
+  "id": "wasms:encoding:base64url",
+  "name": "Base64url",
+  "description": "Represents bytes as Base64 text that is safe to place in URLs.",
+  "reversible": true
+}

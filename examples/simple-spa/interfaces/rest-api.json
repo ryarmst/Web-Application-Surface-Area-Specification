@@ -3,9 +3,11 @@
   "name": "Storefront REST API",
   "description": "JSON API used by the fictional browser SPA.",
   "targetScopeRef": "acme:store:target:production-api",
-  "formRef": {
-    "id": "acme:store:iface:rest-api:form",
-    "uri": "../forms/rest.json"
+  "formType": "rest",
+  "formConfig": {
+    "defaultRequestContentType": "application/json",
+    "defaultResponseContentType": "application/json",
+    "pathStyle": "resource"
   },
   "stateRefs": [
     {

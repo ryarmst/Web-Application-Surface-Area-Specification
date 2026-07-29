@@ -9,6 +9,7 @@ import {
   buildGraph,
   findInteraction,
   findInterfaceForInteraction,
+  findShape,
   findState,
   findTarget,
   type GraphNode,
@@ -25,16 +26,16 @@ const kindLabel: Record<GraphNode["kind"], string> = {
   state: "State",
 };
 
-function parseInputValue(value: string, dataType?: string): JsonValue {
-  if (dataType === "integer") {
+function parseInputValue(value: string, kind?: string): JsonValue {
+  if (kind?.endsWith("/integer.json")) {
     const parsed = Number.parseInt(value, 10);
     return Number.isNaN(parsed) ? value : parsed;
   }
-  if (dataType === "number") {
+  if (kind?.endsWith("/number.json")) {
     const parsed = Number(value);
     return Number.isNaN(parsed) ? value : parsed;
   }
-  if (dataType === "boolean") return value === "true";
+  if (kind?.endsWith("/boolean.json")) return value === "true";
   return value;
 }
 
@@ -101,7 +102,7 @@ function GraphView({
         <h2>{selected?.label}</h2>
         <p>{selected?.subtitle}</p>
         {selected?.kind === "interaction" &&
-          (selected.data as { representation?: { formType?: string } }).representation?.formType === "rest" && (
+          (selected.data as { formType?: string }).formType === "rest" && (
           <button className="primary" onClick={() => window.dispatchEvent(new CustomEvent("compose", { detail: selected.id }))}>
             Compose request
           </button>
@@ -124,7 +125,7 @@ function RequestComposer({
 }) {
   const interactions = application.interfaces
     .flatMap(({ interactions = [] }) => interactions)
-    .filter(({ representation }) => representation.formType === "rest");
+    .filter(({ formType }) => formType === "rest");
   const [interactionId, setInteractionId] = useState(initialInteractionId ?? interactions[0]?.id ?? "");
   const interaction = findInteraction(application, interactionId) ?? interactions[0];
   const observations = interaction?.observations ?? [];
@@ -157,7 +158,7 @@ function RequestComposer({
   const target = iface ? findTarget(application, iface.targetScopeRef) : undefined;
   const state = findState(application, stateId);
   const variableDefinitions = (observation as Observation & {
-    variables?: Array<{ name: string; description?: string; example?: JsonValue; dataType?: string }>;
+    variables?: Array<{ name: string; description?: string; example?: JsonValue; shapeRef: string }>;
   } | undefined)?.variables ?? [];
   const runtimeExpressions = state?.request?.inputs
     ?.map(({ from }) => from)
@@ -226,7 +227,10 @@ function RequestComposer({
               onChange={(event) =>
                 setValues((current) => ({
                   ...current,
-                  [variable.name]: parseInputValue(event.target.value, variable.dataType),
+                  [variable.name]: parseInputValue(
+                    event.target.value,
+                    findShape(application, variable.shapeRef)?.kind,
+                  ),
                 }))
               }
             />
@@ -237,14 +241,16 @@ function RequestComposer({
           .map((parameter) => (
             <label key={parameter.name}>
               {parameter.name} <span className="location">{parameter.in}</span>
-              <small>{parameter.description}</small>
               <input
                 value={String(values[parameter.name] ?? "")}
-                placeholder={parameter.required ? "Required if not supplied by observation" : "Optional override"}
+                placeholder={parameter.presence === "required" ? "Required if not supplied by observation" : "Optional override"}
                 onChange={(event) =>
                   setValues((current) => ({
                     ...current,
-                    [parameter.name]: parseInputValue(event.target.value, parameter.dataType),
+                    [parameter.name]: parseInputValue(
+                      event.target.value,
+                      findShape(application, parameter.shapeRef)?.kind,
+                    ),
                   }))
                 }
               />
@@ -325,8 +331,8 @@ const tutorialSteps = [
   {
     number: "02",
     title: "Separate reachability from behavior",
-    body: "Target Scope describes where traffic can go. Interface describes one surface and its Form. The example REST Interface binds to a concrete HTTPS base URL.",
-    object: "TargetScope → Interface → REST Form",
+    body: "Target Scope says where traffic can go. Interface describes one surface and its wire format. The REST Interface points to a concrete HTTPS base URL.",
+    object: "Target Scope → Interface → REST",
   },
   {
     number: "03",
@@ -375,7 +381,7 @@ function Tutorial() {
       <section className="limits">
         <h3>Proof-of-concept boundaries</h3>
         <ul>
-          <li>REST request construction only; GraphQL and WebSocket Forms remain schema stubs.</li>
+          <li>REST request construction only; GraphQL and WebSocket representations remain schema stubs.</li>
           <li>The caller selects an Observation. The specification does not yet define automatic sibling selection.</li>
           <li>Runtime expressions are exact-value lookups, not a general expression evaluator.</li>
           <li>The browser does not send requests, resolve secrets, or execute Workflows.</li>
@@ -422,7 +428,7 @@ export default function App() {
           <span className="brand-mark">W</span>
           <div>
             <strong>WASMS Explorer</strong>
-            <small>Specification 0.3.0 · REST proof of concept</small>
+            <small>Specification 0.5.0 · REST proof of concept</small>
           </div>
         </div>
         <nav aria-label="Primary">

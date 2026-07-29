@@ -4,7 +4,7 @@ A **Workflow** is an ordered composition of Interactions (and nested Workflows) 
 
 The design is inspired by [Arazzo](https://github.com/OAI/Arazzo-Specification) (the OpenAPI Workflows Specification), with one central substitution: **Steps reference WASMS `interactionRef`s, not OpenAPI operations.**
 
-## Shape
+## Structure
 
 ```json
 {
@@ -13,8 +13,8 @@ The design is inspired by [Arazzo](https://github.com/OAI/Arazzo-Specification) 
   "description": "Password login that establishes an authenticated session.",
   "standardFlow": "authentication",
   "inputs": [
-    { "name": "username", "dataType": "string", "required": true },
-    { "name": "password", "dataType": "string", "required": true }
+    { "name": "username", "shapeRef": "acme:shop:shape:username", "required": true },
+    { "name": "password", "shapeRef": "acme:shop:shape:password", "required": true }
   ],
   "producesStates": ["acme:shop:state:authenticated"],
   "outputs": { "token": "$steps.submit.outputs.token" },

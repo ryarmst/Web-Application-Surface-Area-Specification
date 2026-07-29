@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/iso-datetime.json",
+  "title": "ISO Date-Time Shape",
+  "description": "Text expected to contain an ISO 8601 date and time, including its time zone when available.",
+  "allOf": [{ "$ref": "string.json" }],
+  "properties": {},
+  "unevaluatedProperties": false
+}

@@ -9,15 +9,15 @@ const base: TransformRequest = {
   },
   interaction: {
     id: "acme:store:iface:rest:get-user",
+    formType: "rest",
     representation: {
-      formType: "rest",
       method: "PATCH",
       path: "/users/{userId}",
       requestContentType: "application/json",
       parameters: [
-        { name: "userId", in: "path", required: true },
-        { name: "expand", in: "query" },
-        { name: "displayName", in: "body", bodyPath: "/profile/displayName", required: true },
+        { name: "userId", in: "path", presence: "required", shapeRef: "acme:store:shape:user-id" },
+        { name: "expand", in: "query", shapeRef: "acme:store:shape:expand" },
+        { name: "displayName", in: "body", bodyPath: "/profile/displayName", presence: "required", shapeRef: "acme:store:shape:display-name" },
       ],
     },
   },
@@ -29,6 +29,7 @@ const base: TransformRequest = {
           name: "Authorization",
           location: "header",
           from: "$principal.credential.secretRef",
+          shapeRef: "acme:store:shape:authorization",
         },
       ],
     },
@@ -77,11 +78,11 @@ describe("transformRestRequest", () => {
       targetScope: base.targetScope,
       interaction: {
         id: "acme:store:iface:rest:list-products",
+        formType: "rest",
         representation: {
-          formType: "rest",
           method: "GET",
           path: "/products",
-          parameters: [{ name: "category", in: "query" }],
+          parameters: [{ name: "category", in: "query", shapeRef: "acme:store:shape:category" }],
         },
       },
       values: { category: "security tools" },
@@ -96,13 +97,13 @@ describe("transformRestRequest", () => {
       targetScope: base.targetScope,
       interaction: {
         id: "acme:store:iface:rest:create-order",
+        formType: "rest",
         representation: {
-          formType: "rest",
           method: "POST",
           path: "/orders",
           requestContentType: "application/json",
           parameters: [
-            { name: "sku", in: "body", bodyPath: "/items/0/sku", required: true },
+            { name: "sku", in: "body", bodyPath: "/items/0/sku", presence: "required", shapeRef: "acme:store:shape:sku" },
           ],
         },
       },
@@ -112,5 +113,33 @@ describe("transformRestRequest", () => {
     expect(JSON.parse(result.request.body ?? "")).toEqual({
       items: [{ sku: "SKU-1" }],
     });
+  });
+
+  it("resolves runtime values by Shape id", () => {
+    const result = transformRestRequest({
+      targetScope: base.targetScope,
+      interaction: {
+        id: "acme:store:iface:rest:get-user",
+        formType: "rest",
+        representation: {
+          method: "GET",
+          path: "/users/{userId}",
+          parameters: [
+            {
+              name: "userId",
+              in: "path",
+              presence: "required",
+              shapeRef: "acme:store:shape:user-id",
+            },
+          ],
+        },
+      },
+      shapeValues: {
+        "acme:store:shape:user-id": "usr_1001",
+      },
+    });
+
+    expect(result.unresolved).toEqual([]);
+    expect(result.request.url).toBe("https://api.example.test/v1/users/usr_1001");
   });
 });

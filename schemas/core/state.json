@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/state.json",
   "title": "State",
-  "description": "A named, self-contained set of conditions under which Interactions occur: the principal/role, and the request-shaping headers and cookies applied while in this state. State replaces the earlier Context + inherited scopedContext model. There is no inheritance or merge: each State is fully specified and referenced explicitly. If a capability requires a different header, credential, or condition, define a new State. Interfaces list the States available to them; Observations record which State they were made under; Preconditions require States; Outcomes may produce or clear States (e.g. login produces an authenticated State).",
+  "description": "A complete request context with Roles, an optional Principal, ambient Inputs, and other conditions. States are referenced, not inherited or merged.",
   "type": "object",
   "properties": {
     "id": {
@@ -34,7 +34,7 @@
     },
     "request": {
       "type": "object",
-      "description": "How requests are shaped while in this state. Supports request construction: automation applies these Inputs when exercising Interactions under this State. Each Input names a location (typically header or cookie) and supplies its value as a literal, a runtime expression (from, e.g. $principal.credential.secretRef), or a Data Model binding (data.fieldRef) resolved at execution time by the transformer/executor — for example a session token that a login Workflow writes to that field. Fully listed here; States are not merged, so each State restates the Inputs it needs.",
+      "description": "Inputs applied to every request made in this State, such as an authorization header or session cookie. Each Input has a Shape and gets its value from a literal or runtime expression. States are complete and are not merged.",
       "properties": {
         "inputs": {
           "type": "array",

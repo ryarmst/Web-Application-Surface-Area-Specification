@@ -1,9 +1,25 @@
 WASMS linter rules (not expressible in JSON Schema)
 
-Form collapse (0.4.0)
+Protocol representation rules (introduced in 0.4.0)
 1. Interaction.formType MUST equal the formType of the Interface named by Interaction.interfaceRef (when interfaceRef is present).
 2. Interaction.interfaceRef, when present, MUST resolve to an existing Interface, and that Interface's interactionRefs SHOULD include this Interaction (bidirectional consistency). When interfaceRef is absent, tooling SHOULD warn that Target Scope / baseUrl cannot be resolved from the Interaction alone.
 3. Interface.formType and Interaction.formType SHOULD be a registered canonical value; warn, do not error, on unregistered values.
 4. formConfig keys SHOULD be registered for the given formType; warn on unknown keys.
 5. Every {token} in a REST representation path MUST have a matching parameter with in: "path", and every in: "path" parameter MUST appear as a token.
 6. Two Interactions on the same Interface with the same method + path MUST NOT share the same requestContentType.
+
+Shapes, Kinds, and Encodings (0.5.0)
+7. A standalone Shape document MUST have an id. An inline shape MUST NOT have one.
+8. A Shape's kind MUST exactly match the $id of one of the 16 Kind schemas in schemas/kinds/. shape-base.json is not a Kind.
+9. Every Shape, including an inline Shape, MUST validate against the schema named by kind.
+10. Every shapeRef MUST resolve to an existing standalone Shape document.
+11. A Shape with tracking: "secret" MUST NOT have values recorded in the observed-value database.
+12. Warn when an inline Shape uses tracking: "essential". It has no id to use as a database key.
+13. Shape reference cycles are allowed. Report them as information so executors can apply a depth limit.
+14. A REST parameter may override only presence and semantic from its Shape. Any other overlapping Shape property is an error.
+15. Warn when a semantic value is not in the semantic registry.
+16. Every encodingRef MUST resolve to a document in registry/encodings/.
+17. A setting name under encodings[].settings MUST appear in the referenced Encoding's parameters. Warn when settings are used with an Encoding that declares no parameters.
+18. Every Entity fields[].shapeRef MUST resolve. Shapes do not need to belong to an Entity.
+19. An Input MUST have parameter or shapeRef. When both are present, shapeRef MUST match the Shape used by that parameter.
+20. A standalone Shape file MUST contain exactly one Shape document.

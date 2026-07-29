@@ -2,21 +2,20 @@
   "id": "acme:store:iface:rest-api:list-users",
   "name": "List users",
   "description": "Administrative search of storefront users.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
   "representation": {
-    "formType": "rest",
     "method": "GET",
     "path": "/admin/users",
     "parameters": [
       {
         "name": "page",
         "in": "query",
-        "description": "One-based page number.",
-        "dataType": "integer"
+        "presence": "optional",
+        "shapeRef": "acme:store:shape:page"
       }
     ],
-    "responseContentTypes": [
-      "application/json"
-    ],
+    "responseContentType": "application/json",
     "operationId": "listUsers"
   },
   "preconditions": {
@@ -43,10 +42,8 @@
           "name": "users",
           "description": "Page of User records.",
           "location": "body",
-          "data": {
-            "entityRef": "acme:store:data:User",
-            "role": "read"
-          }
+          "shapeRef": "acme:store:shape:user-list",
+          "entityRef": "acme:store:data:User"
         }
       ],
       "outcomes": [

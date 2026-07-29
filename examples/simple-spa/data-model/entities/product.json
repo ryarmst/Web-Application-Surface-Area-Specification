@@ -4,18 +4,14 @@
   "description": "A product available in the catalog.",
   "fields": [
     {
-      "id": "acme:store:data:Product.id",
       "name": "id",
       "description": "Stable product identifier.",
-      "dataType": "string",
-      "identifier": true
+      "shapeRef": "acme:store:shape:product-id"
     },
     {
-      "id": "acme:store:data:Product.category",
       "name": "category",
       "description": "Catalog category.",
-      "dataType": "string",
-      "valueSetRef": "acme:store:values:product-category"
+      "shapeRef": "acme:store:shape:product-category"
     }
   ]
 }

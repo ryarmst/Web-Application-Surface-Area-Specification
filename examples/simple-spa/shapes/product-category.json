@@ -1,7 +1,10 @@
 {
-  "id": "acme:store:values:product-category",
-  "name": "product-category",
-  "description": "Observed catalog categories.",
+  "id": "acme:store:shape:product-category",
+  "name": "Product category",
+  "description": "Category used to group and filter products.",
+  "kind": "https://wasms.dev/schemas/kinds/enum.json",
+  "semantic": "filter",
+  "tracking": "ignore",
   "values": [
     {
       "value": "books",

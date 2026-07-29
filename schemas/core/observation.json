@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/observation.json",
   "title": "Observation",
-  "description": "A specific observed Input + State combination and the Outputs/Outcomes that resulted, together with the disposition (was the attempt allowed, denied, etc.). An Interaction may have multiple Observations to capture how behavior changes with inputs or State. This is the descriptive unit that future automation specializes into concrete invocations, and the unit from which an authorization matrix (state x interaction -> disposition) is derived.",
+  "description": "One observed Interaction variant: its State and Inputs, the resulting Outputs and Outcomes, and its disposition.",
   "type": "object",
   "properties": {
     "id": {
@@ -17,11 +17,11 @@
     },
     "stateRef": {
       "$ref": "../meta/identifier.json",
-      "description": "The State in which this observation was made. Required: every request happens in some State, including anonymous. MUST resolve to a State available on the owning Interface. There is no plural form — an observation is made under exactly one State; a distinct combination of conditions is a distinct State (States are never merged)."
+      "description": "The single State in which this behavior was observed."
     },
     "disposition": {
       "type": "string",
-      "description": "Request-level result of exercising the Interaction under this State and inputs. Drives authorization/QA matrices. Values: allowed (permitted and processed), denied (rejected by authentication/authorization, e.g. 401/403), not-found (resource hidden or absent, e.g. 404, sometimes an authorization signal), invalid (reached the handler but rejected for input reasons, e.g. 400/422), error (server-side failure, e.g. 5xx), other.",
+      "description": "Request-level result used for behavior and authorization coverage.",
       "enum": ["allowed", "denied", "not-found", "invalid", "error", "other"]
     },
     "variables": {

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/kinds/enum.json",
+  "title": "Enum Shape",
+  "description": "A value chosen from a known list, such as a status, role, category, or mode.",
+  "allOf": [{ "$ref": "shape-base.json" }],
+  "properties": {
+    "pattern": {
+      "$ref": "../primitives/regex.json",
+      "description": "Pattern shared by the allowed values when useful."
+    },
+    "minLength": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxLength": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "values": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "$ref": "../primitives/json-value.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": ["value"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["values"],
+  "unevaluatedProperties": false
+}

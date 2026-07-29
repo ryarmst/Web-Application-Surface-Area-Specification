@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/core/input.json",
   "title": "Input",
-  "description": "A value at a wire location, carrying its location/purpose, a value source, and optional Data Model binding. A per-Form transformer realizes it on the wire. Used in two places: within an Observation (a value supplied for a representation parameter in that observation) and within a State's request shaping (an ambient value — e.g. an Authorization header — applied to every request made in that State). In an Observation, `parameter` links to a representation parameter and `location` may be omitted (inherited from the parameter); in a State, `location` is given directly and `parameter` is unused.",
+  "description": "A value supplied by an Observation or State. It can link to a representation parameter or name its Shape directly, and it can get its value from a literal or runtime expression.",
   "type": "object",
   "properties": {
     "id": {
@@ -28,16 +28,16 @@
     },
     "parameter": {
       "type": "string",
-      "description": "Name of the Form representation parameter this input corresponds to (Observation use).",
+      "description": "Name of the representation parameter this Input supplies. The Input inherits that parameter's Shape.",
       "minLength": 1
     },
-    "required": {
-      "type": "boolean",
-      "default": false
+    "shapeRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Shape for this value. Required when parameter is absent."
     },
-    "data": {
-      "$ref": "data-binding.json",
-      "description": "Binding to a Data Model field. In a State, a fieldRef binding is how a dynamic value (e.g. a session token produced by a login Workflow that writes that field) is populated at execution time by the transformer/executor."
+    "entityRef": {
+      "$ref": "../meta/identifier.json",
+      "description": "Entity intended by this value. Use only when several Entities share the same Shape."
     },
     "value": {
       "$ref": "../primitives/json-value.json",
@@ -46,41 +46,13 @@
     "from": {
       "$ref": "../primitives/runtime-expression.json",
       "description": "A runtime expression producing the value. In a State this is typically over the acting identity, e.g. $principal.credential.secretRef. Mutually exclusive with `value`."
-    },
-    "constraints": {
-      "type": "object",
-      "description": "Observed constraints on the value space for this input in this observation.",
-      "properties": {
-        "dataType": {
-          "type": "string",
-          "enum": [
-            "string",
-            "integer",
-            "number",
-            "boolean",
-            "uuid",
-            "datetime",
-            "url",
-            "uri",
-            "email",
-            "binary",
-            "object",
-            "array",
-            "unknown",
-            "other"
-          ]
-        },
-        "valueSetRef": {
-          "$ref": "../meta/identifier.json"
-        },
-        "pattern": {
-          "$ref": "../primitives/regex.json"
-        }
-      },
-      "additionalProperties": true
     }
   },
   "required": ["description", "name"],
+  "anyOf": [
+    { "required": ["parameter"] },
+    { "required": ["shapeRef"] }
+  ],
   "not": {
     "required": ["value", "from"]
   },
