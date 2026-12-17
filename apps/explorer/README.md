@@ -2,6 +2,8 @@
 
 A static React web application for browsing WASMS 0.6 models, checking authorization coverage, inspecting lint findings, and composing raw HTTP requests.
 
+**Live:** <https://ryarmst.github.io/Web-Application-Surface-Area-Specification/>, deployed from `main` by `.github/workflows/pages.yml` with the four example models built in.
+
 > **Read-only today:** The Explorer lets you traverse and inspect models and derive requests safely without sending traffic or resolving secrets. Interactive editing is planned for milestone **M7** ([TODO.md](../../TODO.md)).
 
 ## What You Can Do
@@ -24,4 +26,4 @@ npm run dev      # builds @wasms/core & @wasms/rest-transformer, then starts Vit
 npm run build    # outputs static site to apps/explorer/dist
 ```
 
-The production build uses a relative asset base (`base: "./"`), so `apps/explorer/dist` can be hosted directly under a GitHub Pages subpath.
+The production build uses a relative asset base (`base: "./"`), so `apps/explorer/dist` can be hosted directly under a GitHub Pages subpath. The Pages workflow runs on pushes to `main` that change the explorer, the packages, the examples, the schemas or the registry, and can be started by hand from the Actions tab.

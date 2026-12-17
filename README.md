@@ -75,5 +75,5 @@ npm run dev
 ## Where to Go Next
 
 - **New to WASMS?** Start with the [Documentation Index](docs/README.md) or [Overview](docs/overview.md).
-- **Want to explore a live model?** Run `npm run dev` to open the [WASMS Explorer](apps/explorer/README.md), or browse the [Examples](examples/README.md).
+- **Want to explore a live model?** Open the [hosted Explorer](https://ryarmst.github.io/Web-Application-Surface-Area-Specification/), run `npm run dev` to start the [WASMS Explorer](apps/explorer/README.md) locally, or browse the [Examples](examples/README.md).
 - **Ready to map an app?** Follow the step-by-step [Authoring Guide](docs/authoring.md).
