@@ -1258,20 +1258,9 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "defaultSignatures": {
     "type": "object",
-    "description": "Default response signatures by disposition for Interactions on this Interface, e.g. what denied looks like.",
+    "description": "Default response signatures by disposition for Interactions on this Interface, e.g. what denied looks like. An unauthenticated entry overrides the Auth Scheme's unauthenticatedSignature for this Interface.",
     "propertyNames": {
-     "enum": [
-      "allowed",
-      "denied",
-      "not-found",
-      "invalid",
-      "error",
-      "rate-limited",
-      "redirected",
-      "blocked",
-      "partial",
-      "other"
-     ]
+     "$ref": "../primitives/disposition.json"
     },
     "additionalProperties": {
      "type": "array",

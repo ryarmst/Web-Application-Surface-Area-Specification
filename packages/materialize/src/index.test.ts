@@ -174,4 +174,30 @@ describe("soap", () => {
     expect(slot(t, "invoiceNumber").locator).toEqual([{ in: "body" }, { decode: "xml", path: "/Envelope/Body/GetInvoice/invoiceNumber" }]);
     expect(slot(t, "wsse:Security/wsse:UsernameToken/wsse:Password").insertable).toBe(false);
   });
+
+  it("writes an @attribute path as an attribute and keeps the element's text", async () => {
+    const base = await load("soap-service");
+    const clerk = "st_01M8WK6T070000000000000007";
+    const docs = [...base.documents.values()].map((e) => {
+      if (e.doc.id !== clerk) return e.doc;
+      const state = structuredClone(e.doc) as unknown as { request: { inputs: Record<string, unknown>[] } };
+      state.request.inputs.push({
+        location: "soap-header",
+        name: "wsse:Security/wsse:UsernameToken/wsse:Password/@Type",
+        literal: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText",
+      });
+      state.request.inputs.push({ location: "soap-header", name: "wsse:Security/wsu:Timestamp/@wsu:Id", literal: "TS-1" });
+      return state as unknown as WasmsDocument;
+    });
+    const t = materialize(new Graph(docs), { interactionId: "int_01M8WK6T0B000000000000000B", stateId: clerk });
+    const body = t.request.body!.text;
+    expect(body).toContain('<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">$secrets.billing/svc-finance-test</wsse:Password>');
+    expect(body).toContain('<wsu:Timestamp wsu:Id="TS-1"></wsu:Timestamp>');
+    expect(body).toContain('xmlns:wsu="http://docs.oasis-open.org/wss/');
+    expect(body).not.toContain("<@");
+    expect(slot(t, "wsse:Security/wsse:UsernameToken/wsse:Password/@Type").locator).toEqual([
+      { in: "body" },
+      { decode: "xml", path: "/Envelope/Header/wsse:Security/wsse:UsernameToken/wsse:Password/@Type" },
+    ]);
+  });
 });

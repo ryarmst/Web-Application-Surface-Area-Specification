@@ -45,6 +45,24 @@ export class ExpressionError extends Error {
 
 const SEGMENT = /^[A-Za-z0-9_-]+$/;
 
+/** Members of $request and $response: named members take one more segment, scalar members none. */
+export const EXCHANGE_MEMBERS = {
+  request: { named: ["header", "cookie", "query"], scalar: ["method", "url", "path", "body"] },
+  response: { named: ["header", "cookie"], scalar: ["status", "body"] },
+} as const;
+
+function checkExchangePath(root: "request" | "response", path: string[], source: string): void {
+  const members = EXCHANGE_MEMBERS[root];
+  const [member, ...rest] = path;
+  const all = [...members.scalar, ...members.named.map((m) => `${m}.<name>`)].join(", ");
+  if (member === undefined) return; // the whole exchange object
+  if ((members.named as readonly string[]).includes(member)) {
+    if (rest.length !== 1) throw new ExpressionError(`$${root}.${member} needs one name, e.g. $${root}.${member}.X-Example`, source);
+  } else if ((members.scalar as readonly string[]).includes(member)) {
+    if (rest.length) throw new ExpressionError(`$${root}.${member} has no members; use a JSON Pointer after # for body content`, source);
+  } else throw new ExpressionError(`unknown member $${root}.${member}; expected one of ${all}`, source);
+}
+
 export function parseExpression(source: string): ParsedExpression {
   if (!source.startsWith("$")) throw new ExpressionError("expression must start with $", source);
   const hash = source.indexOf("#");
@@ -64,6 +82,7 @@ export function parseExpression(source: string): ParsedExpression {
   } else {
     path = rest ? rest.split(".") : [];
     for (const seg of path) if (!SEGMENT.test(seg)) throw new ExpressionError(`invalid path segment '${seg}'`, source);
+    if (root === "request" || root === "response") checkExchangePath(root, path, source);
   }
   return pointer !== undefined ? { source, root, path, pointer } : { source, root, path };
 }

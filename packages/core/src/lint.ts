@@ -51,6 +51,12 @@ export interface LintOptions {
    * evidence reference must name one of them (WASMS-L002).
    */
   evidence?: Set<string>;
+  /**
+   * Known secret values (passwords, keys, tokens) from the secret store. Any string
+   * in a document that contains one is reported (WASMS-L019). Values shorter than
+   * 6 characters are ignored.
+   */
+  secretValues?: Iterable<string>;
 }
 
 export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
@@ -72,6 +78,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L016": { level: "error", title: "$steps reference to an unknown step or output" },
   "WASMS-L017": { level: "error", title: "$steps used outside a Workflow" },
   "WASMS-L018": { level: "error", title: "Invalid Criterion" },
+  "WASMS-L019": { level: "error", title: "Secret value written into the graph" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -132,6 +139,28 @@ function walk(value: unknown, path: string[], visit: (value: unknown, path: stri
   visit(value, path);
   if (Array.isArray(value)) value.forEach((v, i) => walk(v, [...path, String(i)], visit));
   else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, [...path, k], visit);
+}
+
+/** Well-known credential formats, matched in every string outside recorded responses (WASMS-L019). */
+const SECRET_PATTERNS: Array<[string, RegExp]> = [
+  ["JSON Web Token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
+  ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ["AWS access key id", /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/],
+  ["Stripe-style secret", /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}/],
+  ["webhook signing secret", /\bwhsec_[A-Za-z0-9_]{6,}/],
+  ["GitHub token", /\bgh[pousr]_[A-Za-z0-9]{20,}/],
+  ["Slack token", /\bxox[abpr]-[A-Za-z0-9-]{10,}/],
+];
+
+/**
+ * Every string in a document with its path, including data fields, except those
+ * under a recorded `response` (observed server output may hold session values).
+ */
+function walkStrings(value: unknown, path: string[], visit: (value: string, path: string[]) => void): void {
+  if (path.at(-1) === "response") return;
+  if (typeof value === "string") visit(value, path);
+  else if (Array.isArray(value)) value.forEach((v, i) => walkStrings(v, [...path, String(i)], visit));
+  else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walkStrings(v, [...path, k], visit);
 }
 
 const ptr = (path: string[]) => "/" + path.map((p) => p.replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
@@ -209,6 +238,27 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   }
 
   if (graph.all("application").length > 1) report("WASMS-L014", "a graph holds exactly one Application");
+
+  // L019 secret values in document text. Secret handles ($secrets.<handle>, secretRef) name
+  // secrets without containing them, so a handle that spells out a value is not reported.
+  // A value that follows "/" or "." is part of a handle path (acme/customer-a-pass), not the value itself.
+  const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const secretValues = [...new Set(options.secretValues ?? [])]
+    .filter((v) => v.length >= 6)
+    .map((v) => new RegExp(`(?<![\\w./-])${escapeRe(v)}(?![\\w-])`));
+  for (const [id, { doc }] of graph.documents) {
+    walkStrings(doc, [], (value, path) => {
+      const key = path.at(-1);
+      const text = key === "secretRef" ? "" : value.replace(/\$secrets\.[^\s"'`{}]+/g, "");
+      const known = secretValues.find((re) => re.test(text));
+      if (known) {
+        report("WASMS-L019", "a known secret value appears in the graph; refer to it with $secrets.<handle> or describe it without the value", { id, path: ptr(path) });
+        return;
+      }
+      const pattern = SECRET_PATTERNS.find(([, re]) => re.test(text));
+      if (pattern) report("WASMS-L019", `text contains what looks like a ${pattern[0]}; refer to it with $secrets.<handle>`, { id, path: ptr(path) });
+    });
+  }
 
   const vocabs = new Map<string, ReturnType<typeof vocabulary>>();
   const usedShapes = new Set<string>();

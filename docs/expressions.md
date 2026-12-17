@@ -61,7 +61,8 @@ These rules make resolution identical across implementations. The cases in [`tes
 | `$vars.<name>` | A Variable declared on the current Observation. | `WASMS-L009` |
 | `$secrets.<handle>` | The **secret value** looked up from an external secret store. Everything after `$secrets.` is the handle (may include `/`). | — |
 | `$principal.<field>` | Metadata on the acting Principal (`id`, `username`, `roleRefs`, `credential.secretRef`). | — |
-| `$response`, `$request` | Current exchange fields: `.body`, `.header.<name>`, `.query.<name>`. | — |
+| `$request.<member>` | The request being built or sent: `.method`, `.url` (absolute, with query), `.path` (path only, no query string), `.body` (the exact body text as sent), `.header.<name>`, `.cookie.<name>`, `.query.<name>`. | `WASMS-L010` |
+| `$response.<member>` | The response received: `.status`, `.body`, `.header.<name>`, `.cookie.<name>`. | `WASMS-L010` |
 | `$statusCode`, `$url`, `$method` | Shorthands for the current exchange. | — |
 
 > **Common pitfall — handles vs. secret values:**

@@ -28,6 +28,7 @@ Usage:
   wasms lint <graph-dir>... [options]     Validate and lint graphs (docs/lint-rules.md)
       --level error|mapped|scan-ready     Highest readiness level to report (default: scan-ready)
       --json                              Machine-readable output
+      --secrets <file>                    Report any of these secret values (one per line) found in the graph
   wasms matrix <graph-dir>                Print the authorization matrix (State x Interaction)
   wasms materialize <graph-dir> <int_id> [obs_id] [--state <st_id>]
                                           Print the request template as JSON (docs/materialization.md)
@@ -83,7 +84,16 @@ async function lint(args: string[]): Promise<number> {
   const li = args.indexOf("--level");
   const level = (li >= 0 ? args[li + 1] : "scan-ready") as LintLevel;
   if (!["error", "mapped", "scan-ready"].includes(level)) fail(`unknown level ${level}`);
-  const dirs = args.filter((a, i) => !a.startsWith("--") && !(li >= 0 && i === li + 1));
+  const si = args.indexOf("--secrets");
+  if (si >= 0 && !args[si + 1]) fail("--secrets needs a file");
+  const secretValues =
+    si >= 0
+      ? (await readFile(args[si + 1]!, "utf8"))
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+      : undefined;
+  const dirs = args.filter((a, i) => !a.startsWith("--") && !(li >= 0 && i === li + 1) && !(si >= 0 && i === si + 1));
   if (!dirs.length) fail(USAGE);
   const all: Array<LintFinding & { graph: string }> = [];
   let status = 0;
@@ -91,7 +101,7 @@ async function lint(args: string[]): Promise<number> {
     const { graph, problems } = await loadFolder(dir);
     for (const p of problems) graph.problems.push(p);
     const evidence = await loadEvidence(dir);
-    const findings = lintGraph(graph, { level, evidence: new Set(evidence.keys()) });
+    const findings = lintGraph(graph, { level, evidence: new Set(evidence.keys()), ...(secretValues ? { secretValues } : {}) });
     if (worstLevel(findings) === "error") status = 1;
     if (json) all.push(...findings.map((f) => ({ ...f, graph: dir })));
     else {

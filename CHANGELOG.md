@@ -73,6 +73,12 @@ Changes that let a separate scanning engine and orchestrator use a WASMS graph (
 
 These entries were reconstructed from the git history in December 2026 and are approximate.
 
+### Fixes from the agent mapping experiment
+- `Interface.defaultSignatures` accepts every disposition, including `unauthenticated`, which the docs and `WASMS-L202` already described. Its keys now reuse `primitives/disposition.json`.
+- `wasms materialize` writes an XML input path ending in `@name` as an attribute of its element, and keeps that element's text. Previously `…/wsse:Password/@Type` became a `<@Type>` child and the password value was dropped.
+- `$request` documents and validates its members: `.method`, `.url`, `.path` (no query string), `.body`, `.header.<name>`, `.cookie.<name>`, `.query.<name>`. `$response` has `.status`, `.body`, `.header.<name>`, `.cookie.<name>`. An unknown member is `WASMS-L010`.
+- New rule `WASMS-L019`: a secret value written anywhere in a document outside a recorded `response`, including descriptions. `wasms lint --secrets <file>` supplies known values; well-known token formats (JWT, private key, AWS key id, `whsec_`, `sk_live_`/`sk_test_`, GitHub and Slack tokens) are always checked.
+
 ### 0.5.0 (2026-07-29)
 - Shape Kinds as separate schemas under `schemas/kinds/`, referenced by URL.
 - Encoding registry (`registry/encodings/`).

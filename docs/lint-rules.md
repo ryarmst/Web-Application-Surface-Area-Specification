@@ -5,6 +5,7 @@ JSON Schemas validate the **structure** of each document; the linter validates t
 ```bash
 npx wasms lint examples/simple-spa --level mapped
 npx wasms lint examples/simple-spa --level scan-ready --json
+npx wasms lint my-model --secrets secret-values.txt   # also report known secret values (WASMS-L019)
 ```
 
 ---
@@ -23,7 +24,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Error Rules (`WASMS-L001` – `WASMS-L018`)
+## Error Rules (`WASMS-L001` – `WASMS-L019`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -45,6 +46,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<stepId>.outputs.<name>` must reference a step in the same Workflow and an output declared either in that step's `outputs` or in its `observationRef`'s `outputs`. Checked in bindings (including `computed` arguments), outputs, and Criteria. |
 | WASMS-L017 | `$steps` used outside a Workflow | `$steps.…` expressions belong in Workflows (such as step `bindings` and `outputs`), not inside standalone Interactions or States. |
 | WASMS-L018 | Invalid Criterion | A Criterion's `condition` does not parse for its `type`, uses a construct outside the portable subset (such as regex lookaround or a non-singular JSONPath query), or a `regex`, `jsonpath` or `xpath` Criterion has no `context`. See [Criteria](criteria.md). |
+| WASMS-L019 | Secret value written into the graph | A string outside a recorded `response` contains a known secret value (passed with `wasms lint --secrets <file>`, one value per line) or a well-known credential format such as a JSON Web Token, private key, AWS access key id or `whsec_` webhook secret. This covers descriptions and other free text, which `WASMS-L011` does not check. Refer to the secret with `$secrets.<handle>`; a handle name is never reported. |
 
 ---
 

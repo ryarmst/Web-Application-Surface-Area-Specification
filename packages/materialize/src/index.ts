@@ -198,30 +198,46 @@ function setPointer(root: Record<string, JsonValue>, pointer: string, value: Jso
 interface XmlNode {
   name: string;
   children: XmlNode[];
+  /** Attributes in insertion order, keyed by qualified name (without the leading @). */
+  attributes: [string, string][];
   text?: string;
 }
 
+/** Sets an element's text, or an attribute when the last path step is `@name`. */
 function xmlInsert(root: XmlNode, path: string, value: string) {
+  const steps = path.split("/").filter(Boolean);
+  const last = steps.at(-1);
+  const attribute = last?.startsWith("@") ? last.slice(1) : undefined;
   let cursor = root;
-  for (const name of path.split("/").filter(Boolean)) {
+  for (const name of attribute ? steps.slice(0, -1) : steps) {
     let next = cursor.children.find((c) => c.name === name);
     if (!next) {
-      next = { name, children: [] };
+      next = { name, children: [], attributes: [] };
       cursor.children.push(next);
     }
     cursor = next;
   }
-  cursor.text = value;
+  if (attribute === undefined) cursor.text = value;
+  else {
+    const existing = cursor.attributes.find(([n]) => n === attribute);
+    if (existing) existing[1] = value;
+    else cursor.attributes.push([attribute, value]);
+  }
 }
 
-function xmlWrite(node: XmlNode, indent: string, attrs = ""): string {
-  if (!node.children.length) return `${indent}<${node.name}${attrs}>${escapeXml(node.text ?? "")}</${node.name}>`;
-  return [`${indent}<${node.name}${attrs}>`, ...node.children.map((c) => xmlWrite(c, `${indent}  `)), `${indent}</${node.name}>`].join("\n");
+function xmlWrite(node: XmlNode, indent: string, extraAttrs = ""): string {
+  const attrs = node.attributes.map(([n, v]) => ` ${n}="${escapeXml(v)}"`).join("") + extraAttrs;
+  const open = `${indent}<${node.name}${attrs}>`;
+  if (!node.children.length) return `${open}${escapeXml(node.text ?? "")}</${node.name}>`;
+  const inner = [...(node.text !== undefined ? [`${indent}  ${escapeXml(node.text)}`] : []), ...node.children.map((c) => xmlWrite(c, `${indent}  `))];
+  return [open, ...inner, `${indent}</${node.name}>`].join("\n");
 }
 
 function prefixesIn(node: XmlNode, out = new Set<string>()): Set<string> {
-  const i = node.name.indexOf(":");
-  if (i > 0) out.add(node.name.slice(0, i));
+  for (const name of [node.name, ...node.attributes.map(([n]) => n)]) {
+    const i = name.indexOf(":");
+    if (i > 0 && name.slice(0, i) !== "xmlns") out.add(name.slice(0, i));
+  }
   node.children.forEach((c) => prefixesIn(c, out));
   return out;
 }
@@ -611,8 +627,8 @@ function materializeGraphql(ctx: Context, rep: GraphqlRepresentation, scheme: Au
 
 function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
   const env = rep.soapVersion === "1.2" ? "soap12" : "soap";
-  const header: XmlNode = { name: `${env}:Header`, children: [] };
-  const op: XmlNode = { name: rep.operation, children: [] };
+  const header: XmlNode = { name: `${env}:Header`, children: [], attributes: [] };
+  const op: XmlNode = { name: rep.operation, children: [], attributes: [] };
   const b = new RequestBuilder(rep.path);
   const byName = new Map((rep.parameters ?? []).map((p) => [p.name, p]));
   const consumed = new Set<string>();
