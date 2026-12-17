@@ -1,6 +1,0 @@
-{
-  "id": "wasms:encoding:hex",
-  "name": "Hexadecimal",
-  "description": "Represents bytes as hexadecimal text.",
-  "reversible": true
-}

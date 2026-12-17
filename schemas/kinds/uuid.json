@@ -1,9 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/kinds/uuid.json",
-  "title": "UUID Shape",
-  "description": "Text expected to use the standard UUID format, often used for identifiers.",
-  "allOf": [{ "$ref": "string.json" }],
-  "properties": {},
-  "unevaluatedProperties": false
-}

@@ -1,9 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/kinds/boolean.json",
-  "title": "Boolean Shape",
-  "description": "A true-or-false value, such as a feature switch, consent flag, or enabled state.",
-  "allOf": [{ "$ref": "shape-base.json" }],
-  "properties": {},
-  "unevaluatedProperties": false
-}

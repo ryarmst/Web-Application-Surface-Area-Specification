@@ -1,7 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/primitives/json-value.json",
-  "title": "JSON Value",
-  "description": "Any valid JSON value. Used where an observed or example payload fragment may appear.",
-  "type": ["object", "array", "string", "number", "boolean", "null"]
-}

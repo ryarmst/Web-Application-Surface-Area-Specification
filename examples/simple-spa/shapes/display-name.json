@@ -1,8 +1,0 @@
-{
-  "id": "acme:store:shape:display-name",
-  "name": "Display name",
-  "description": "Public name shown for a user.",
-  "kind": "https://wasms.dev/schemas/kinds/string.json",
-  "semantic": "content",
-  "tracking": "ignore"
-}

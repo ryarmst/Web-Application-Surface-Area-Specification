@@ -1,9 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/kinds/null-value.json",
-  "title": "Null Shape",
-  "description": "A value that is explicitly null rather than missing or empty.",
-  "allOf": [{ "$ref": "shape-base.json" }],
-  "properties": {},
-  "unevaluatedProperties": false
-}

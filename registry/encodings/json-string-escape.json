@@ -1,6 +1,0 @@
-{
-  "id": "wasms:encoding:json-string-escape",
-  "name": "JSON string escaping",
-  "description": "Represents text with the escaping used inside a JSON string.",
-  "reversible": true
-}

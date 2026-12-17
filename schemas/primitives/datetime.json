@@ -1,8 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/primitives/datetime.json",
-  "title": "DateTime",
-  "description": "RFC 3339 date-time string.",
-  "type": "string",
-  "format": "date-time"
-}

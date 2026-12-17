@@ -1,9 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/kinds/opaque.json",
-  "title": "Opaque Shape",
-  "description": "Data that has not been analysed yet. Use this as a temporary marker until its real structure is known.",
-  "allOf": [{ "$ref": "shape-base.json" }],
-  "properties": {},
-  "unevaluatedProperties": false
-}

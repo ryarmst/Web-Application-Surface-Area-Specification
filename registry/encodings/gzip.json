@@ -1,6 +1,0 @@
-{
-  "id": "wasms:encoding:gzip",
-  "name": "Gzip",
-  "description": "Represents a value in gzip-compressed form.",
-  "reversible": true
-}

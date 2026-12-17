@@ -1,9 +1,0 @@
-{
-  "id": "acme:store:shape:authorization-header",
-  "name": "Authorization header",
-  "description": "Authorization header containing a bearer credential.",
-  "kind": "https://wasms.dev/schemas/kinds/string.json",
-  "semantic": "credential",
-  "tracking": "secret",
-  "pattern": "^Bearer .+$"
-}

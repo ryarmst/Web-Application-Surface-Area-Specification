@@ -1,9 +1,0 @@
-{
-  "id": "acme:store:shape:product-id",
-  "name": "Product id",
-  "description": "Stable identifier for a catalog product.",
-  "kind": "https://wasms.dev/schemas/kinds/string.json",
-  "semantic": "identifier",
-  "tracking": "essential",
-  "pattern": "^prd_[0-9]+$"
-}

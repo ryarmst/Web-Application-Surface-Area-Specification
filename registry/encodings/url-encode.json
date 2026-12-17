@@ -1,6 +1,0 @@
-{
-  "id": "wasms:encoding:url-encode",
-  "name": "URL encoding",
-  "description": "Represents characters in the escaped form used in URLs.",
-  "reversible": true
-}

@@ -1,5 +1,0 @@
-{
-  "id": "acme:store:state:anonymous",
-  "name": "anonymous",
-  "description": "No authenticated identity or ambient request values."
-}

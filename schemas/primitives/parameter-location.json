@@ -1,8 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://wasms.dev/schemas/primitives/parameter-location.json",
-  "title": "Parameter Location",
-  "description": "Where a value sits on the wire. REST uses these values directly; other protocols map variables or message members to body and body paths. Shared by REST parameters, Observation Inputs, and State Inputs.",
-  "type": "string",
-  "enum": ["path", "query", "header", "cookie", "body"]
-}
