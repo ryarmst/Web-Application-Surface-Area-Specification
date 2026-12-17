@@ -735,6 +735,7 @@ table.matrix td.observed.static:hover {
 
 .disposition.d-allowed { color: var(--allowed); background: var(--allowed-soft); }
 .disposition.d-denied,
+.disposition.d-unauthenticated,
 .disposition.d-blocked { color: var(--denied); background: var(--denied-soft); }
 .disposition.d-rate-limited,
 .disposition.d-partial { color: var(--warning); background: var(--warning-soft); }

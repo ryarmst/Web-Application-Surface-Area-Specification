@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/evidence/wire.json",
+  "title": "Wire Record",
+  "description": "Exact bytes of an exchange where HAR cannot represent them (malformed HTTP/1.x, HTTP/2 frames, pipelining). Stored as wire/<hex>.json and referenced from an Exchange by wireRef. hash covers the canonical JSON of the record without $schema and hash.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/evidence/wire.json"
+    },
+    "hash": {
+      "$ref": "../primitives/evidence-ref.json"
+    },
+    "protocol": {
+      "type": "string",
+      "enum": [
+        "http/1.0",
+        "http/1.1",
+        "h2",
+        "h2c",
+        "h3",
+        "websocket"
+      ]
+    },
+    "requestBytes": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "Bytes written, base64."
+    },
+    "responseBytes": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "Bytes read, base64."
+    },
+    "frames": {
+      "type": "array",
+      "description": "HTTP/2 or HTTP/3 frames in wire order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "received"
+            ]
+          },
+          "type": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "flags": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "streamId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "payload": {
+            "type": "string",
+            "contentEncoding": "base64"
+          }
+        },
+        "required": [
+          "direction",
+          "type",
+          "flags",
+          "streamId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "connection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reused": {
+          "type": "boolean"
+        },
+        "remoteAddress": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tlsVersion": {
+          "type": "string"
+        },
+        "alpn": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "$schema",
+    "hash",
+    "protocol"
+  ],
+  "additionalProperties": false
+}

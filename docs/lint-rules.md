@@ -23,7 +23,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Error Rules (`WASMS-L001` – `WASMS-L017`)
+## Error Rules (`WASMS-L001` – `WASMS-L018`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -41,9 +41,10 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L012 | Workflow step problem | Duplicate `stepId` across a Workflow's `steps` and `teardown`, or a `goto` action targeting a `stepId` that does not exist. |
 | WASMS-L013 | `$session` used without a matching `establishedBy` output | A State's request inputs may use `$session.<name>` only when its `establishedBy` Workflow declares `<name>` in `outputs`. |
 | WASMS-L014 | More than one Application in the graph | A WASMS graph describes exactly one Application document (`app_…`). |
-| WASMS-L015 | Observation reference does not belong to the step's Interaction | A Workflow step's `observationRef` must belong to the Interaction named in `step.interactionRef`. |
+| WASMS-L015 | Observation reference does not belong to the named Interaction | An `observationRef` must belong to the Interaction named beside it: `step.interactionRef` in a Workflow step, or `sessionCheck.interactionRef` on an Auth Scheme. |
 | WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<stepId>.outputs.<name>` must reference a step in the same Workflow and an output declared either in that step's `outputs` or in its `observationRef`'s `outputs`. Checked in bindings (including `computed` arguments), outputs, and Criteria. |
 | WASMS-L017 | `$steps` used outside a Workflow | `$steps.…` expressions belong in Workflows (such as step `bindings` and `outputs`), not inside standalone Interactions or States. |
+| WASMS-L018 | Invalid Criterion | A Criterion's `condition` does not parse for its `type`, uses a construct outside the portable subset (such as regex lookaround or a non-singular JSONPath query), or a `regex`, `jsonpath` or `xpath` Criterion has no `context`. See [Criteria](criteria.md). |
 
 ---
 
@@ -62,17 +63,18 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Scan-Ready Rules (`WASMS-L201` – `WASMS-L207`)
+## Scan-Ready Rules (`WASMS-L201` – `WASMS-L208`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
 | WASMS-L201 | Interaction has no Observations | No behavioral variants have been recorded for this Interaction under any State yet. |
-| WASMS-L202 | No signature identifies a denied response | A `denied` Observation has no `response.signature` and its Interface has no `defaultSignatures.denied`, so a scanner cannot tell denied from allowed on replay. |
+| WASMS-L202 | No signature identifies a denied or unauthenticated response | A `denied` Observation has no `response.signature` and its Interface has no `defaultSignatures.denied`, so a scanner cannot tell denied from allowed on replay. An `unauthenticated` Observation needs a `response.signature`, `defaultSignatures.unauthenticated` on its Interface, `session.loggedOutSignature` on its State, or `unauthenticatedSignature` on the Auth Scheme. |
 | WASMS-L203 | State with a Principal has no way to authenticate | A State names a `principalRef` but has neither an `establishedBy` Workflow nor `request.inputs` carrying credentials. |
 | WASMS-L204 | State-changing method without a safety level | A non-`GET`/`HEAD`/`OPTIONS` Interaction omits `safety`, leaving scanners unsure whether replay is safe or destructive. |
 | WASMS-L205 | Applicable State never observed | A State listed in `Interface.applicableStateRefs` (or any Application State when omitted) has no Observation on any Interaction of that Interface. Run `wasms matrix` for per-Interaction gaps. |
 | WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `"observed"` but `provenance.evidence` is empty (an Interaction's own provenance is exempt because its Observations hold evidence; each Observation with its own `observed` provenance is checked). |
 | WASMS-L207 | Target Scope has no baseUrl | A Target Scope defines `urlRegex` without `baseUrl`, so tools cannot construct concrete request URLs. |
+| WASMS-L208 | Auth Scheme of a Workflow-established session has no session check | A State with `establishedBy` uses an Auth Scheme without `sessionCheck`. A scanner then cannot tell an expired session from an expected authorization denial, so it either re-authenticates on every denial or misreads expiry as access control. |
 
 ---
 

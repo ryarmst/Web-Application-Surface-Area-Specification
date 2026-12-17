@@ -56,6 +56,19 @@ Found by a second model's review of the merged 0.6 work; each has a regression t
 - Types: `types.fixtures.ts` and `types.test.ts` check one typed example document per type against the hand-written types and the schemas.
 - The Pages workflow builds before testing.
 
+### Scanner integration
+Changes that let a separate scanning engine and orchestrator use a WASMS graph ([TODO-http-engine-integration.md](TODO-http-engine-integration.md)).
+- New disposition `unauthenticated`: refused because no valid session was presented, as distinct from `denied`. The Anonymous Observations of "Get my profile" in simple-spa and oauth-flow now use it.
+- Auth Schemes gain `sessionCheck` (a request and Criteria that tell an expired session from a denial), `unauthenticatedSignature`, `rotation` on session identifiers, and `companionTokens` for values such as CSRF tokens. New lint rule `WASMS-L208`: a Workflow-established State whose Auth Scheme has no session check. `WASMS-L202` now also covers `unauthenticated` Observations, and `WASMS-L015` checks a session check's `observationRef`.
+- GraphQL representations gain `arguments`: values written inline in the document, located by field path and argument name, usable as parameters.
+- Criteria have a defined, portable grammar ([docs/criteria.md](docs/criteria.md), [ADR 0025](docs/decisions/0025-portable-criteria-and-vectors.md)), and `@wasms/core` evaluates them (`evaluateCriterion`). New lint rule `WASMS-L018` reports invalid Criteria.
+- `@wasms/core` implements every registered computed function (`computeValue`), with exact rules for bytes, encodings and randomness in [docs/expressions.md](docs/expressions.md).
+- Expressions resolve only own members and canonical array indexes, match header and cookie names without regard to case, and write non-string values into templates as canonical JSON.
+- Shared test vectors in [`test-vectors/`](test-vectors/README.md) for Criteria, expressions, computed functions, canonical JSON (RFC 8785) and evidence hashing.
+- Evidence: Exchanges can reference a wire record (`wireRef`, `schemas/evidence/wire.json`) holding exact bytes or HTTP/2 frames, and record `batch` timing for synchronised sends ([ADR 0023](docs/decisions/0023-wire-evidence.md)).
+- New package `@wasms/materialize` and command `wasms materialize`: an Interaction becomes an engine-neutral request template with a slot and locator chain for every value ([docs/materialization.md](docs/materialization.md), [ADR 0024](docs/decisions/0024-request-templates.md)).
+- Observations and Findings gain `detection` (tool, job, test case, parameter, payload) for results written back by scans ([docs/findings.md](docs/findings.md#write-back-from-scans)).
+
 ## Earlier versions
 
 These entries were reconstructed from the git history in December 2026 and are approximate.

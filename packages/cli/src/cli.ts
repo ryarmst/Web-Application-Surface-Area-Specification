@@ -18,6 +18,7 @@ import {
   type State,
 } from "@wasms/core";
 import { loadEvidence, loadFolder, renderIndex, writeFolder } from "@wasms/core/node";
+import { materialize } from "@wasms/materialize";
 import { writeFile } from "node:fs/promises";
 
 const USAGE = `wasms ${WASMS_VERSION}
@@ -28,6 +29,8 @@ Usage:
       --level error|mapped|scan-ready     Highest readiness level to report (default: scan-ready)
       --json                              Machine-readable output
   wasms matrix <graph-dir>                Print the authorization matrix (State x Interaction)
+  wasms materialize <graph-dir> <int_id> [obs_id] [--state <st_id>]
+                                          Print the request template as JSON (docs/materialization.md)
   wasms index <graph-dir>                 Regenerate index.md (id -> name)
   wasms migrate <0.5-dir> <out-dir>       Convert a WASMS 0.5 graph to 0.6
   wasms new-id <type> [count]             Mint identifiers, e.g. wasms new-id interaction 3
@@ -157,6 +160,16 @@ async function main(): Promise<number> {
     case "matrix":
       if (!args[0]) fail(USAGE);
       return matrix(args[0]);
+    case "materialize": {
+      const stateAt = args.indexOf("--state");
+      const stateId = stateAt >= 0 ? args[stateAt + 1] : undefined;
+      const [dir, interactionId, observationId] = args.filter((_, i) => stateAt < 0 || (i !== stateAt && i !== stateAt + 1));
+      if (!dir || !interactionId || (stateAt >= 0 && !stateId)) fail(USAGE);
+      const { graph } = await loadFolder(dir);
+      const template = materialize(graph, { interactionId, ...(observationId ? { observationId } : {}), ...(stateId ? { stateId } : {}) });
+      console.log(JSON.stringify(template, null, 2));
+      return 0;
+    }
     case "index": {
       if (!args[0]) fail(USAGE);
       const { graph } = await loadFolder(args[0]);

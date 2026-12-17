@@ -61,7 +61,8 @@ Only `id` and `stateRef` are structurally required; fill in the rest as you obse
 | `fieldAccess` | Field-level authorization (BOPLA / mass assignment). |
 | `disposition` | Request-level authorization/behavior verdict. |
 | `controlRef` | The Control responsible when `disposition` is `blocked` or `rate-limited`. |
-| `evidence` | References to redacted HAR exchanges supporting this Observation. |
+| `evidence` | References to HAR exchanges supporting this Observation. |
+| `detection` | Set when an automated scan produced the Observation: tool, job, test case, payload ([Findings](findings.md#write-back-from-scans)). |
 | `provenance` | Optional override of the parent Interaction's provenance. |
 
 ---
@@ -103,7 +104,7 @@ Each **Input** names its target—either `parameter` (linking to an Interaction 
 }
 ```
 
-A **`signature`** is a list of Workflow [Criteria](workflows.md#criteria-used-across-wasms) (all must match) that tells an automated tool how to recognize this response on replay—crucial because real apps don't always return `403` for denial (some return `404`, `302 /login`, or `200` with an error JSON body).
+A **`signature`** is a list of [Criteria](criteria.md) (all must match) that tells an automated tool how to recognize this response on replay—crucial because real apps don't always return `403` for denial (some return `404`, `302 /login`, or `200` with an error JSON body).
 
 To avoid repeating the same signature on every Observation, declare **`defaultSignatures`** on the Interface:
 
@@ -115,6 +116,8 @@ To avoid repeating the same signature on every Observation, declare **`defaultSi
 ```
 
 A `denied` Observation with neither its own `response.signature` nor an Interface default is flagged at the `scan-ready` lint level (`WASMS-L202`).
+
+For `unauthenticated`, a signature can also come from the State (`session.loggedOutSignature`) or from the Auth Scheme (`unauthenticatedSignature`), since the response to a missing or expired session is usually the same on every Interface that uses the scheme ([Auth Schemes](auth-schemes.md#telling-expiry-from-denial)).
 
 ---
 
@@ -150,7 +153,8 @@ Every Observation summarizes the authorization/behavioral outcome with one `disp
 | Disposition | Meaning |
 | --- | --- |
 | `allowed` | Action succeeded for this State. |
-| `denied` | Refused for authorization reasons, regardless of HTTP status (e.g., a `404` hiding another user's record is `denied`). |
+| `unauthenticated` | Refused because no valid session was presented: none was sent, or it expired or was revoked. Typically `401`, or a redirect to login. |
+| `denied` | Refused for authorization reasons although the session was valid, regardless of HTTP status (e.g., a `404` hiding another user's record is `denied`). |
 | `not-found` | Target genuinely does not exist. |
 | `invalid` | Rejected as malformed or invalid input (e.g., `400` / `422`). |
 | `error` | Server error (`5xx` or unhandled fault). |
@@ -159,6 +163,8 @@ Every Observation summarizes the authorization/behavioral outcome with one `disp
 | `blocked` | Stopped by a WAF or bot defence; set `controlRef`. |
 | `partial` | Succeeded partially with some fields withheld (common in GraphQL). |
 | `other` | None of the above; explain in `description`. |
+
+`unauthenticated` and `denied` are separate because a scanner must react to them differently. On `unauthenticated` it re-establishes the session and retries; on `denied` it records an authorization result. Use `unauthenticated` for the Anonymous State on an Interaction that requires sign-in.
 
 ---
 
@@ -188,7 +194,7 @@ Record these as JSON Pointers in `fieldAccess` while keeping the same `response.
 
 ## Linking Evidence
 
-Each entry in `evidence` links to a redacted exchange in `evidence/<hex>.json`:
+Each entry in `evidence` links to an exchange in `evidence/<hex>.json`:
 
 ```json
 {

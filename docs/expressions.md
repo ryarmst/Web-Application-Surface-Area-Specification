@@ -39,6 +39,15 @@ An expression consists of:
 2. Optional dot-separated **segments** (`[A-Za-z0-9_-]+`);
 3. An optional **JSON Pointer** after `#` (for example, `$response.body#/user/id`). When the target before `#` is a raw JSON string, it is parsed automatically before applying the pointer.
 
+### Resolution Rules
+
+These rules make resolution identical across implementations. The cases in [`test-vectors/expressions.json`](../test-vectors/expressions.json) are the reference.
+
+- A segment or pointer token selects an object's own member, or an array element by its canonical decimal index (`0`, `1`, … but not `01`). Nothing else resolves: `$vars.list#/length` and `$vars.constructor` are unresolved.
+- Header and cookie names after `$request.header.`, `$response.header.`, `$request.cookie.` and `$response.cookie.` match without regard to case.
+- `null`, `0`, `false` and the empty string are resolved values. Only a missing value is unresolved.
+- A bare expression keeps its JSON type. Inside a template, a string is inserted as is and any other value as its canonical JSON ([Evidence](evidence.md#hashing)), so `{$vars.obj}` writes keys in sorted order.
+
 ---
 
 ## Supported Expression Roots
@@ -91,16 +100,32 @@ Each argument in `args` is explicitly tagged as `{ "literal": … }` or `{ "expr
 
 ### Standard Computed Functions
 
-| Function (`fn`) | Typical use |
-| --- | --- |
-| `extract` | Pull a value (e.g., CSRF token) from an earlier response via JSON Pointer, XPath, header name, or regex. |
-| `hmac` | Sign a message (such as `$request.body`) with a `$secrets.<handle>` key (`sha256`, `sha1`, `sha512`). |
-| `sha256` | Compute a SHA-256 digest (`hex`, `base64`, or `base64url`). |
-| `base64` | Base64-encode a value (`standard` or `url` variant). |
-| `url-encode` | Percent-encode a string. |
-| `now` | Current timestamp (`unix`, `unix-ms`, or `iso8601`). |
-| `uuid` | Fresh random UUID v4. |
-| `random` | Random string of a given `length` and `alphabet` (`hex`, `alnum`, `digits`). |
+| Function (`fn`) | Arguments (default) | Result |
+| --- | --- | --- |
+| `extract` | `from`, `path`, `regex`, `type` | A value taken from `from` (below). |
+| `hmac` | `algorithm` (`sha256`), `key`, `message`, `encoding` (`hex`) | HMAC of `message` with `key`. `algorithm` is `sha256`, `sha1` or `sha512`; `key` is usually `$secrets.<handle>`. |
+| `sha256` | `input`, `encoding` (`hex`) | SHA-256 digest of `input`. |
+| `base64` | `input`, `variant` (`standard`) | `standard` is RFC 4648 §4 with `=` padding; `url` is §5 without padding. |
+| `url-encode` | `input` | Every byte of the UTF-8 encoding except the RFC 3986 unreserved characters (`A–Z a–z 0–9 - . _ ~`) becomes `%XX` with uppercase hex. |
+| `now` | `format` (`unix`) | `unix` (whole seconds, as a number), `unix-ms` (number) or `iso8601` (UTC with milliseconds, e.g. `2026-06-17T10:00:00.123Z`). |
+| `uuid` | — | A random version 4 UUID in lowercase. |
+| `random` | `length` (16), `alphabet` (`alnum`) | `length` characters from `hex` (lowercase), `digits` or `alnum` (`0–9 A–Z a–z`). |
+
+Exact behaviour, so that every engine computes the same value:
+
+- **Bytes.** A string argument is used as its UTF-8 bytes. Any other value is used as the UTF-8 bytes of its canonical JSON.
+- **Digest encodings.** `hex` is lowercase. `base64` is padded. `base64url` is unpadded.
+- **`random`.** Characters are chosen by rejection sampling from random bytes: with an alphabet of *n* characters, a byte *b* is used only when *b* < 256 − (256 mod *n*), and then gives the character at index *b* mod *n*. This avoids bias towards the first characters.
+- **`uuid`.** Sixteen random bytes with the version and variant bits set as RFC 9562 §5.4 requires.
+- **`extract`.**
+  - With `type: "header"`, `path` is a header name, looked up without regard to case in an object of headers.
+  - With `type: "json-pointer"`, `path` is a JSON Pointer, and a string `from` is parsed as JSON first.
+  - With `type: "xpath"`, `path` is an XPath 1.0 expression over `from` parsed as XML, and the result is converted with `string()`.
+  - Without `type`: `header` when `path` does not start with `/`; otherwise `json-pointer` when `from` is, or parses as, JSON; otherwise `xpath`.
+  - With `regex`, the value is capture group 1 of the first match in the extracted value, or in `from` itself when there is no `path`.
+- **Unresolved arguments.** If an argument's expression cannot be resolved, the function is not run and the value is unresolved. Engines must not substitute a default.
+
+The cases in [`test-vectors/computed-functions.json`](../test-vectors/computed-functions.json) are the reference, including fixed clock and random-byte inputs.
 
 *(Need to join values together? Use a template string like `"{$vars.prefix}-{$vars.id}"` instead of a function.)*
 
@@ -111,6 +136,8 @@ Execution engines may add custom functions using an `x-` prefix (for example, `x
 ## Library Support (`@wasms/core`)
 
 `@wasms/core` exports `parseExpression`, `parseTemplate`, `expressionsIn`, `resolveExpression`, `renderTemplate`, and `escapeTemplateText`. `renderTemplate()` never invents missing values—it returns both the rendered output and the exact list of unresolved expressions so callers can prompt the user or halt safely.
+
+`computeValue(computed, scope, options)` runs a computed function. `options.now` and `options.randomBytes` replace the clock and random source, for tests and for reproducible runs.
 
 ---
 

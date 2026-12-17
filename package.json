@@ -8,7 +8,7 @@
   "scripts": {
     "generate": "node scripts/generate.mjs",
     "generate:check": "node scripts/generate.mjs --check",
-    "build": "npm run build -w @wasms/core && npm run build -w @wasms/rest-transformer && npm run build -w @wasms/cli && npm run build -w @wasms/explorer",
+    "build": "npm run build -w @wasms/core && npm run build -w @wasms/rest-transformer && npm run build -w @wasms/materialize && npm run build -w @wasms/cli && npm run build -w @wasms/explorer",
     "test": "npm run test --workspaces --if-present",
     "validate": "node packages/cli/dist/cli.js validate examples/*/",
     "lint": "node packages/cli/dist/cli.js lint examples/*/",

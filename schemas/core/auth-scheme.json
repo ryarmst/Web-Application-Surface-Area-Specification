@@ -49,6 +49,10 @@
           },
           "valuePattern": {
             "$ref": "../primitives/regex.json"
+          },
+          "rotation": {
+            "$ref": "#/$defs/rotation",
+            "description": "When the server issues a new value. Engines keep the latest value per session."
           }
         },
         "required": [
@@ -59,8 +63,111 @@
       },
       "description": "Where the actor-identifying session value travels. Importers hash observed values to map them to Principals; raw values are never stored in the graph."
     },
+    "companionTokens": {
+      "type": "array",
+      "description": "Values that travel with the session and must be taken from a response and sent back, such as anti-CSRF tokens.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Label for the token, e.g. csrf."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "csrf",
+              "nonce",
+              "other"
+            ]
+          },
+          "issuedIn": {
+            "$ref": "output.json#/properties/from",
+            "description": "Where the server sends the value: a cookie, a header, or a body path or regex."
+          },
+          "sendAs": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "type": "string",
+                "enum": [
+                  "header",
+                  "cookie",
+                  "query",
+                  "body"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Header, cookie or parameter name; for body, the field name or JSON Pointer."
+              }
+            },
+            "required": [
+              "location",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "appliesTo": {
+            "type": "string",
+            "enum": [
+              "state-changing",
+              "all"
+            ],
+            "default": "state-changing",
+            "description": "Which requests must carry it."
+          },
+          "rotation": {
+            "$ref": "#/$defs/rotation"
+          }
+        },
+        "required": [
+          "name",
+          "issuedIn",
+          "sendAs"
+        ],
+        "additionalProperties": false
+      }
+    },
     "loginWorkflowRef": {
       "$ref": "../meta/ids.json#/$defs/workflow"
+    },
+    "sessionCheck": {
+      "type": "object",
+      "description": "A request that succeeds for any valid session. Run as the State in question, it tells an expired session from an expected authorization denial.",
+      "properties": {
+        "interactionRef": {
+          "$ref": "../meta/ids.json#/$defs/interaction"
+        },
+        "observationRef": {
+          "$ref": "../meta/ids.json#/$defs/observation",
+          "description": "Observation of that Interaction whose inputs to send (optional)."
+        },
+        "successCriteria": {
+          "type": "array",
+          "items": {
+            "$ref": "../workflows/criterion.json"
+          },
+          "minItems": 1
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "interactionRef",
+        "successCriteria"
+      ],
+      "additionalProperties": false
+    },
+    "unauthenticatedSignature": {
+      "type": "array",
+      "items": {
+        "$ref": "../workflows/criterion.json"
+      },
+      "description": "Criteria that identify a response to a request without a valid session, on any Interface using this scheme. Interface.defaultSignatures.unauthenticated overrides it."
     },
     "oauth2": {
       "type": "object",
@@ -163,5 +270,17 @@
     "applicationRef",
     "type"
   ],
-  "unevaluatedProperties": false
+  "unevaluatedProperties": false,
+  "$defs": {
+    "rotation": {
+      "type": "string",
+      "enum": [
+        "none",
+        "on-login",
+        "per-response",
+        "periodic"
+      ],
+      "description": "none: fixed for the session; on-login: new value at each login; per-response: any response may carry a new value; periodic: renewed on a schedule."
+    }
+  }
 }

@@ -1,0 +1,754 @@
+// Engine-neutral request materialisation (docs/materialization.md).
+//
+// Turns one Interaction (optionally an Observation of it and a State) into a
+// request template: the request as it would be sent with the base values, plus
+// one slot per value the spec describes. Each slot says where the value sits
+// (a locator chain from the wire inward), where its base value came from, what
+// must still be supplied at run time, and whether it may be used as an
+// insertion point. It never sends traffic and never resolves secrets.
+import {
+  canonicalJson,
+  renderTemplate,
+  type AuthScheme,
+  type ComputedValue,
+  type DocumentRepresentation,
+  type Graph,
+  type GraphqlRepresentation,
+  type HttpParameter,
+  type Input,
+  type InsertionHints,
+  type Interaction,
+  type JsonValue,
+  type Observation,
+  type Presence,
+  type RestRepresentation,
+  type Shape,
+  type SoapRepresentation,
+  type State,
+  type Variable,
+  type ExpressionScope,
+} from "@wasms/core";
+
+export const TEMPLATE_FORMAT = "wasms-request-template/1";
+
+// ----- output -----
+
+/** One step from the wire inward. The first step finds the value in the HTTP message; later steps decode it. */
+export type LocatorStep =
+  | { in: "path"; name: string }
+  | { in: "query"; name: string }
+  | { in: "header"; name: string }
+  | { in: "cookie"; name: string }
+  | { in: "body" }
+  | { decode: "json"; pointer: string }
+  | { decode: "form"; name: string }
+  | { decode: "multipart"; name: string }
+  | { decode: "xml"; path: string }
+  | { decode: "graphql-argument"; fieldPath: string; argument: string; valuePath?: string }
+  | { decode: "jwt-claim"; name: string }
+  | { decode: string; settings?: Record<string, unknown> };
+
+export type ValueKind =
+  | "literal"
+  | "expression"
+  | "role-relative"
+  | "shape-example"
+  | "supplied"
+  | "computed"
+  | "generated"
+  | "external"
+  | "fuzz"
+  | "session"
+  | "in-document"
+  | "missing";
+
+export interface SlotValue {
+  kind: ValueKind;
+  /** Base value placed in the request, when known. */
+  value?: JsonValue;
+  /** For expression: the template to resolve at run time. */
+  expression?: string;
+  /** Expressions that must be resolved at run time. */
+  needs?: string[];
+  computed?: ComputedValue;
+  /** For computed values: true when an argument reads $request, so it must be computed after insertion. */
+  afterInsertion?: boolean;
+  generated?: { strategy?: string; notes?: string };
+  external?: { prompt?: string };
+  fuzz?: { payloadSet?: string; notes?: string };
+  /** For role-relative values: every value that qualified, in graph order, when more than one did. value is the first. */
+  candidates?: JsonValue[];
+}
+
+export interface Slot {
+  /** Unique within the template. */
+  id: string;
+  /** Parameter or Input name as the spec writes it. */
+  parameter: string;
+  origin: "state" | "observation" | "parameter" | "child";
+  /** For child slots: the id of the slot this one is inside. */
+  parentId?: string;
+  locator: LocatorStep[];
+  value: SlotValue;
+  /** False for session values, State inputs and doNotFuzz parameters. */
+  insertable: boolean;
+  presence?: Presence;
+  shapeRef?: string;
+  kind?: string;
+  semantic?: string;
+  entityRef?: string;
+  hints?: InsertionHints;
+}
+
+export interface SessionPlan {
+  stateRef: string;
+  principalRef?: string;
+  authSchemeRef?: string;
+  authSchemeType?: string;
+  establishedBy?: State["establishedBy"];
+  refreshWorkflowRef?: string;
+  expiresAfterSeconds?: number;
+  identifiers: NonNullable<AuthScheme["sessionIdentifiers"]>;
+  companionTokens: NonNullable<AuthScheme["companionTokens"]>;
+  sessionCheck?: AuthScheme["sessionCheck"];
+  unauthenticatedSignature?: AuthScheme["unauthenticatedSignature"];
+  loggedOutSignature?: NonNullable<State["session"]>["loggedOutSignature"];
+}
+
+export interface Diagnostic {
+  code:
+    | "unknown-id"
+    | "missing-base-url"
+    | "unsupported-protocol"
+    | "unsupported-content-type"
+    | "unknown-parameter"
+    | "unknown-xml-prefix"
+    | "graphql-argument-not-applied"
+    | "persisted-query-without-hash"
+    | "depth-limit";
+  message: string;
+  target?: string;
+}
+
+export interface RequestTemplate {
+  format: typeof TEMPLATE_FORMAT;
+  source: {
+    interactionRef: string;
+    observationRef?: string;
+    stateRef?: string;
+    targetScopeRef?: string;
+    protocol: string;
+    safety?: string;
+  };
+  request: {
+    method: string;
+    url: string;
+    headers: Array<{ name: string; value: string }>;
+    body?: { contentType?: string; text: string };
+  };
+  slots: Slot[];
+  session?: SessionPlan;
+  diagnostics: Diagnostic[];
+}
+
+export interface MaterializeOptions {
+  interactionId: string;
+  observationId?: string;
+  stateId?: string;
+  /** Values by parameter or Input name; override everything else. */
+  values?: Record<string, JsonValue>;
+  /** Scope for expressions that can be resolved now (never secrets: leave those to run time). */
+  scope?: ExpressionScope;
+  /** Expand structured Shapes into child slots (default true). */
+  children?: boolean;
+}
+
+// ----- helpers -----
+
+const SOAP_NS = { "1.1": "http://schemas.xmlsoap.org/soap/envelope/", "1.2": "http://www.w3.org/2003/05/soap-envelope" } as const;
+const KNOWN_XML_PREFIXES: Record<string, string> = {
+  wsse: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd",
+  wsu: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd",
+  wsa: "http://www.w3.org/2005/08/addressing",
+  ds: "http://www.w3.org/2000/09/xmldsig#",
+};
+
+const text = (v: JsonValue): string => (typeof v === "string" ? v : canonicalJson(v));
+const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const pointerToken = (s: string) => s.replace(/~/g, "~0").replace(/\//g, "~1");
+const placeholder = (name: string) => `\${${name}}`;
+
+function setPointer(root: Record<string, JsonValue>, pointer: string, value: JsonValue) {
+  const parts = pointer.replace(/^\//, "").split("/").filter(Boolean).map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+  let cursor: Record<string, JsonValue> | JsonValue[] = root;
+  parts.forEach((part, i) => {
+    const set = (v: JsonValue) => (Array.isArray(cursor) ? (cursor[Number(part)] = v) : (cursor[part] = v));
+    if (i === parts.length - 1) return void set(value);
+    const next = Array.isArray(cursor) ? cursor[Number(part)] : cursor[part];
+    if (next && typeof next === "object") cursor = next;
+    else {
+      const container: Record<string, JsonValue> | JsonValue[] = /^\d+$/.test(parts[i + 1]!) ? [] : {};
+      set(container);
+      cursor = container;
+    }
+  });
+}
+
+/** Minimal XML tree for building SOAP envelopes. */
+interface XmlNode {
+  name: string;
+  children: XmlNode[];
+  text?: string;
+}
+
+function xmlInsert(root: XmlNode, path: string, value: string) {
+  let cursor = root;
+  for (const name of path.split("/").filter(Boolean)) {
+    let next = cursor.children.find((c) => c.name === name);
+    if (!next) {
+      next = { name, children: [] };
+      cursor.children.push(next);
+    }
+    cursor = next;
+  }
+  cursor.text = value;
+}
+
+function xmlWrite(node: XmlNode, indent: string, attrs = ""): string {
+  if (!node.children.length) return `${indent}<${node.name}${attrs}>${escapeXml(node.text ?? "")}</${node.name}>`;
+  return [`${indent}<${node.name}${attrs}>`, ...node.children.map((c) => xmlWrite(c, `${indent}  `)), `${indent}</${node.name}>`].join("\n");
+}
+
+function prefixesIn(node: XmlNode, out = new Set<string>()): Set<string> {
+  const i = node.name.indexOf(":");
+  if (i > 0) out.add(node.name.slice(0, i));
+  node.children.forEach((c) => prefixesIn(c, out));
+  return out;
+}
+
+// ----- materialisation -----
+
+interface Context {
+  graph: Graph;
+  options: MaterializeOptions;
+  interaction: Interaction;
+  observation?: Observation;
+  state?: State;
+  slots: Slot[];
+  diagnostics: Diagnostic[];
+}
+
+/** Base value and its kind for a value source. */
+function resolveValue(ctx: Context, source: Input | Variable, name: string, depth = 0, shape?: { ref?: string; entity?: string }): SlotValue {
+  const supplied = ctx.options.values?.[name];
+  if (supplied !== undefined) return { kind: "supplied", value: supplied };
+  if (source.literal !== undefined) return { kind: "literal", value: source.literal as JsonValue };
+  if (source.expression !== undefined) {
+    const { value, unresolved } = renderTemplate(source.expression, ctx.options.scope ?? {});
+    if (!unresolved.length && value !== undefined) return { kind: "literal", value: value as JsonValue };
+    return { kind: "expression", expression: source.expression, needs: unresolved.map((e) => e.source) };
+  }
+  if ("variable" in source && source.variable !== undefined) {
+    const variable = ctx.observation?.variables?.find((v) => v.name === source.variable);
+    const suppliedVar = ctx.options.values?.[source.variable];
+    if (suppliedVar !== undefined) return { kind: "supplied", value: suppliedVar };
+    if (!variable || depth > 4) return { kind: "missing" };
+    return resolveValue(ctx, variable, variable.name, depth + 1, shape);
+  }
+  if (source.roleRelative) {
+    const rr = source.roleRelative;
+    const entityRef = rr.entityRef ?? shape?.entity;
+    const shapeRef = rr.shapeRef ?? shape?.ref;
+    if (!entityRef && !shapeRef) return { kind: "missing" }; // nothing says which owned value is meant
+    const self = ctx.state?.principalRef;
+    const found: JsonValue[] = [];
+    for (const p of ctx.graph.principals) {
+      if (rr.ownership === "self" ? p.id !== self : rr.ownership === "other" ? p.id === self : false) continue;
+      for (const owned of p.owns ?? []) {
+        if (entityRef && owned.entityRef !== entityRef) continue;
+        if (shapeRef && (entityRef ? owned.shapeRef && owned.shapeRef !== shapeRef : owned.shapeRef !== shapeRef)) continue;
+        const v = owned.literal as JsonValue | undefined;
+        if (v !== undefined && !found.some((f) => canonicalJson(f) === canonicalJson(v))) found.push(v);
+      }
+    }
+    if (!found.length) return { kind: "missing" };
+    return { kind: "role-relative", value: found[0]!, ...(found.length > 1 ? { candidates: found } : {}) };
+  }
+  if (source.computed) {
+    const reads = Object.values(source.computed.args ?? {}).some((a) => "expression" in a && /\$request\b/.test(a.expression));
+    return { kind: "computed", computed: source.computed, afterInsertion: reads };
+  }
+  if (source.generated) return { kind: "generated", generated: source.generated };
+  if (source.external) return { kind: "external", external: source.external };
+  if (source.fuzz) return { kind: "fuzz", fuzz: source.fuzz };
+  return { kind: "missing" };
+}
+
+function shapeOf(ctx: Context, ref: { shapeRef?: string; shape?: Shape }): Shape | undefined {
+  if (ref.shape) return ref.shape;
+  return ref.shapeRef ? (ctx.graph.get(ref.shapeRef) as Shape | undefined) : undefined;
+}
+
+/** Locator steps for a Shape's encodings (wire inward) followed by its structure. */
+function encodingSteps(shape: Shape | undefined): LocatorStep[] {
+  return (shape?.encodings ?? []).map((e) => (typeof e === "string" ? { decode: e } : { decode: e.encoding, ...(e.settings ? { settings: e.settings } : {}) }));
+}
+
+/** Add child slots for structured Shapes (JSON objects and arrays, forms, XML elements, JWT claims). */
+function addChildren(ctx: Context, parent: Slot, shape: Shape | undefined, base: JsonValue | undefined, depth: number) {
+  if (!shape || ctx.options.children === false) return;
+  if (depth > 6) {
+    ctx.diagnostics.push({ code: "depth-limit", message: `Shape nesting under ${parent.id} is deeper than 6; children were not expanded.`, target: parent.id });
+    return;
+  }
+  const prefix = parent.locator;
+  const structured = !shape.encodings?.length;
+  const child = (key: string, entry: { shapeRef?: string; shape?: Shape; presence?: Presence }, step: LocatorStep, value: JsonValue | undefined) => {
+    const childShape = shapeOf(ctx, entry);
+    const slot: Slot = {
+      id: `${parent.id}/${key}`,
+      parameter: parent.parameter,
+      origin: "child",
+      parentId: parent.id,
+      locator: [...prefix, step, ...encodingSteps(childShape)],
+      value: value !== undefined ? { kind: parent.value.kind === "supplied" ? "supplied" : "literal", value } : { kind: "in-document" },
+      insertable: parent.insertable && !childShape?.hints?.doNotFuzz,
+      ...(entry.presence ? { presence: entry.presence } : {}),
+      ...(entry.shapeRef ? { shapeRef: entry.shapeRef } : {}),
+      ...(childShape?.kind ? { kind: childShape.kind } : {}),
+      ...(childShape?.semantic ? { semantic: childShape.semantic } : {}),
+      ...(childShape?.hints ? { hints: childShape.hints } : {}),
+    };
+    ctx.slots.push(slot);
+    addChildren(ctx, slot, childShape, value, depth + 1);
+  };
+  const obj = structured && base && typeof base === "object" && !Array.isArray(base) ? (base as Record<string, JsonValue>) : undefined;
+  switch (shape.kind) {
+    case "json-object":
+      for (const p of shape.properties ?? []) child(p.key, p, { decode: "json", pointer: `/${pointerToken(p.key)}` }, obj?.[p.key]);
+      break;
+    case "json-array":
+      if (shape.items) child("0", shape.items, { decode: "json", pointer: "/0" }, structured && Array.isArray(base) ? base[0] : undefined);
+      break;
+    case "urlencoded-form":
+      for (const f of shape.fields ?? []) child(f.key, f, { decode: "form", name: f.key }, obj?.[f.key]);
+      break;
+    case "multipart-form":
+      for (const p of shape.parts ?? []) child(p.key, p, { decode: "multipart", name: p.key }, obj?.[p.key]);
+      break;
+    case "xml-element":
+      for (const c of shape.children ?? []) child(c.key, c, { decode: "xml", path: c.key }, undefined);
+      for (const a of shape.attributes ?? []) child(`@${a.key}`, a, { decode: "xml", path: `@${a.key}` }, undefined);
+      break;
+    case "jwt":
+      for (const c of shape.claims ?? []) child(c.name, c, { decode: "jwt-claim", name: c.name }, undefined);
+      break;
+  }
+}
+
+function pushSlot(
+  ctx: Context,
+  parameter: string,
+  origin: Slot["origin"],
+  locator: LocatorStep[],
+  value: SlotValue,
+  meta: { shapeRef?: string; shape?: Shape; presence?: Presence; semantic?: string; entityRef?: string; hints?: InsertionHints },
+  session = false,
+): Slot {
+  const shape = shapeOf(ctx, meta);
+  const hints = meta.hints ?? shape?.hints;
+  const id = ctx.slots.some((s) => s.id === parameter) ? `${origin}:${parameter}` : parameter;
+  const slot: Slot = {
+    id,
+    parameter,
+    origin,
+    locator: [...locator, ...encodingSteps(shape)],
+    value: session && value.kind === "expression" ? { ...value, kind: "session" } : value,
+    insertable: !session && origin !== "state" && !hints?.doNotFuzz,
+    ...(meta.presence ? { presence: meta.presence } : {}),
+    ...(meta.shapeRef ? { shapeRef: meta.shapeRef } : {}),
+    ...(shape?.kind ? { kind: shape.kind } : {}),
+    ...((meta.semantic ?? shape?.semantic) ? { semantic: meta.semantic ?? shape?.semantic } : {}),
+    ...(meta.entityRef ? { entityRef: meta.entityRef } : {}),
+    ...(hints ? { hints } : {}),
+  };
+  ctx.slots.push(slot);
+  addChildren(ctx, slot, shape, slot.value.value, 0);
+  return slot;
+}
+
+/** Placeholder text for a slot whose value is not known yet. */
+function wireText(slot: Slot): string | undefined {
+  if (slot.value.value !== undefined) return text(slot.value.value);
+  if (slot.value.kind === "missing" && slot.presence !== "required") return undefined;
+  if (slot.value.kind === "expression" || slot.value.kind === "session") return slot.value.expression;
+  return placeholder(slot.parameter);
+}
+
+function isSessionInput(scheme: AuthScheme | undefined, location: string | undefined, name: string): boolean {
+  if (!scheme) return false;
+  const lower = name.toLowerCase();
+  return (
+    (scheme.sessionIdentifiers ?? []).some((s) => s.location === location && s.name.toLowerCase() === lower) ||
+    (scheme.companionTokens ?? []).some((t) => t.sendAs.location === location && t.sendAs.name.toLowerCase() === lower)
+  );
+}
+
+// ----- HTTP (rest, document) -----
+
+interface HttpPart {
+  slot: Slot;
+  location: "path" | "query" | "header" | "cookie" | "body" | "soap-header" | "soap-body";
+  name: string;
+  bodyPath?: string;
+}
+
+function httpParts(
+  ctx: Context,
+  parameters: HttpParameter[],
+  scheme: AuthScheme | undefined,
+  bodyEncoding: "json" | "form" | "multipart" | "raw",
+  /** Observation inputs handled elsewhere (GraphQL variables and arguments). */
+  skip: Set<string> = new Set(),
+): HttpPart[] {
+  const byName = new Map(parameters.map((p) => [p.name, p]));
+  const parts: HttpPart[] = [];
+  const locatorFor = (location: string, name: string, bodyPath?: string): LocatorStep[] => {
+    switch (location) {
+      case "path":
+      case "query":
+      case "header":
+      case "cookie":
+        return [{ in: location, name }];
+      default:
+        if (bodyEncoding === "json") return [{ in: "body" }, { decode: "json", pointer: bodyPath && bodyPath !== "/" ? bodyPath : "" }];
+        if (bodyEncoding === "form") return [{ in: "body" }, { decode: "form", name: bodyPath ?? name }];
+        if (bodyEncoding === "multipart") return [{ in: "body" }, { decode: "multipart", name: bodyPath ?? name }];
+        return [{ in: "body" }];
+    }
+  };
+  for (const input of ctx.state?.request?.inputs ?? []) {
+    const name = input.name ?? input.parameter ?? "";
+    if (!input.location || !["path", "query", "header", "cookie", "body"].includes(input.location)) continue;
+    const session = isSessionInput(scheme, input.location, name);
+    const slot = pushSlot(ctx, name, "state", locatorFor(input.location, name, input.bodyPath), resolveValue(ctx, input, name), input, session);
+    parts.push({ slot, location: input.location as HttpPart["location"], name, bodyPath: input.bodyPath });
+  }
+  const consumed = new Set<string>();
+  for (const input of ctx.observation?.inputs ?? []) {
+    if (input.parameter && skip.has(input.parameter)) continue;
+    const parameter = input.parameter ? byName.get(input.parameter) : undefined;
+    const name = input.parameter ?? input.name ?? "";
+    const location = parameter?.in ?? input.location;
+    if (!location || !["path", "query", "header", "cookie", "body"].includes(location)) {
+      ctx.diagnostics.push({ code: "unknown-parameter", message: `Observation input ${name} matches no parameter and has no HTTP location.`, target: name });
+      continue;
+    }
+    if (parameter) consumed.add(parameter.name);
+    const bodyPath = input.bodyPath ?? parameter?.bodyPath;
+    const meta = { ...parameter, ...(input.shapeRef ? { shapeRef: input.shapeRef } : {}), ...(input.shape ? { shape: input.shape } : {}), entityRef: input.entityRef ?? parameter?.entityRef };
+    const value = resolveValue(ctx, input, name, 0, { ref: meta.shapeRef, entity: meta.entityRef });
+    const slot = pushSlot(ctx, name, "observation", locatorFor(location, name, bodyPath), value, meta);
+    parts.push({ slot, location: location as HttpPart["location"], name, bodyPath });
+  }
+  for (const parameter of parameters) {
+    if (consumed.has(parameter.name)) continue;
+    const slot = pushSlot(ctx, parameter.name, "parameter", locatorFor(parameter.in, parameter.name, parameter.bodyPath), resolveValue(ctx, {}, parameter.name), parameter);
+    parts.push({ slot, location: parameter.in, name: parameter.name, bodyPath: parameter.bodyPath });
+  }
+  return parts;
+}
+
+function bodyEncodingFor(contentType: string | undefined): "json" | "form" | "multipart" | "raw" {
+  if (!contentType || /json/.test(contentType)) return "json";
+  if (contentType.includes("application/x-www-form-urlencoded")) return "form";
+  if (contentType.includes("multipart/form-data")) return "multipart";
+  return "raw";
+}
+
+class RequestBuilder {
+  path: string;
+  /** [name, value, raw]: raw values (placeholders) are not percent-encoded. */
+  query: Array<[string, string, boolean]> = [];
+  headers = new Map<string, { name: string; value: string }>();
+  cookies: string[] = [];
+  constructor(path: string) {
+    this.path = path;
+  }
+  header(name: string, value: string) {
+    this.headers.set(name.toLowerCase(), { name, value });
+  }
+  apply(part: HttpPart, value: string) {
+    const raw = part.slot.value.value === undefined;
+    switch (part.location) {
+      case "path":
+        this.path = this.path.replaceAll(`{${part.name}}`, raw ? value : encodeURIComponent(value));
+        break;
+      case "query":
+        this.query.push([part.name, value, raw]);
+        break;
+      case "header":
+        this.header(part.name, value);
+        break;
+      case "cookie":
+        this.cookies.push(`${part.name}=${value}`);
+        break;
+    }
+  }
+  url(ctx: Context, baseUrl: string | undefined): string {
+    if (!baseUrl) ctx.diagnostics.push({ code: "missing-base-url", message: "The Target Scope has no baseUrl.", target: ctx.interaction.id });
+    const base = (baseUrl ?? "${baseUrl}").replace(/\/$/, "");
+    const qs = this.query.map(([k, v, raw]) => `${encodeURIComponent(k)}=${raw ? v : encodeURIComponent(v)}`).join("&");
+    return `${base}${this.path}${qs ? `?${qs}` : ""}`;
+  }
+  finish(): Array<{ name: string; value: string }> {
+    if (this.cookies.length) this.header("Cookie", this.cookies.join("; "));
+    return [...this.headers.values()];
+  }
+}
+
+function materializeHttp(ctx: Context, rep: RestRepresentation | DocumentRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
+  const encoding = bodyEncodingFor(rep.requestContentType);
+  const parts = httpParts(ctx, rep.parameters ?? [], scheme, encoding);
+  const b = new RequestBuilder(rep.path ?? "/");
+  const body: Array<{ part: HttpPart; value: JsonValue | string }> = [];
+  for (const part of parts) {
+    const v = part.slot.value.value ?? wireText(part.slot);
+    if (v === undefined) continue;
+    if (part.location === "body") body.push({ part, value: v });
+    else b.apply(part, typeof v === "string" ? v : text(v));
+  }
+  let bodyOut: RequestTemplate["request"]["body"];
+  if (body.length) {
+    const contentType = rep.requestContentType ?? "application/json";
+    let bodyText: string;
+    if (encoding === "json") {
+      const whole = body.find(({ part }) => !part.bodyPath || part.bodyPath === "/");
+      if (whole) bodyText = typeof whole.value === "string" && whole.part.slot.value.value === undefined ? whole.value : JSON.stringify(whole.value);
+      else {
+        const doc: Record<string, JsonValue> = {};
+        body.forEach(({ part, value }) => setPointer(doc, part.bodyPath!, value));
+        bodyText = JSON.stringify(doc);
+      }
+    } else if (encoding === "form") {
+      bodyText = body
+        .map(({ part, value }) => `${encodeURIComponent(part.bodyPath ?? part.name)}=${part.slot.value.value === undefined ? text(value) : encodeURIComponent(text(value))}`)
+        .join("&");
+    } else if (encoding === "multipart") {
+      const boundary = "WASMSBoundary";
+      bodyText =
+        body.map(({ part, value }) => `--${boundary}\r\nContent-Disposition: form-data; name="${part.bodyPath ?? part.name}"\r\n\r\n${text(value)}`).join("\r\n") + `\r\n--${boundary}--\r\n`;
+      b.header("Content-Type", `multipart/form-data; boundary=${boundary}`);
+    } else {
+      ctx.diagnostics.push({ code: "unsupported-content-type", message: `Body for ${contentType} is written as the first body value's text.`, target: contentType });
+      bodyText = text(body[0]!.value);
+    }
+    if (!b.headers.has("content-type")) b.header("Content-Type", contentType);
+    bodyOut = { contentType, text: bodyText };
+  }
+  return { method: rep.method, url: b.url(ctx, baseUrl), headers: b.finish(), ...(bodyOut ? { body: bodyOut } : {}) };
+}
+
+// ----- GraphQL -----
+
+function materializeGraphql(ctx: Context, rep: GraphqlRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
+  const method = rep.method ?? "POST";
+  const inputs = new Map((ctx.observation?.inputs ?? []).filter((i) => i.parameter).map((i) => [i.parameter!, i]));
+  const b = new RequestBuilder(rep.path);
+  const variables: Record<string, JsonValue> = {};
+
+  // State inputs and HTTP headers of the operation.
+  const handled = new Set([...(rep.variables ?? []).map((v) => v.name), ...(rep.arguments ?? []).map((a) => a.name)]);
+  const headerParts = httpParts(ctx, rep.headers ?? [], scheme, "raw", handled);
+  for (const part of headerParts) {
+    const v = wireText(part.slot);
+    if (v !== undefined && part.location !== "body") b.apply(part, v);
+  }
+
+  const inBody = method === "POST";
+  const varLocator = (pointer: string): LocatorStep[] =>
+    inBody ? [{ in: "body" }, { decode: "json", pointer: `/variables${pointer}` }] : [{ in: "query", name: "variables" }, { decode: "json", pointer }];
+  for (const v of rep.variables ?? []) {
+    const pointer = v.path ?? `/${pointerToken(v.name)}`;
+    const input = inputs.get(v.name);
+    const value = input ? resolveValue(ctx, input, v.name, 0, { ref: v.shapeRef, entity: v.entityRef }) : resolveValue(ctx, {}, v.name);
+    const slot = pushSlot(ctx, v.name, input ? "observation" : "parameter", varLocator(pointer), value, v);
+    const w = slot.value.value ?? wireText(slot);
+    if (w !== undefined) setPointer(variables, pointer, w as JsonValue);
+  }
+  const docLocator: LocatorStep[] = inBody ? [{ in: "body" }, { decode: "json", pointer: "/query" }] : [{ in: "query", name: "query" }];
+  for (const a of rep.arguments ?? []) {
+    const input = inputs.get(a.name);
+    const value: SlotValue = input ? resolveValue(ctx, input, a.name, 0, { ref: a.shapeRef, entity: a.entityRef }) : { kind: "in-document" };
+    if (input && value.kind !== "in-document") {
+      ctx.diagnostics.push({
+        code: "graphql-argument-not-applied",
+        message: `Input for inline argument ${a.fieldPath}(${a.argument}) is recorded on the slot; the document is sent unchanged.`,
+        target: a.name,
+      });
+    }
+    pushSlot(ctx, a.name, input ? "observation" : "parameter", [...docLocator, { decode: "graphql-argument", fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}) }], value, a);
+  }
+
+  const persisted = rep.persistedQuery && rep.documentHash ? { persistedQuery: { version: 1, sha256Hash: rep.documentHash.replace(/^sha256:/, "") } } : undefined;
+  if (rep.persistedQuery && !rep.documentHash) ctx.diagnostics.push({ code: "persisted-query-without-hash", message: "persistedQuery is set but documentHash is missing.", target: ctx.interaction.id });
+  const payload: Record<string, JsonValue> = {};
+  if (rep.document && !persisted) payload.query = rep.document;
+  if (rep.operationName) payload.operationName = rep.operationName;
+  if (Object.keys(variables).length) payload.variables = variables;
+  if (persisted) payload.extensions = persisted;
+
+  if (inBody) {
+    const contentType = rep.requestContentType ?? "application/json";
+    if (!b.headers.has("content-type")) b.header("Content-Type", contentType);
+    return { method, url: b.url(ctx, baseUrl), headers: b.finish(), body: { contentType, text: JSON.stringify(payload) } };
+  }
+  for (const [k, v] of Object.entries(payload)) b.query.push([k, typeof v === "string" ? v : JSON.stringify(v), false]);
+  return { method, url: b.url(ctx, baseUrl), headers: b.finish() };
+}
+
+// ----- SOAP -----
+
+function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
+  const env = rep.soapVersion === "1.2" ? "soap12" : "soap";
+  const header: XmlNode = { name: `${env}:Header`, children: [] };
+  const op: XmlNode = { name: rep.operation, children: [] };
+  const b = new RequestBuilder(rep.path);
+  const byName = new Map((rep.parameters ?? []).map((p) => [p.name, p]));
+  const consumed = new Set<string>();
+  const bodyPath = (elementPath: string) => `/Envelope/Body/${rep.operation}/${elementPath}`;
+  const locator = (where: string, path: string): LocatorStep[] =>
+    where === "http-header" ? [{ in: "header", name: path }] : [{ in: "body" }, { decode: "xml", path: where === "soap-header" ? `/Envelope/Header/${path}` : bodyPath(path) }];
+  const place = (where: string, path: string, value: string | undefined) => {
+    if (value === undefined) return;
+    if (where === "http-header") b.header(path, value);
+    else xmlInsert(where === "soap-header" ? header : op, path, value);
+  };
+
+  for (const input of ctx.state?.request?.inputs ?? []) {
+    const name = input.name ?? input.parameter ?? "";
+    const where = input.location === "header" ? "http-header" : (input.location ?? "");
+    if (!["soap-header", "soap-body", "http-header"].includes(where)) continue;
+    // WS-Security identifiers are named by element (location body); match the full path or its last element.
+    const session =
+      where === "http-header"
+        ? isSessionInput(scheme, "header", name)
+        : isSessionInput(scheme, "body", name) || isSessionInput(scheme, "body", name.split("/").pop()!);
+    const slot = pushSlot(ctx, name, "state", locator(where, name), resolveValue(ctx, input, name), input, session);
+    place(where, name, wireText(slot));
+  }
+  for (const input of ctx.observation?.inputs ?? []) {
+    const p = input.parameter ? byName.get(input.parameter) : undefined;
+    if (!p) {
+      ctx.diagnostics.push({ code: "unknown-parameter", message: `Observation input ${input.parameter ?? input.name} matches no SOAP parameter.`, target: input.parameter ?? input.name });
+      continue;
+    }
+    consumed.add(p.name);
+    const path = p.elementPath ?? p.name;
+    const slot = pushSlot(ctx, p.name, "observation", locator(p.in, path), resolveValue(ctx, input, p.name, 0, { ref: p.shapeRef, entity: p.entityRef }), p);
+    place(p.in, path, wireText(slot));
+  }
+  for (const p of rep.parameters ?? []) {
+    if (consumed.has(p.name)) continue;
+    const path = p.elementPath ?? p.name;
+    const slot = pushSlot(ctx, p.name, "parameter", locator(p.in, path), resolveValue(ctx, {}, p.name), p);
+    place(p.in, path, wireText(slot));
+  }
+
+  const prefixes = new Set([...prefixesIn(header), ...prefixesIn(op)]);
+  prefixes.delete(env);
+  const decls = [...prefixes]
+    .sort()
+    .map((prefix) => {
+      const ns = KNOWN_XML_PREFIXES[prefix];
+      if (!ns) ctx.diagnostics.push({ code: "unknown-xml-prefix", message: `XML prefix ${prefix} has no known namespace; declared as urn:wasms:prefix:${prefix}.`, target: prefix });
+      return ` xmlns:${prefix}="${ns ?? `urn:wasms:prefix:${prefix}`}"`;
+    })
+    .join("");
+  const envelope = [
+    `<?xml version="1.0" encoding="utf-8"?>`,
+    `<${env}:Envelope xmlns:${env}="${SOAP_NS[rep.soapVersion]}"${decls}>`,
+    ...(header.children.length ? [xmlWrite(header, "  ")] : []),
+    `  <${env}:Body>`,
+    xmlWrite(op, "    ", ` xmlns="${escapeXml(rep.namespace)}"`),
+    `  </${env}:Body>`,
+    `</${env}:Envelope>`,
+  ].join("\n");
+  let contentType: string;
+  if (rep.soapVersion === "1.2") contentType = `application/soap+xml; charset=utf-8${rep.soapAction ? `; action="${rep.soapAction}"` : ""}`;
+  else {
+    contentType = "text/xml; charset=utf-8";
+    if (!b.headers.has("soapaction")) b.header("SOAPAction", `"${rep.soapAction ?? ""}"`);
+  }
+  b.header("Content-Type", contentType);
+  return { method: "POST", url: b.url(ctx, baseUrl), headers: b.finish(), body: { contentType, text: envelope } };
+}
+
+// ----- entry point -----
+
+export function materialize(graph: Graph, options: MaterializeOptions): RequestTemplate {
+  const interaction = graph.get(options.interactionId) as Interaction | undefined;
+  const diagnostics: Diagnostic[] = [];
+  if (!interaction || graph.typeOf(options.interactionId) !== "interaction") {
+    throw new Error(`Interaction ${options.interactionId} is not in the graph`);
+  }
+  const observation = options.observationId ? interaction.observations?.find((o) => o.id === options.observationId) : undefined;
+  if (options.observationId && !observation) diagnostics.push({ code: "unknown-id", message: `Observation ${options.observationId} is not on ${interaction.id}.`, target: options.observationId });
+  const stateId = options.stateId ?? observation?.stateRef;
+  const state = stateId ? (graph.get(stateId) as State | undefined) : undefined;
+  if (stateId && !state) diagnostics.push({ code: "unknown-id", message: `State ${stateId} is not in the graph.`, target: stateId });
+  const scheme = state?.authSchemeRef ? (graph.get(state.authSchemeRef) as AuthScheme | undefined) : undefined;
+  const iface = graph.interfaceOf(interaction);
+  const targetScope = iface ? graph.targetScopeOf(iface) : undefined;
+
+  const ctx: Context = { graph, options, interaction, observation, state, slots: [], diagnostics };
+  let request: RequestTemplate["request"];
+  const rep = interaction.representation;
+  switch (interaction.protocol) {
+    case "rest":
+    case "document":
+      request = materializeHttp(ctx, rep as RestRepresentation, scheme, targetScope?.baseUrl);
+      break;
+    case "graphql":
+      request = materializeGraphql(ctx, rep as GraphqlRepresentation, scheme, targetScope?.baseUrl);
+      break;
+    case "soap":
+      request = materializeSoap(ctx, rep as SoapRepresentation, scheme, targetScope?.baseUrl);
+      break;
+    default:
+      diagnostics.push({ code: "unsupported-protocol", message: `Protocol ${interaction.protocol} is not materialised.`, target: interaction.id });
+      request = { method: "GET", url: targetScope?.baseUrl ?? "${baseUrl}", headers: [] };
+  }
+
+  const session: SessionPlan | undefined = state
+    ? {
+        stateRef: state.id,
+        ...(state.principalRef ? { principalRef: state.principalRef } : {}),
+        ...(scheme ? { authSchemeRef: scheme.id, authSchemeType: scheme.type } : {}),
+        ...(state.establishedBy ? { establishedBy: state.establishedBy } : {}),
+        ...(state.session?.refreshWorkflowRef ? { refreshWorkflowRef: state.session.refreshWorkflowRef } : {}),
+        ...(state.session?.expiresAfterSeconds !== undefined ? { expiresAfterSeconds: state.session.expiresAfterSeconds } : {}),
+        identifiers: scheme?.sessionIdentifiers ?? [],
+        companionTokens: scheme?.companionTokens ?? [],
+        ...(scheme?.sessionCheck ? { sessionCheck: scheme.sessionCheck } : {}),
+        ...(scheme?.unauthenticatedSignature ? { unauthenticatedSignature: scheme.unauthenticatedSignature } : {}),
+        ...(state.session?.loggedOutSignature ? { loggedOutSignature: state.session.loggedOutSignature } : {}),
+      }
+    : undefined;
+
+  return {
+    format: TEMPLATE_FORMAT,
+    source: {
+      interactionRef: interaction.id,
+      ...(observation ? { observationRef: observation.id } : {}),
+      ...(state ? { stateRef: state.id } : {}),
+      ...(targetScope ? { targetScopeRef: targetScope.id } : {}),
+      protocol: interaction.protocol,
+      ...(interaction.safety ? { safety: interaction.safety } : {}),
+    },
+    request,
+    slots: ctx.slots,
+    ...(session ? { session } : {}),
+    diagnostics,
+  };
+}

@@ -29,6 +29,7 @@ New to WASMS? Read these three pages in order:
 - **[States, Sessions & Contexts](state.md)** — Connecting actors to live sessions via login Workflows, handling expiry/re-auth, and tagging orthogonal Contexts.
 - **[Auth Schemes](auth-schemes.md)** — Authentication mechanisms, OAuth 2.0 / OIDC metadata, and session-carrier rules for traffic attribution.
 - **[Workflows](workflows.md)** — Executable multi-step sequences (login, checkout, OAuth), criteria, branching, and teardown.
+- **[Criteria](criteria.md)** — The grammar of `simple`, `regex`, `jsonpath` and `xpath` conditions used by signatures, session checks and Workflows.
 
 ### Data & Semantics
 - **[Shapes, Kinds & Encodings](shapes.md)** — Describing scalar and structured values, inline-by-default vs. standalone Shapes, and wire encodings.
@@ -44,7 +45,8 @@ New to WASMS? Read these three pages in order:
 ## 3. Tooling, Quality & Upgrades
 
 - **[Validation](validation.md)** — How structural JSON Schemas and the tiered graph linter work together (CLI and `@wasms/core` API).
-- **[Lint Rules Reference](lint-rules.md)** — Complete catalog of `WASMS-L001`–`WASMS-L207` across `error`, `mapped`, and `scan-ready` tiers.
+- **[Lint Rules Reference](lint-rules.md)** — Complete catalog of `WASMS-L001`–`WASMS-L208` across `error`, `mapped`, and `scan-ready` tiers.
+- **[Materialization](materialization.md)** — Turning Interactions into engine-neutral request templates for scanners, with locators for every value.
 - **[Migrating from 0.5](migration-0.5.md)** — Using `wasms migrate` and a side-by-side summary of 0.5 → 0.6 changes.
 
 ---

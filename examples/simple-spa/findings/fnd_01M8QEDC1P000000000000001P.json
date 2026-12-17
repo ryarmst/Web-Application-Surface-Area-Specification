@@ -14,11 +14,22 @@
   "evidence": [
     "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b"
   ],
+  "externalKey": "scan:authz/cross-principal-read:int_01M8QEDC0W000000000000000W:orderId",
+  "detection": {
+    "tool": "http-engine/0.1.0",
+    "jobRef": "job-2026-12-17-authz",
+    "testCaseRef": "authz/cross-principal-read",
+    "interactionRef": "int_01M8QEDC0W000000000000000W",
+    "baseObservationRef": "obs_01M8QEDC1B000000000000001B",
+    "stateRef": "st_01M8QEDC0D000000000000000D",
+    "parameter": "orderId",
+    "detectedAt": "2026-12-17T14:03:11Z"
+  },
   "provenance": {
     "origin": "observed",
     "verified": true,
     "confidence": 0.95,
-    "source": "burp-import",
+    "source": "http-engine/0.1.0",
     "evidence": [
       "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b"
     ]

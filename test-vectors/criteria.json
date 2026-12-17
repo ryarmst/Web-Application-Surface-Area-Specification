@@ -1,0 +1,540 @@
+{
+  "description": "Criterion evaluation (docs/criteria.md). Evaluate criterion against scope: expect matched, or error when the Criterion is invalid (an implementation must reject it, not evaluate it).",
+  "scope": {
+    "statusCode": 403,
+    "method": "POST",
+    "url": "https://api.example.test/v1/orders?x=1",
+    "response": {
+      "status": 403,
+      "header": {
+        "Content-Type": "application/json; charset=utf-8",
+        "Location": "/login?error=invalid_request"
+      },
+      "body": "{\"errors\":[{\"message\":\"Forbidden\",\"extensions\":{\"code\":\"FORBIDDEN\",\"retry\":false,\"n\":2.0}}],\"data\":null,\"emoji\":\"😀\"}"
+    },
+    "vars": {
+      "expected": 403,
+      "name": "Ann",
+      "zero": 0,
+      "text": "403",
+      "list": [
+        1,
+        2
+      ],
+      "obj": {
+        "a": 1
+      },
+      "xml": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Bad</faultstring></soap:Fault></soap:Body></soap:Envelope>"
+    }
+  },
+  "vectors": [
+    {
+      "name": "status equals",
+      "criterion": {
+        "condition": "$statusCode == 403"
+      },
+      "matched": true
+    },
+    {
+      "name": "status not equals",
+      "criterion": {
+        "condition": "$statusCode != 403"
+      },
+      "matched": false
+    },
+    {
+      "name": "number compares with expression",
+      "criterion": {
+        "condition": "$statusCode == $vars.expected"
+      },
+      "matched": true
+    },
+    {
+      "name": "ordering",
+      "criterion": {
+        "condition": "$statusCode >= 400 && $statusCode < 500"
+      },
+      "matched": true
+    },
+    {
+      "name": "or",
+      "criterion": {
+        "condition": "$statusCode == 401 || $statusCode == 403"
+      },
+      "matched": true
+    },
+    {
+      "name": "and binds tighter than or",
+      "criterion": {
+        "condition": "$statusCode == 200 && $statusCode == 1 || $statusCode == 403"
+      },
+      "matched": true
+    },
+    {
+      "name": "parentheses",
+      "criterion": {
+        "condition": "$statusCode == 200 && ($statusCode == 1 || $statusCode == 403)"
+      },
+      "matched": false
+    },
+    {
+      "name": "not",
+      "criterion": {
+        "condition": "!($statusCode == 200)"
+      },
+      "matched": true
+    },
+    {
+      "name": "no type coercion: number vs string",
+      "criterion": {
+        "condition": "$statusCode == '403'"
+      },
+      "matched": false
+    },
+    {
+      "name": "no type coercion: string vs number",
+      "criterion": {
+        "condition": "$vars.text == 403"
+      },
+      "matched": false
+    },
+    {
+      "name": "strings compare by code point",
+      "criterion": {
+        "condition": "'B' < 'a'"
+      },
+      "matched": true
+    },
+    {
+      "name": "string ordering past the BMP",
+      "criterion": {
+        "condition": "'￿' < '😀'"
+      },
+      "matched": true
+    },
+    {
+      "name": "mixed types never order",
+      "criterion": {
+        "condition": "$vars.text < 500"
+      },
+      "matched": false
+    },
+    {
+      "name": "double-quoted string",
+      "criterion": {
+        "condition": "$method == \"POST\""
+      },
+      "matched": true
+    },
+    {
+      "name": "string escapes",
+      "criterion": {
+        "condition": "'it\\'s' == \"it's\""
+      },
+      "matched": true
+    },
+    {
+      "name": "structural equality of arrays",
+      "criterion": {
+        "condition": "$vars.list == $vars.list"
+      },
+      "matched": true
+    },
+    {
+      "name": "bare true",
+      "criterion": {
+        "condition": "true"
+      },
+      "matched": true
+    },
+    {
+      "name": "bare expression must be exactly true",
+      "criterion": {
+        "condition": "$vars.zero"
+      },
+      "matched": false
+    },
+    {
+      "name": "header name is case-insensitive",
+      "criterion": {
+        "condition": "$response.header.content-type == 'application/json; charset=utf-8'"
+      },
+      "matched": true
+    },
+    {
+      "name": "pointer into the body",
+      "criterion": {
+        "condition": "$response.body#/errors/0/extensions/code == 'FORBIDDEN'"
+      },
+      "matched": true
+    },
+    {
+      "name": "1 equals 1.0",
+      "criterion": {
+        "condition": "$response.body#/errors/0/extensions/n == 2"
+      },
+      "matched": true
+    },
+    {
+      "name": "unresolved compares equal only to another unresolved value",
+      "criterion": {
+        "condition": "$vars.missing == null"
+      },
+      "matched": false
+    },
+    {
+      "name": "unresolved is not-equal to a value",
+      "criterion": {
+        "condition": "$vars.missing != 403"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex on the body",
+      "criterion": {
+        "condition": "Forbidden",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex is case-sensitive",
+      "criterion": {
+        "condition": "forbidden",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "matched": false
+    },
+    {
+      "name": "leading (?i) flag",
+      "criterion": {
+        "condition": "(?i)forbidden",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex on a header",
+      "criterion": {
+        "condition": "error=invalid_request",
+        "type": "regex",
+        "context": "$response.header.Location"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex finds a match anywhere",
+      "criterion": {
+        "condition": "^/login\\?",
+        "type": "regex",
+        "context": "$response.header.Location"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex . matches a whole non-BMP character",
+      "criterion": {
+        "condition": "\"emoji\":\".\"\\}$",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex against a non-string context uses canonical JSON",
+      "criterion": {
+        "condition": "^\\{\"a\":1\\}$",
+        "type": "regex",
+        "context": "$vars.obj"
+      },
+      "matched": true
+    },
+    {
+      "name": "regex on an unresolved context does not match",
+      "criterion": {
+        "condition": ".*",
+        "type": "regex",
+        "context": "$vars.missing"
+      },
+      "matched": false
+    },
+    {
+      "name": "jsonpath comparison",
+      "criterion": {
+        "condition": "$.errors[0].extensions.code == 'FORBIDDEN'",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath bracket names",
+      "criterion": {
+        "condition": "$['errors'][0]['extensions']['code'] == 'FORBIDDEN'",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath negative index",
+      "criterion": {
+        "condition": "$.errors[-1].message == 'Forbidden'",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath existence",
+      "criterion": {
+        "condition": "$.errors[0].extensions",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath null exists",
+      "criterion": {
+        "condition": "$.data",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath null compares to null",
+      "criterion": {
+        "condition": "$.data == null",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath missing does not exist",
+      "criterion": {
+        "condition": "$.errors[5]",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": false
+    },
+    {
+      "name": "jsonpath missing is not equal to null",
+      "criterion": {
+        "condition": "$.nothing == null",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": false
+    },
+    {
+      "name": "jsonpath false is a value",
+      "criterion": {
+        "condition": "$.errors[0].extensions.retry == false",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "matched": true
+    },
+    {
+      "name": "jsonpath over a context that is not JSON",
+      "criterion": {
+        "condition": "$.a",
+        "type": "jsonpath",
+        "context": "$vars.name"
+      },
+      "matched": false
+    },
+    {
+      "name": "jsonpath over a structured context",
+      "criterion": {
+        "condition": "$.a == 1",
+        "type": "jsonpath",
+        "context": "$vars.obj"
+      },
+      "matched": true
+    },
+    {
+      "name": "xpath equality",
+      "criterion": {
+        "condition": "//*[local-name()='faultcode'] = 'soap:Client'",
+        "type": "xpath",
+        "context": "$vars.xml"
+      },
+      "matched": true
+    },
+    {
+      "name": "xpath inequality",
+      "criterion": {
+        "condition": "//*[local-name()='faultcode'] = 'soap:Server'",
+        "type": "xpath",
+        "context": "$vars.xml"
+      },
+      "matched": false
+    },
+    {
+      "name": "xpath node-set existence",
+      "criterion": {
+        "condition": "//*[local-name()='Fault']",
+        "type": "xpath",
+        "context": "$vars.xml"
+      },
+      "matched": true
+    },
+    {
+      "name": "xpath empty node-set",
+      "criterion": {
+        "condition": "//nothing",
+        "type": "xpath",
+        "context": "$vars.xml"
+      },
+      "matched": false
+    },
+    {
+      "name": "xpath over text that is not XML",
+      "criterion": {
+        "condition": "//a",
+        "type": "xpath",
+        "context": "$response.body"
+      },
+      "matched": false
+    },
+    {
+      "name": "empty simple condition",
+      "criterion": {
+        "condition": ""
+      },
+      "error": true
+    },
+    {
+      "name": "dangling operator",
+      "criterion": {
+        "condition": "$statusCode =="
+      },
+      "error": true
+    },
+    {
+      "name": "unbalanced parenthesis",
+      "criterion": {
+        "condition": "($statusCode == 403"
+      },
+      "error": true
+    },
+    {
+      "name": "single = is not an operator",
+      "criterion": {
+        "condition": "$statusCode = 403"
+      },
+      "error": true
+    },
+    {
+      "name": "unknown expression root",
+      "criterion": {
+        "condition": "$nope == 1"
+      },
+      "error": true
+    },
+    {
+      "name": "unterminated string",
+      "criterion": {
+        "condition": "$method == 'POST"
+      },
+      "error": true
+    },
+    {
+      "name": "regex without context",
+      "criterion": {
+        "condition": "x",
+        "type": "regex"
+      },
+      "error": true
+    },
+    {
+      "name": "regex lookahead is not portable",
+      "criterion": {
+        "condition": "a(?=b)",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "regex backreference is not portable",
+      "criterion": {
+        "condition": "(a)\\1",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "regex inline flag other than a leading (?i)",
+      "criterion": {
+        "condition": "a(?i)b",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "invalid regex",
+      "criterion": {
+        "condition": "(",
+        "type": "regex",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "jsonpath wildcard is not singular",
+      "criterion": {
+        "condition": "$.errors[*].message == 'x'",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "jsonpath filter is not singular",
+      "criterion": {
+        "condition": "$.errors[?@.message]",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "jsonpath descendant is not singular",
+      "criterion": {
+        "condition": "$..code",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "jsonpath must start with $",
+      "criterion": {
+        "condition": "errors[0]",
+        "type": "jsonpath",
+        "context": "$response.body"
+      },
+      "error": true
+    },
+    {
+      "name": "invalid xpath",
+      "criterion": {
+        "condition": "//*[",
+        "type": "xpath",
+        "context": "$vars.xml"
+      },
+      "error": true
+    }
+  ]
+}

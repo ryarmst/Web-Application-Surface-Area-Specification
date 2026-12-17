@@ -1,0 +1,405 @@
+{
+  "description": "Computed functions (registry/computed-functions.json, docs/expressions.md). Each case evaluates computed against scope and expects value. Clock-dependent cases use now = 2026-06-17T10:00:00.123Z. Random cases use the listed randomBytes as the byte source, repeated cyclically when more are requested.",
+  "scope": {
+    "vars": {
+      "verifier": "dBjftJeZ4CVP-1B5ZPa0N0YzrdW8yJb4G0kmHq9PROw",
+      "obj": {
+        "b": 1,
+        "a": "x"
+      }
+    },
+    "secrets": {
+      "acme/signing-key": "key"
+    },
+    "request": {
+      "body": "The quick brown fox jumps over the lazy dog"
+    },
+    "steps": {
+      "page": {
+        "response": {
+          "body": "<html><input name=\"csrf\" value=\"t0k3n\"></html>",
+          "header": {
+            "X-Csrf-Token": "hdr-token"
+          },
+          "json": "{\"data\":{\"items\":[{\"id\":7}]}}",
+          "xml": "<r><a>1</a><b id=\"x\">two</b></r>"
+        }
+      }
+    }
+  },
+  "now": "2026-06-17T10:00:00.123Z",
+  "randomBytes": [
+    0,
+    255,
+    16,
+    32,
+    62,
+    63,
+    64,
+    124,
+    125,
+    128,
+    247,
+    248,
+    1,
+    2,
+    3,
+    4
+  ],
+  "vectors": [
+    {
+      "name": "sha256 hex",
+      "computed": {
+        "fn": "sha256",
+        "args": {
+          "input": {
+            "expression": "$request.body"
+          }
+        }
+      },
+      "value": "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+    },
+    {
+      "name": "PKCE S256 challenge",
+      "computed": {
+        "fn": "sha256",
+        "args": {
+          "input": {
+            "expression": "$vars.verifier"
+          },
+          "encoding": {
+            "literal": "base64url"
+          }
+        }
+      },
+      "value": "JYezaMmb34byC3dPYj0BEI1aKYEQzCb8knGlp2fc5-o"
+    },
+    {
+      "name": "sha256 of an object hashes its canonical JSON",
+      "computed": {
+        "fn": "sha256",
+        "args": {
+          "input": {
+            "expression": "$vars.obj"
+          },
+          "encoding": {
+            "literal": "base64"
+          }
+        }
+      },
+      "value": "zasGfp876zLRJSz9Y+SSWS/sv1kbDQjK2yS7F/OGQkY="
+    },
+    {
+      "name": "hmac sha256 hex",
+      "computed": {
+        "fn": "hmac",
+        "args": {
+          "algorithm": {
+            "literal": "sha256"
+          },
+          "key": {
+            "expression": "$secrets.acme/signing-key"
+          },
+          "message": {
+            "expression": "$request.body"
+          }
+        }
+      },
+      "value": "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    },
+    {
+      "name": "hmac sha1 base64",
+      "computed": {
+        "fn": "hmac",
+        "args": {
+          "algorithm": {
+            "literal": "sha1"
+          },
+          "key": {
+            "literal": "key"
+          },
+          "message": {
+            "expression": "$request.body"
+          },
+          "encoding": {
+            "literal": "base64"
+          }
+        }
+      },
+      "value": "3nybhbi3iqa8ino29wqQcBydtNk="
+    },
+    {
+      "name": "hmac sha512 base64url",
+      "computed": {
+        "fn": "hmac",
+        "args": {
+          "algorithm": {
+            "literal": "sha512"
+          },
+          "key": {
+            "literal": "key"
+          },
+          "message": {
+            "literal": ""
+          },
+          "encoding": {
+            "literal": "base64url"
+          }
+        }
+      },
+      "value": "hPpaoCebvEcyZ9BaU-oDMQqYfOzEwVNf8pttdrjxREpyjfOq24nUqaZwnhmY83NWbo-CSoypOxgh8LabwqL2Xg"
+    },
+    {
+      "name": "base64 standard is padded",
+      "computed": {
+        "fn": "base64",
+        "args": {
+          "input": {
+            "literal": "ab?"
+          }
+        }
+      },
+      "value": "YWI/"
+    },
+    {
+      "name": "base64 of 'a' is padded",
+      "computed": {
+        "fn": "base64",
+        "args": {
+          "input": {
+            "literal": "a"
+          }
+        }
+      },
+      "value": "YQ=="
+    },
+    {
+      "name": "base64 url is unpadded",
+      "computed": {
+        "fn": "base64",
+        "args": {
+          "input": {
+            "literal": "ab?>"
+          },
+          "variant": {
+            "literal": "url"
+          }
+        }
+      },
+      "value": "YWI_Pg"
+    },
+    {
+      "name": "base64 of UTF-8",
+      "computed": {
+        "fn": "base64",
+        "args": {
+          "input": {
+            "literal": "é"
+          }
+        }
+      },
+      "value": "w6k="
+    },
+    {
+      "name": "url-encode keeps only unreserved characters",
+      "computed": {
+        "fn": "url-encode",
+        "args": {
+          "input": {
+            "literal": "a b&c=d/e?f~g.h-i_j*k+l'é😀"
+          }
+        }
+      },
+      "value": "a%20b%26c%3Dd%2Fe%3Ff~g.h-i_j%2Ak%2Bl%27%C3%A9%F0%9F%98%80"
+    },
+    {
+      "name": "now unix seconds",
+      "computed": {
+        "fn": "now",
+        "args": {
+          "format": {
+            "literal": "unix"
+          }
+        }
+      },
+      "value": 1781690400
+    },
+    {
+      "name": "now unix-ms",
+      "computed": {
+        "fn": "now",
+        "args": {
+          "format": {
+            "literal": "unix-ms"
+          }
+        }
+      },
+      "value": 1781690400123
+    },
+    {
+      "name": "now iso8601",
+      "computed": {
+        "fn": "now",
+        "args": {
+          "format": {
+            "literal": "iso8601"
+          }
+        }
+      },
+      "value": "2026-06-17T10:00:00.123Z"
+    },
+    {
+      "name": "extract by regex group 1",
+      "computed": {
+        "fn": "extract",
+        "args": {
+          "from": {
+            "expression": "$steps.page.response.body"
+          },
+          "regex": {
+            "literal": "name=\"csrf\" value=\"([^\"]+)\""
+          }
+        }
+      },
+      "value": "t0k3n"
+    },
+    {
+      "name": "extract a header case-insensitively",
+      "computed": {
+        "fn": "extract",
+        "args": {
+          "from": {
+            "expression": "$steps.page.response.header"
+          },
+          "path": {
+            "literal": "x-csrf-token"
+          }
+        }
+      },
+      "value": "hdr-token"
+    },
+    {
+      "name": "extract by JSON Pointer from JSON text",
+      "computed": {
+        "fn": "extract",
+        "args": {
+          "from": {
+            "expression": "$steps.page.response.json"
+          },
+          "path": {
+            "literal": "/data/items/0/id"
+          }
+        }
+      },
+      "value": 7
+    },
+    {
+      "name": "extract by XPath",
+      "computed": {
+        "fn": "extract",
+        "args": {
+          "from": {
+            "expression": "$steps.page.response.xml"
+          },
+          "path": {
+            "literal": "/r/b/@id"
+          },
+          "type": {
+            "literal": "xpath"
+          }
+        }
+      },
+      "value": "x"
+    },
+    {
+      "name": "extract by XPath, type inferred from non-JSON text",
+      "computed": {
+        "fn": "extract",
+        "args": {
+          "from": {
+            "expression": "$steps.page.response.xml"
+          },
+          "path": {
+            "literal": "/r/b"
+          }
+        }
+      },
+      "value": "two"
+    },
+    {
+      "name": "uuid v4 from fixed bytes",
+      "computed": {
+        "fn": "uuid",
+        "args": {}
+      },
+      "value": "00ff1020-3e3f-407c-bd80-f7f801020304"
+    },
+    {
+      "name": "random hex",
+      "computed": {
+        "fn": "random",
+        "args": {
+          "length": {
+            "literal": 8
+          },
+          "alphabet": {
+            "literal": "hex"
+          }
+        }
+      },
+      "value": "0f00ef0c"
+    },
+    {
+      "name": "random digits rejects bytes at or above 250",
+      "computed": {
+        "fn": "random",
+        "args": {
+          "length": {
+            "literal": 10
+          },
+          "alphabet": {
+            "literal": "digits"
+          }
+        }
+      },
+      "value": "0622344587"
+    },
+    {
+      "name": "random alnum rejects bytes at or above 248",
+      "computed": {
+        "fn": "random",
+        "args": {
+          "length": {
+            "literal": 12
+          },
+          "alphabet": {
+            "literal": "alnum"
+          }
+        }
+      },
+      "value": "0GW012014z12"
+    },
+    {
+      "name": "unresolved argument",
+      "computed": {
+        "fn": "sha256",
+        "args": {
+          "input": {
+            "expression": "$vars.missing"
+          }
+        }
+      },
+      "unresolved": [
+        "$vars.missing"
+      ]
+    },
+    {
+      "name": "unknown function",
+      "computed": {
+        "fn": "x-acme-sign",
+        "args": {}
+      },
+      "error": true
+    }
+  ]
+}

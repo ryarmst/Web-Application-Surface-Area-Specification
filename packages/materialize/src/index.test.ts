@@ -1,0 +1,177 @@
+import { join } from "node:path";
+import { Graph, type WasmsDocument } from "@wasms/core";
+import { loadFolder } from "@wasms/core/node";
+import { describe, expect, it } from "vitest";
+import { materialize, TEMPLATE_FORMAT, type RequestTemplate } from "./index.js";
+
+const examples = join(__dirname, "../../../examples");
+const load = async (name: string) => (await loadFolder(join(examples, name))).graph;
+
+describe("every example Observation materialises", () => {
+  for (const name of ["simple-spa", "graphql-api", "oauth-flow", "soap-service"]) {
+    it(name, async () => {
+      const graph = await load(name);
+      for (const interaction of graph.interactions) {
+        for (const observation of interaction.observations ?? []) {
+          const t = materialize(graph, { interactionId: interaction.id, observationId: observation.id });
+          expect(t.format).toBe(TEMPLATE_FORMAT);
+          expect(t.diagnostics.filter((d) => d.code !== "graphql-argument-not-applied"), `${interaction.name} / ${observation.name}`).toEqual([]);
+          expect(new Set(t.slots.map((s) => s.id)).size).toBe(t.slots.length);
+          expect(t.request.url).toMatch(/^https:\/\//);
+        }
+      }
+    });
+  }
+});
+
+const slot = (t: RequestTemplate, id: string) => {
+  const s = t.slots.find((x) => x.id === id);
+  if (!s) throw new Error(`no slot ${id} in ${t.slots.map((x) => x.id).join(", ")}`);
+  return s;
+};
+
+describe("rest", () => {
+  it("fills path parameters from roleRelative values and marks session headers", async () => {
+    const graph = await load("simple-spa");
+    // "Customer B reads Alice's order": orderId is roleRelative (other).
+    const t = materialize(graph, { interactionId: "int_01M8QEDC0W000000000000000W", observationId: "obs_01M8QEDC1D000000000000001D" });
+    const order = slot(t, "orderId");
+    expect(order.locator).toEqual([{ in: "path", name: "orderId" }]);
+    expect(order.value.kind).toBe("role-relative");
+    expect(t.request.url).toContain(`/orders/${encodeURIComponent(String(order.value.value))}`);
+    const auth = slot(t, "Authorization");
+    expect(auth.value.kind).toBe("session");
+    expect(auth.insertable).toBe(false);
+    expect(t.session?.sessionCheck?.interactionRef).toBe("int_01M8QEDC0T000000000000000T");
+  });
+
+  it("locates JSON body members by pointer and expands object Shapes into child slots", () => {
+    const graph = new Graph([
+      { $schema: "https://wasms.dev/schemas/0.6/core/target-scope.json", id: "tgt_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", baseUrl: "https://api.example.test", provenance: { origin: "manual" } },
+      { $schema: "https://wasms.dev/schemas/0.6/core/interface.json", id: "ifc_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", targetScopeRef: "tgt_01KC0000000000000000000001", name: "API", provenance: { origin: "manual" } },
+      {
+        $schema: "https://wasms.dev/schemas/0.6/core/interaction.json",
+        id: "int_01KC0000000000000000000001",
+        interfaceRef: "ifc_01KC0000000000000000000001",
+        name: "Update profile",
+        protocol: "rest",
+        safety: "state-changing",
+        representation: {
+          method: "PATCH",
+          path: "/users/{id}",
+          requestContentType: "application/json",
+          parameters: [
+            { name: "id", in: "path", presence: "required", shape: { kind: "integer" } },
+            {
+              name: "profile",
+              in: "body",
+              bodyPath: "/profile",
+              shape: { kind: "json-object", properties: [{ key: "displayName", shape: { kind: "string" } }, { key: "role", shape: { kind: "string", hints: { doNotFuzz: true } } }] },
+            },
+            { name: "filter", in: "query", shape: { kind: "json-object", encodings: ["base64"], properties: [{ key: "q", shape: { kind: "string" } }] } },
+            { name: "X-Signature", in: "header" },
+          ],
+        },
+        observations: [
+          {
+            id: "obs_01KC0000000000000000000001",
+            stateRef: "st_01KC0000000000000000000001",
+            inputs: [
+              { parameter: "id", literal: 7 },
+              { parameter: "profile", literal: { displayName: "Ann", role: "user" } },
+              { parameter: "X-Signature", computed: { fn: "hmac", args: { key: { expression: "$secrets.acme/sign" }, message: { expression: "$request.body" } } } },
+            ],
+          },
+        ],
+        provenance: { origin: "manual" },
+      },
+      { $schema: "https://wasms.dev/schemas/0.6/core/state.json", id: "st_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", name: "Anon", provenance: { origin: "manual" } },
+    ] as unknown as WasmsDocument[]);
+    const t = materialize(graph, { interactionId: "int_01KC0000000000000000000001", observationId: "obs_01KC0000000000000000000001" });
+    expect(t.request.url).toBe("https://api.example.test/users/7");
+    expect(JSON.parse(t.request.body!.text)).toEqual({ profile: { displayName: "Ann", role: "user" } });
+    expect(slot(t, "profile").locator).toEqual([{ in: "body" }, { decode: "json", pointer: "/profile" }]);
+    const name = slot(t, "profile/displayName");
+    expect(name.locator).toEqual([{ in: "body" }, { decode: "json", pointer: "/profile" }, { decode: "json", pointer: "/displayName" }]);
+    expect(name.value.value).toBe("Ann");
+    expect(slot(t, "profile/role").insertable).toBe(false);
+    expect(slot(t, "filter/q").locator).toEqual([{ in: "query", name: "filter" }, { decode: "base64" }, { decode: "json", pointer: "/q" }]);
+    const sig = slot(t, "X-Signature");
+    expect(sig.value.kind).toBe("computed");
+    expect(sig.value.afterInsertion).toBe(true);
+    expect(t.request.headers).toContainEqual({ name: "X-Signature", value: "${X-Signature}" });
+  });
+});
+
+describe("form bodies", () => {
+  it("encodes known values and leaves placeholders readable", async () => {
+    const graph = await load("oauth-flow");
+    const t = materialize(graph, { interactionId: "int_01M8Z5KH0P000000000000000P", observationId: "obs_01M8Z5KH0X000000000000000X" });
+    expect(t.request.body!.text).toContain("redirect_uri=https%3A%2F%2Fapp.acme.test%2Fcallback");
+    expect(t.request.body!.text).toContain("code=${code}");
+    expect(slot(t, "code").locator).toEqual([{ in: "body" }, { decode: "form", name: "code" }]);
+  });
+});
+
+describe("graphql", () => {
+  it("locates variables in the POST body and inline arguments in the document", () => {
+    const graph = new Graph([
+      { $schema: "https://wasms.dev/schemas/0.6/core/target-scope.json", id: "tgt_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", baseUrl: "https://api.example.test", provenance: { origin: "manual" } },
+      { $schema: "https://wasms.dev/schemas/0.6/core/interface.json", id: "ifc_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", targetScopeRef: "tgt_01KC0000000000000000000001", name: "API", provenance: { origin: "manual" } },
+      {
+        $schema: "https://wasms.dev/schemas/0.6/core/interaction.json",
+        id: "int_01KC0000000000000000000002",
+        interfaceRef: "ifc_01KC0000000000000000000001",
+        name: "Author",
+        protocol: "graphql",
+        representation: {
+          path: "/graphql",
+          operationType: "query",
+          operationName: "Author",
+          document: 'query Author($id: ID!) { author(id: $id) { books(first: 5, filter: {genre: "poetry"}) { title } } }',
+          variables: [{ name: "id", shape: { kind: "string" } }],
+          arguments: [
+            { name: "first", fieldPath: "author.books", argument: "first", shape: { kind: "integer" } },
+            { name: "genre", fieldPath: "author.books", argument: "filter", valuePath: "/genre", shape: { kind: "string" } },
+          ],
+        },
+        observations: [{ id: "obs_01KC0000000000000000000002", stateRef: "st_01KC0000000000000000000001", inputs: [{ parameter: "id", literal: "a1" }] }],
+        provenance: { origin: "manual" },
+      },
+      { $schema: "https://wasms.dev/schemas/0.6/core/state.json", id: "st_01KC0000000000000000000001", applicationRef: "app_01KC0000000000000000000001", name: "Anon", provenance: { origin: "manual" } },
+    ] as unknown as WasmsDocument[]);
+    const t = materialize(graph, { interactionId: "int_01KC0000000000000000000002", observationId: "obs_01KC0000000000000000000002" });
+    expect(JSON.parse(t.request.body!.text).variables).toEqual({ id: "a1" });
+    expect(slot(t, "id").locator).toEqual([{ in: "body" }, { decode: "json", pointer: "/variables/id" }]);
+    expect(slot(t, "genre").locator).toEqual([
+      { in: "body" },
+      { decode: "json", pointer: "/query" },
+      { decode: "graphql-argument", fieldPath: "author.books", argument: "filter", valuePath: "/genre" },
+    ]);
+    expect(slot(t, "first").value.kind).toBe("in-document");
+  });
+
+  it("sends persisted GET queries as query parameters", async () => {
+    const graph = await load("graphql-api");
+    const t = materialize(graph, { interactionId: "int_01M8T0T30H000000000000000H", observationId: "obs_01M8T0T30S000000000000000S" });
+    const url = new URL(t.request.url);
+    expect(JSON.parse(url.searchParams.get("extensions")!).persistedQuery.sha256Hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(url.searchParams.has("query")).toBe(false);
+    const term = slot(t, "term");
+    expect(term.locator).toEqual([{ in: "query", name: "variables" }, { decode: "json", pointer: "/term" }]);
+    expect(term.value).toEqual({ kind: "fuzz", fuzz: { payloadSet: "nosql" } });
+  });
+});
+
+describe("soap", () => {
+  it("builds the envelope and locates body and header elements", async () => {
+    const graph = await load("soap-service");
+    const t = materialize(graph, { interactionId: "int_01M8WK6T0B000000000000000B", observationId: "obs_01M8WK6T0E000000000000000E" });
+    expect(t.request.headers).toContainEqual({ name: "SOAPAction", value: '"urn:acme:billing:v2#GetInvoice"' });
+    expect(t.request.body!.text).toContain('<GetInvoice xmlns="urn:acme:billing:v2">');
+    expect(t.request.body!.text).toContain("<invoiceNumber>INV-00012345</invoiceNumber>");
+    expect(t.request.body!.text).toContain('xmlns:wsse="http://docs.oasis-open.org/wss/');
+    expect(slot(t, "invoiceNumber").locator).toEqual([{ in: "body" }, { decode: "xml", path: "/Envelope/Body/GetInvoice/invoiceNumber" }]);
+    expect(slot(t, "wsse:Security/wsse:UsernameToken/wsse:Password").insertable).toBe(false);
+  });
+});

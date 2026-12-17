@@ -91,16 +91,16 @@ When a later step references `$steps.<stepId>.outputs.<name>`, `<name>` must com
 
 ## Criteria (Used Across WASMS)
 
-A **Criterion** is a reusable assertion shared by Workflow `successCriteria`, Action `criteria`, Observation `response.signature`, Control `blockSignature`, and State `session` rules. All Criteria in a list are combined with logical **AND**.
+A **Criterion** is a reusable assertion shared by Workflow `successCriteria`, Action `criteria`, Observation `response.signature`, Control `blockSignature`, State `session` rules and Auth Scheme session checks. All Criteria in a list must match.
 
-| `type` | `condition` | `context` | Example |
-| --- | --- | --- | --- |
-| `simple` *(default)* | Comparison (`==`, `!=`, `<`, `>`, `<=`, `>=`, `&&`, `\|\|`) | *(not used)* | `{ "condition": "$statusCode == 401" }` |
-| `regex` | Regular expression | *(required)* | `{ "context": "$response.body", "condition": "not_found", "type": "regex" }` |
-| `jsonpath` | JSONPath expression / comparison | *(required)* | `{ "context": "$response.body", "condition": "$.errors[0].extensions.code == 'FORBIDDEN'", "type": "jsonpath" }` |
-| `xpath` | XPath expression | *(required)* | `{ "context": "$response.body", "condition": "//*[local-name()='faultcode'] = 'soap:Client'", "type": "xpath" }` |
+| `type` | Example |
+| --- | --- |
+| `simple` *(default)* | `{ "condition": "$statusCode == 401" }` |
+| `regex` | `{ "context": "$response.body", "condition": "not_found", "type": "regex" }` |
+| `jsonpath` | `{ "context": "$response.body", "condition": "$.errors[0].extensions.code == 'FORBIDDEN'", "type": "jsonpath" }` |
+| `xpath` | `{ "context": "$response.body", "condition": "//*[local-name()='faultcode'] = 'soap:Client'", "type": "xpath" }` |
 
-Inside a step's own criteria, `$statusCode`, `$response`, `$request`, `$url`, and `$method` refer to that step's exchange.
+Inside a step's own criteria, `$statusCode`, `$response`, `$request`, `$url`, and `$method` refer to that step's exchange. The grammar of each type, comparison rules and the portable regex subset are in [Criteria](criteria.md).
 
 ---
 

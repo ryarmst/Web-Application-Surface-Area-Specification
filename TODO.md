@@ -18,6 +18,7 @@ The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). This list track
 - [x] Check the hand-written TypeScript types against the schemas (one typed fixture per type: `types.fixtures.ts`)
 - [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
 - [ ] Explorer: compose GraphQL and SOAP requests
+- [ ] Scanner integration: remaining items in [TODO-http-engine-integration.md](TODO-http-engine-integration.md)
 - [ ] Lint: per-Interaction authorization coverage (today `WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 
 ## Next milestones
@@ -26,4 +27,4 @@ The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). This list track
 - [ ] **M6** MCP server with query and validated write tools
 - [ ] **M7** Explorer becomes the editor, with an API server
 - [ ] **M8** Burp Montoya extension
-- [ ] **Later** Orchestrator; decide whether TestCases and a check registry belong in the spec
+- [ ] **Later** Orchestrator (tracked separately); decide whether TestCases and a check registry belong in the spec

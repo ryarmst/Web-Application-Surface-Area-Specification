@@ -2,6 +2,7 @@
 //   error       the graph is broken
 //   mapped      the graph is usable but incomplete for people
 //   scan-ready  what automated testing still needs
+import { criterionError } from "./criteria.js";
 import { ExpressionError, expressionsIn, parseTemplate } from "./expressions.js";
 import { registries } from "./generated/registries.js";
 import { Graph } from "./graph.js";
@@ -67,9 +68,10 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L012": { level: "error", title: "Workflow step problem (duplicate or unknown stepId)" },
   "WASMS-L013": { level: "error", title: "$session used without a matching establishedBy output" },
   "WASMS-L014": { level: "error", title: "More than one Application in the graph" },
-  "WASMS-L015": { level: "error", title: "Observation reference does not belong to the step's Interaction" },
+  "WASMS-L015": { level: "error", title: "Observation reference does not belong to the named Interaction" },
   "WASMS-L016": { level: "error", title: "$steps reference to an unknown step or output" },
   "WASMS-L017": { level: "error", title: "$steps used outside a Workflow" },
+  "WASMS-L018": { level: "error", title: "Invalid Criterion" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -79,12 +81,13 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L107": { level: "mapped", title: "Shape is still opaque" },
   "WASMS-L108": { level: "mapped", title: "Interface has no Interactions" },
   "WASMS-L201": { level: "scan-ready", title: "Interaction has no Observations" },
-  "WASMS-L202": { level: "scan-ready", title: "No signature identifies a denied response" },
+  "WASMS-L202": { level: "scan-ready", title: "No signature identifies a denied or unauthenticated response" },
   "WASMS-L203": { level: "scan-ready", title: "State with a Principal has no way to authenticate" },
   "WASMS-L204": { level: "scan-ready", title: "State-changing method without a safety level" },
   "WASMS-L205": { level: "scan-ready", title: "Applicable State never observed (authorization coverage gap)" },
   "WASMS-L206": { level: "scan-ready", title: "Observed assertion without evidence" },
   "WASMS-L207": { level: "scan-ready", title: "Target Scope has no baseUrl" },
+  "WASMS-L208": { level: "scan-ready", title: "Auth Scheme of a Workflow-established session has no session check" },
 };
 
 const ORDER: Record<LintLevel, number> = { error: 0, mapped: 1, "scan-ready": 2 };
@@ -173,7 +176,7 @@ function parametersOf(interaction: Interaction): ParamInfo[] {
       return (rep.parameters as HttpParameter[] | undefined) ?? [];
     case "graphql": {
       const g = rep as unknown as GraphqlRepresentation;
-      return [...(g.variables ?? []), ...(g.headers ?? [])];
+      return [...(g.variables ?? []), ...(g.arguments ?? []), ...(g.headers ?? [])];
     }
     case "soap":
       return (rep as unknown as SoapRepresentation).parameters ?? [];
@@ -248,6 +251,11 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
         }
       }
       if (key === "kind" && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
+      // Only Criteria have a string `condition`.
+      if (value && typeof value === "object" && !Array.isArray(value) && typeof (value as Criterion).condition === "string") {
+        const problem = criterionError(value as Criterion);
+        if (problem) report("WASMS-L018", problem, { id, path: ptr(path) });
+      }
     });
 
     const base = doc as DocumentBase;
@@ -290,6 +298,21 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   // Workflows
   for (const wf of graph.workflows) lintWorkflow(graph, wf, report);
 
+  // Auth Schemes
+  for (const scheme of graph.authSchemes) {
+    const check = scheme.sessionCheck;
+    if (check?.observationRef) {
+      const owner = graph.observation(check.observationRef);
+      if (owner && owner.interaction.id !== check.interactionRef) {
+        report("WASMS-L015", `Observation ${check.observationRef} belongs to ${owner.interaction.id}, not ${check.interactionRef}`, { id: scheme.id, path: "/sessionCheck/observationRef" });
+      }
+    }
+    const established = graph.states.some((st) => st.authSchemeRef === scheme.id && !!st.establishedBy);
+    if (established && !check) {
+      report("WASMS-L208", `Auth Scheme '${scheme.name}' has Workflow-established sessions but no sessionCheck; a scanner cannot tell an expired session from a denial`, { id: scheme.id, path: "/sessionCheck" });
+    }
+  }
+
   // Shapes: unused, secret literals handled per Input
   for (const shape of graph.shapes) {
     if (!usedShapes.has(shape.id)) report("WASMS-L105", `Shape '${shape.name}' is not referenced`, { id: shape.id });
@@ -330,6 +353,19 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
     if (o.disposition === "denied") {
       const hasSig = !!o.response?.signature?.length || !!iface?.defaultSignatures?.denied?.length;
       if (!hasSig) report("WASMS-L202", `denied Observation ${o.id} has no response signature and the Interface has no default denied signature`, { id, path: `${base}/response` });
+    }
+    if (o.disposition === "unauthenticated") {
+      const state = graph.get(o.stateRef) as State | undefined;
+      const scheme = state?.authSchemeRef ? (graph.get(state.authSchemeRef) as AuthScheme | undefined) : undefined;
+      const schemes = scheme ? [scheme] : graph.authSchemes;
+      const hasSig =
+        !!o.response?.signature?.length ||
+        !!iface?.defaultSignatures?.unauthenticated?.length ||
+        !!state?.session?.loggedOutSignature?.length ||
+        schemes.some((a) => a.unauthenticatedSignature?.length);
+      if (!hasSig) {
+        report("WASMS-L202", `unauthenticated Observation ${o.id} has no response signature, and neither the Interface nor an Auth Scheme defines one`, { id, path: `${base}/response` });
+      }
     }
     const declared = new Set((o.variables ?? []).map((v) => v.name));
     (o.inputs ?? []).forEach((input, ii) => lintInput(input, `${base}/inputs/${ii}`, id, params, declared, shapes, report));

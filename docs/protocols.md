@@ -123,6 +123,15 @@ Regardless of protocol, every Interaction supports:
 ```
 
 - `operationType` is `query`, `mutation`, or `subscription`.
+- `variables` are the operation's declared variables. `name` is the variable name; `path` is an optional JSON Pointer inside the `variables` object when the parameter is one member of a larger input.
+- `arguments` are values written inline in the document rather than passed as variables, such as `first: 5` in `books(first: 5)`. Each is a parameter like a variable, so it can carry a Shape, `semantic`, `entityRef` and `hints`, and Observation inputs can name it:
+  ```json
+  "arguments": [
+    { "name": "pageSize", "fieldPath": "author.books", "argument": "first", "shape": { "kind": "integer" } },
+    { "name": "genre", "fieldPath": "author.books", "argument": "filter", "valuePath": "/genre", "shape": { "kind": "string" } }
+  ]
+  ```
+  `fieldPath` is the dotted path of response field names (or aliases) from the operation root to the field that takes the argument, `argument` is the argument's name, and `valuePath` is a JSON Pointer into an input-object or list literal when the parameter is one member of it. Argument and variable names share one namespace on the Interaction.
 - Every operation needs either `operationName` or—for unnamed and persisted queries—`documentHash` (`sha256:<hex>`). Set `persistedQuery: true` for Automatic Persisted Queries (APQ).
 - `transport` defaults to `http` (or `websocket` for subscriptions).
 - Because GraphQL APIs frequently return errors inside HTTP `200` responses, denied signatures typically inspect the JSON body (see [`examples/graphql-api`](../examples/graphql-api)):

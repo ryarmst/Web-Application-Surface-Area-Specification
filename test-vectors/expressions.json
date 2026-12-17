@@ -1,0 +1,177 @@
+{
+  "description": "Runtime expressions and templates (docs/expressions.md). Render template against scope: expect value, the list of unresolved expression sources, or a parse error.",
+  "scope": {
+    "vars": {
+      "id": 42,
+      "name": "Ann",
+      "obj": {
+        "b": [
+          1,
+          2
+        ],
+        "a": true
+      },
+      "list": [
+        "x",
+        "y"
+      ],
+      "empty": "",
+      "zero": 0,
+      "nul": null
+    },
+    "response": {
+      "status": 200,
+      "header": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"items\":[{\"id\":\"i1\"}],\"a/b\":1,\"m~n\":2,\"\":3}"
+    },
+    "secrets": {
+      "acme/customer-a": "s3cret"
+    },
+    "statusCode": 200
+  },
+  "vectors": [
+    {
+      "name": "bare expression keeps its type",
+      "template": "$vars.id",
+      "value": 42
+    },
+    {
+      "name": "bare object",
+      "template": "$vars.obj",
+      "value": {
+        "b": [
+          1,
+          2
+        ],
+        "a": true
+      }
+    },
+    {
+      "name": "template interpolates",
+      "template": "id={$vars.id}&n={$vars.name}",
+      "value": "id=42&n=Ann"
+    },
+    {
+      "name": "objects interpolate as canonical JSON",
+      "template": "x={$vars.obj}",
+      "value": "x={\"a\":true,\"b\":[1,2]}"
+    },
+    {
+      "name": "null interpolates as null",
+      "template": "[{$vars.nul}]",
+      "value": "[null]"
+    },
+    {
+      "name": "escaped braces",
+      "template": "{{literal}} {$vars.id}",
+      "value": "{literal} 42"
+    },
+    {
+      "name": "text that is not a bare expression",
+      "template": "$100 for {$vars.name}",
+      "value": "$100 for Ann"
+    },
+    {
+      "name": "pointer into JSON text",
+      "template": "$response.body#/items/0/id",
+      "value": "i1"
+    },
+    {
+      "name": "pointer escapes",
+      "template": "$response.body#/a~1b",
+      "value": 1
+    },
+    {
+      "name": "pointer ~0",
+      "template": "$response.body#/m~0n",
+      "value": 2
+    },
+    {
+      "name": "pointer to empty member name",
+      "template": "$response.body#/",
+      "value": 3
+    },
+    {
+      "name": "array index",
+      "template": "$vars.list#/1",
+      "value": "y"
+    },
+    {
+      "name": "array index with leading zero is not an index",
+      "template": "$vars.list#/01",
+      "unresolved": [
+        "$vars.list#/01"
+      ]
+    },
+    {
+      "name": "array length is not a member",
+      "template": "$vars.list#/length",
+      "unresolved": [
+        "$vars.list#/length"
+      ]
+    },
+    {
+      "name": "inherited properties are not members",
+      "template": "$vars.constructor",
+      "unresolved": [
+        "$vars.constructor"
+      ]
+    },
+    {
+      "name": "header names are case-insensitive",
+      "template": "$response.header.content-type",
+      "value": "application/json"
+    },
+    {
+      "name": "secret handle is one segment",
+      "template": "$secrets.acme/customer-a",
+      "value": "s3cret"
+    },
+    {
+      "name": "empty string resolves",
+      "template": "$vars.empty",
+      "value": ""
+    },
+    {
+      "name": "zero resolves",
+      "template": "$vars.zero",
+      "value": 0
+    },
+    {
+      "name": "null resolves",
+      "template": "$vars.nul",
+      "value": null
+    },
+    {
+      "name": "missing value is unresolved",
+      "template": "$vars.missing",
+      "unresolved": [
+        "$vars.missing"
+      ]
+    },
+    {
+      "name": "unresolved inside a template",
+      "template": "a{$vars.missing}b",
+      "unresolved": [
+        "$vars.missing"
+      ]
+    },
+    {
+      "name": "unknown root",
+      "template": "$foo.bar",
+      "error": true
+    },
+    {
+      "name": "bad pointer",
+      "template": "$vars.obj#a",
+      "error": true
+    },
+    {
+      "name": "unclosed brace",
+      "template": "{$vars.id",
+      "error": true
+    }
+  ]
+}

@@ -100,6 +100,47 @@
         "request"
       ]
     },
+    "wireRef": {
+      "$ref": "../primitives/evidence-ref.json",
+      "description": "Wire record with the exact bytes (wire/<hex>.json). Outside entry, so it does not change hash."
+    },
+    "batch": {
+      "type": "object",
+      "description": "Set when the exchange was sent in a synchronized batch (race-condition tests).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "strategy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. http1-last-byte-sync, http2-single-packet."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sendSpreadMicros": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Spread of last-byte-sent times across the batch."
+        },
+        "ttfbSpreadMicros": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "strategy"
+      ],
+      "additionalProperties": false
+    },
     "redactions": {
       "type": "array",
       "items": {
@@ -136,8 +177,16 @@
     "truncated": {
       "description": "Bodies cut to the size limit: one entry per body. A single object (the 0.6.0 form) is also accepted.",
       "anyOf": [
-        { "$ref": "#/$defs/truncation" },
-        { "type": "array", "items": { "$ref": "#/$defs/truncation" }, "minItems": 1 }
+        {
+          "$ref": "#/$defs/truncation"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/truncation"
+          },
+          "minItems": 1
+        }
       ]
     },
     "bodyOmitted": {

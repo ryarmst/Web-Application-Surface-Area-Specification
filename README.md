@@ -62,9 +62,11 @@ npm run dev
 | [schemas/](schemas/wasms.json) | JSON Schema (Draft 2020-12) definitions, versioned at `https://wasms.dev/schemas/0.6/` |
 | [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…) and `object-types.json` |
 | [examples/](examples/README.md) | Four complete models: `simple-spa`, `graphql-api`, `soap-service`, `oauth-flow` |
-| [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, evidence, migration |
-| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `matrix`, `index`, `migrate`, `new-id`, `rules`) |
+| [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, Criteria, computed functions, evidence, migration |
+| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`) |
 | [packages/rest-transformer/](packages/rest-transformer/README.md) | Builds copyable raw HTTP requests from `rest` and `document` Interactions |
+| [packages/materialize/](packages/materialize/README.md) | Turns Interactions into engine-neutral request templates with a locator for every value ([docs/materialization.md](docs/materialization.md)) |
+| [test-vectors/](test-vectors/README.md) | Language-neutral cases for Criteria, expressions, computed functions and evidence hashing |
 | [apps/explorer/](apps/explorer/README.md) | Read-only React browser explorer: graph view, authorization matrix, request composer, lint panel |
 | [docs/](docs/README.md) | Human-readable specification, authoring guide, lint rules, and architecture decision records |
 | [scripts/generate.mjs](scripts/generate.mjs) | Generates ID patterns, the Shape Kind dispatcher, the schema catalog, and embedded bundles |

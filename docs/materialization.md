@@ -1,0 +1,159 @@
+# Materialization
+
+A scan needs concrete requests, but a WASMS graph describes requests abstractly: parameters with Shapes, inputs with value sources, sessions established by Workflows. **Materialization** turns one Interaction, optionally with one of its Observations and a State, into a **request template**: the request as it would be sent with its base values, plus a **slot** for every value the spec describes. An orchestrator combines templates with test cases to build jobs for a scanning engine.
+
+The template is engine-neutral. WASMS does not produce an engine's job format, schedule work, choose payloads or send traffic ([ADR 0024](decisions/0024-request-templates.md)). Materialization supports the `rest`, `document`, `graphql` and `soap` protocols.
+
+```bash
+node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
+```
+
+In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used.
+
+---
+
+## The Template
+
+This is the template for "Customer B reads Alice's order" in the simple-spa example (the session check's description is left out):
+
+```json
+{
+  "format": "wasms-request-template/1",
+  "source": {
+    "interactionRef": "int_01M8QEDC0W000000000000000W",
+    "observationRef": "obs_01M8QEDC1D000000000000001D",
+    "stateRef": "st_01M8QEDC0D000000000000000D",
+    "targetScopeRef": "tgt_01M8QEDC020000000000000002",
+    "protocol": "rest",
+    "safety": "safe"
+  },
+  "request": {
+    "method": "GET",
+    "url": "https://api.acme-store.test/orders/3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f",
+    "headers": [{ "name": "Authorization", "value": "Bearer {$session.accessToken}" }]
+  },
+  "slots": [
+    {
+      "id": "Authorization",
+      "parameter": "Authorization",
+      "origin": "state",
+      "locator": [{ "in": "header", "name": "Authorization" }],
+      "value": { "kind": "session", "expression": "Bearer {$session.accessToken}", "needs": ["$session.accessToken"] },
+      "insertable": false
+    },
+    {
+      "id": "orderId",
+      "parameter": "orderId",
+      "origin": "observation",
+      "locator": [{ "in": "path", "name": "orderId" }],
+      "value": { "kind": "role-relative", "value": "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f" },
+      "insertable": true,
+      "presence": "required",
+      "shapeRef": "shp_01M8QEDC0N000000000000000N",
+      "kind": "uuid",
+      "semantic": "identifier",
+      "entityRef": "ent_01M8QEDC0H000000000000000H"
+    }
+  ],
+  "session": {
+    "stateRef": "st_01M8QEDC0D000000000000000D",
+    "principalRef": "prn_01M8QEDC090000000000000009",
+    "authSchemeRef": "auth_01M8QEDC050000000000000005",
+    "authSchemeType": "bearer-token",
+    "establishedBy": {
+      "workflowRef": "wf_01M8QEDC110000000000000011",
+      "bindings": [
+        { "target": "username", "literal": "bob@acme-store.test" },
+        { "target": "password", "expression": "$secrets.acme-store/customer-b" }
+      ]
+    },
+    "expiresAfterSeconds": 3600,
+    "identifiers": [{ "location": "header", "name": "Authorization", "valuePrefix": "Bearer ", "rotation": "on-login" }],
+    "companionTokens": [],
+    "sessionCheck": { "interactionRef": "int_01M8QEDC0T000000000000000T", "successCriteria": [{ "condition": "$statusCode == 200" }] },
+    "unauthenticatedSignature": [{ "condition": "$statusCode == 401" }]
+  },
+  "diagnostics": []
+}
+```
+
+| Property | Meaning |
+| --- | --- |
+| `format` | `wasms-request-template/1`. A change that would break a reader gets a new number. |
+| `source` | What the template was built from, and the Interaction's `safety`. |
+| `request` | Method, absolute URL, headers and body with every known base value filled in. A value not known yet appears as a placeholder: the expression text for expressions and session values, otherwise `${parameter}`. Placeholders are not percent-encoded. |
+| `slots` | One entry per value (below). |
+| `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
+| `diagnostics` | Problems found while building the template, such as a parameter that matches nothing. |
+
+---
+
+## Slots
+
+| Property | Meaning |
+| --- | --- |
+| `id` | Unique within the template. Child slots are `<parent id>/<key>`. |
+| `parameter` | The parameter or Input name as the spec writes it. A result that names this parameter can be traced back to the spec. |
+| `origin` | `state` (from the State's request inputs), `observation` (from the Observation's inputs), `parameter` (declared on the Interaction but not given a value) or `child`. |
+| `locator` | Where the value sits, as steps from the wire inward (below). |
+| `value` | The base value and where it came from (below). |
+| `insertable` | Whether a test may replace the value. False for State inputs, session values and parameters marked `doNotFuzz`. |
+| `presence`, `shapeRef`, `kind`, `semantic`, `entityRef`, `hints` | Copied from the parameter and its Shape, so that test cases can be chosen by kind and meaning without reading the graph. |
+
+### Locators
+
+The first step finds the value in the HTTP message; each later step decodes what the previous step found.
+
+| Step | Meaning |
+| --- | --- |
+| `{ "in": "path", "name" }` | The `{name}` segment of the path template. |
+| `{ "in": "query" \| "header" \| "cookie", "name" }` | A query parameter, header or cookie. |
+| `{ "in": "body" }` | The whole body. |
+| `{ "decode": "json", "pointer" }` | Parse as JSON and select by JSON Pointer. |
+| `{ "decode": "form" \| "multipart", "name" }` | A field of a URL-encoded or multipart form. |
+| `{ "decode": "xml", "path" }` | An element (or `@attribute`) by `/`-separated element names, prefixes as written in the spec. |
+| `{ "decode": "graphql-argument", "fieldPath", "argument", "valuePath"? }` | An inline argument in a GraphQL document ([Protocols](protocols.md)). |
+| `{ "decode": "jwt-claim", "name" }` | A claim in a JWT's payload. |
+| `{ "decode": "<encoding>" }` | One of the Shape's wire `encodings`, such as `base64` or `url-encode` ([Shapes](shapes.md)). |
+
+A GraphQL variable whose Shape is base64-encoded is located like this:
+
+```json
+[{ "in": "body" }, { "decode": "json", "pointer": "/variables/id" }, { "decode": "base64" }]
+```
+
+To insert a payload, a runner follows the steps inward to the value, replaces it, and re-encodes outward. A runner that cannot follow a step should not use the slot.
+
+Structured Shapes (JSON objects and arrays, forms, XML elements, JWT claims) are expanded into child slots, so each member can be tested on its own.
+
+### Values
+
+| `value.kind` | Meaning |
+| --- | --- |
+| `literal`, `supplied` | A known value: from the spec, or passed in `values`. |
+| `role-relative` | Chosen from `Principal.owns` according to `roleRelative.ownership`. When more than one value qualifies, `candidates` lists them all in graph order and `value` is the first, so a runner can try each. |
+| `expression` | A template resolved at run time; `needs` lists its expressions. Expressions that could be resolved from `scope` are already filled in. |
+| `session` | An expression in a session identifier or companion token. The runner fills it from the live session. |
+| `computed` | A [computed function](expressions.md#computed-values-computed) the runner evaluates per request. `afterInsertion: true` means an argument reads `$request`, such as an HMAC over the body, so the value must be computed after any payload is inserted. |
+| `generated`, `external`, `fuzz` | Generated at run time, supplied by a person, or an insertion point named in the spec. |
+| `in-document` | Already written in the request, such as a GraphQL inline argument. |
+| `missing` | No value is known. A required parameter appears as a placeholder. |
+
+Secrets are never resolved during materialization: `$secrets.…` stays in `needs` for the runner to resolve at run time.
+
+---
+
+## What Is Not Here
+
+These belong to the orchestrator ([ADR 0019](decisions/0019-testing-boundary.md)):
+
+- choosing test cases for slots by `kind`, `semantic` and `hints`, and respecting `safety`;
+- running Workflows: a Workflow is a sequence of templates whose outputs feed later inputs through bindings;
+- rate limits, scope checks and scheduling;
+- converting a template into a specific engine's job format.
+
+Results come back as Observations and Findings with `detection` set ([Findings](findings.md#write-back-from-scans)).
+
+---
+
+**Next:** [Validation](validation.md)

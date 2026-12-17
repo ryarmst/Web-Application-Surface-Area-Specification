@@ -9,10 +9,25 @@
     {
       "location": "header",
       "name": "Authorization",
-      "valuePrefix": "Bearer "
+      "valuePrefix": "Bearer ",
+      "rotation": "on-login"
     }
   ],
   "loginWorkflowRef": "wf_01M8QEDC110000000000000011",
+  "sessionCheck": {
+    "interactionRef": "int_01M8QEDC0T000000000000000T",
+    "successCriteria": [
+      {
+        "condition": "$statusCode == 200"
+      }
+    ],
+    "description": "GET /me returns 200 for any signed-in State."
+  },
+  "unauthenticatedSignature": [
+    {
+      "condition": "$statusCode == 401"
+    }
+  ],
   "provenance": {
     "origin": "observed",
     "verified": true,

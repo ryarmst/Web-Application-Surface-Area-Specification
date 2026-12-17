@@ -108,6 +108,77 @@
         "additionalProperties": false
       }
     },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Parameter name used by Inputs; unique among variables and arguments."
+          },
+          "fieldPath": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[_A-Za-z][_0-9A-Za-z]*(\\.[_A-Za-z][_0-9A-Za-z]*)*$",
+            "description": "Dotted path of response field names (or aliases) from the operation root to the field that takes the argument, e.g. book or author.books."
+          },
+          "argument": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[_A-Za-z][_0-9A-Za-z]*$",
+            "description": "Argument name on that field."
+          },
+          "valuePath": {
+            "type": "string",
+            "description": "JSON Pointer inside an input-object or list literal, when the parameter is one member of it."
+          },
+          "presence": {
+            "$ref": "../primitives/presence.json"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          },
+          "semantic": {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          "entityRef": {
+            "$ref": "../meta/ids.json#/$defs/entity"
+          },
+          "hints": {
+            "$ref": "../meta/insertion-hints.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "fieldPath",
+          "argument"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "shapeRef"
+            ]
+          },
+          {
+            "required": [
+              "shape"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      },
+      "description": "Arguments written inline in the operation document rather than passed as variables. Each is a parameter like a variable."
+    },
     "headers": {
       "type": "array",
       "items": {

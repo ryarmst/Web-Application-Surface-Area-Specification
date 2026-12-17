@@ -4,11 +4,14 @@
   "private": true,
   "description": "wasms command-line tool: validate, lint, migrate, index, new-id.",
   "type": "module",
-  "bin": { "wasms": "./dist/cli.js" },
+  "bin": {
+    "wasms": "./dist/cli.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@wasms/core": "*"
+    "@wasms/core": "*",
+    "@wasms/materialize": "*"
   }
 }

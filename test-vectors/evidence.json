@@ -1,0 +1,144 @@
+{
+  "description": "Exchange hashing and retention (docs/evidence.md). hash = 'sha256:' + hex SHA-256 of the canonical JSON (RFC 8785) of the HAR entry with startedDateTime, time and timings removed.",
+  "hash": [
+    {
+      "name": "entry hash",
+      "entry": {
+        "startedDateTime": "2026-12-17T10:00:00.000Z",
+        "time": 42,
+        "timings": {
+          "send": 1,
+          "wait": 40,
+          "receive": 1
+        },
+        "request": {
+          "method": "GET",
+          "url": "https://api.example.test/v1/me",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer abc"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 24,
+            "mimeType": "application/json",
+            "text": "{\"id\":\"u1\",\"name\":\"Zoë\"}"
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 24
+        },
+        "cache": {}
+      },
+      "canonical": "{\"cache\":{},\"request\":{\"bodySize\":0,\"cookies\":[],\"headers\":[{\"name\":\"Authorization\",\"value\":\"Bearer abc\"}],\"headersSize\":-1,\"httpVersion\":\"HTTP/1.1\",\"method\":\"GET\",\"queryString\":[],\"url\":\"https://api.example.test/v1/me\"},\"response\":{\"bodySize\":24,\"content\":{\"mimeType\":\"application/json\",\"size\":24,\"text\":\"{\\\"id\\\":\\\"u1\\\",\\\"name\\\":\\\"Zoë\\\"}\"},\"cookies\":[],\"headers\":[{\"name\":\"Content-Type\",\"value\":\"application/json\"}],\"headersSize\":-1,\"httpVersion\":\"HTTP/1.1\",\"redirectURL\":\"\",\"status\":200,\"statusText\":\"OK\"}}",
+      "hash": "sha256:1780a2bcfa3911482f0c205cbbb3d5377f62d2aa5c650927345ad77e200bbb2d"
+    },
+    {
+      "name": "timing fields do not change the hash",
+      "entry": {
+        "startedDateTime": "2027-01-01T00:00:00.000Z",
+        "time": 9999,
+        "timings": {
+          "send": 0,
+          "wait": 9999,
+          "receive": 0
+        },
+        "request": {
+          "method": "GET",
+          "url": "https://api.example.test/v1/me",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer abc"
+            }
+          ],
+          "queryString": [],
+          "cookies": [],
+          "headersSize": -1,
+          "bodySize": 0
+        },
+        "response": {
+          "status": 200,
+          "statusText": "OK",
+          "httpVersion": "HTTP/1.1",
+          "headers": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookies": [],
+          "content": {
+            "size": 24,
+            "mimeType": "application/json",
+            "text": "{\"id\":\"u1\",\"name\":\"Zoë\"}"
+          },
+          "redirectURL": "",
+          "headersSize": -1,
+          "bodySize": 24
+        },
+        "cache": {}
+      },
+      "hash": "sha256:1780a2bcfa3911482f0c205cbbb3d5377f62d2aa5c650927345ad77e200bbb2d"
+    }
+  ],
+  "truncation": [
+    {
+      "name": "cut on a character boundary",
+      "text": "éééééabc",
+      "maxBytes": 9,
+      "result": "éééé",
+      "originalSize": 13,
+      "originalHash": "sha256:2750fe0ee214ace873281ace1cec85ef9804504e7e7d5213d89680e3990b5b7c"
+    },
+    {
+      "name": "text within the limit is unchanged",
+      "text": "abc",
+      "maxBytes": 3,
+      "result": "abc"
+    },
+    {
+      "name": "zero bytes",
+      "text": "abc",
+      "maxBytes": 0,
+      "result": ""
+    }
+  ],
+  "staticContentTypes": {
+    "static": [
+      "image/png",
+      "font/woff2",
+      "application/octet-stream",
+      "text/css",
+      "application/javascript",
+      "text/javascript; charset=utf-8",
+      "IMAGE/SVG+XML"
+    ],
+    "notStatic": [
+      "application/json",
+      "text/html",
+      "text/plain",
+      "application/xml",
+      "image"
+    ]
+  }
+}

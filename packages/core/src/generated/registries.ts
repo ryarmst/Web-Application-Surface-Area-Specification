@@ -125,17 +125,18 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     "parameters": {
      "from": "expression selecting the source (e.g. $steps.page.response.body)",
      "path": "JSON Pointer, XPath, or header name",
-     "regex": "optional regex; group 1 is the value"
+     "regex": "optional regex; group 1 is the value",
+     "type": "header | json-pointer | xpath (default: inferred; see docs/expressions.md)"
     }
    },
    {
     "term": "hmac",
     "description": "HMAC of a message.",
     "parameters": {
-     "algorithm": "sha256 | sha1 | sha512",
-     "key": "expression, usually $secrets.<handle>",
+     "algorithm": "sha256 | sha1 | sha512 (default sha256)",
+     "key": "expression, usually $secrets.<handle>; used as UTF-8 bytes",
      "message": "expression, e.g. $request.body",
-     "encoding": "hex | base64"
+     "encoding": "hex | base64 | base64url (default hex)"
     }
    },
    {
@@ -143,7 +144,7 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     "description": "SHA-256 digest.",
     "parameters": {
      "input": "expression",
-     "encoding": "hex | base64 | base64url"
+     "encoding": "hex | base64 | base64url (default hex)"
     }
    },
    {
@@ -151,14 +152,14 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     "description": "Base64-encode a value.",
     "parameters": {
      "input": "expression",
-     "variant": "standard | url"
+     "variant": "standard (padded) | url (unpadded) (default standard)"
     }
    },
    {
     "term": "url-encode",
     "description": "Percent-encode a value.",
     "parameters": {
-     "input": "expression"
+     "input": "expression; every byte except RFC 3986 unreserved characters is percent-encoded"
     }
    },
    {
@@ -168,7 +169,7 @@ export const registries: Record<string, { $schema?: string; name: string; descri
      "timestamp"
     ],
     "parameters": {
-     "format": "unix | unix-ms | iso8601"
+     "format": "unix | unix-ms | iso8601 (default unix)"
     }
    },
    {
@@ -180,8 +181,8 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     "term": "random",
     "description": "Random string.",
     "parameters": {
-     "length": "integer",
-     "alphabet": "hex | alnum | digits"
+     "length": "integer (default 16)",
+     "alphabet": "hex | alnum | digits (default alnum)"
     }
    }
   ]

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/detection.json",
+  "title": "Detection",
+  "description": "How an automated scan produced this Observation or Finding (docs/findings.md#write-back-from-scans).",
+  "type": "object",
+  "properties": {
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Scanner or executor, with version, e.g. http-engine/0.1.0."
+    },
+    "jobRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Job identifier in the orchestrator."
+    },
+    "testCaseRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Test case or check identifier in the test-case library."
+    },
+    "interactionRef": {
+      "$ref": "ids.json#/$defs/interaction"
+    },
+    "baseObservationRef": {
+      "$ref": "ids.json#/$defs/observation",
+      "description": "Observation whose request was the starting point."
+    },
+    "stateRef": {
+      "$ref": "ids.json#/$defs/state"
+    },
+    "parameter": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Parameter the payload was inserted into."
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "set": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Payload set identifier."
+        },
+        "hash": {
+          "$ref": "../primitives/evidence-ref.json",
+          "description": "sha256 of the payload set's content."
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "type": "string",
+          "description": "The payload as sent, when short."
+        }
+      },
+      "additionalProperties": false
+    },
+    "detectedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "tool"
+  ],
+  "additionalProperties": false
+}

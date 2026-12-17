@@ -26,3 +26,6 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0020](0020-tooling.md) | Tooling |
 | [0021](0021-navigation.md) | Navigation fields |
 | [0022](0022-evidence-redaction-optional.md) | Evidence redaction is optional |
+| [0023](0023-wire-evidence.md) | Wire records and batch timing beside HAR evidence |
+| [0024](0024-request-templates.md) | WASMS materialises engine-neutral request templates |
+| [0025](0025-portable-criteria-and-vectors.md) | A portable Criterion grammar and shared test vectors |

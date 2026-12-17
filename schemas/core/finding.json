@@ -165,6 +165,10 @@
     },
     "remediation": {
       "type": "string"
+    },
+    "detection": {
+      "$ref": "../meta/detection.json",
+      "description": "Set when an automated scan produced this object."
     }
   },
   "required": [

@@ -253,6 +253,20 @@ export interface GraphqlVariable extends ShapeRefOrInline {
   description?: string;
 }
 
+export interface GraphqlArgument extends ShapeRefOrInline {
+  name: string;
+  /** Dotted path of field names (or aliases) from the operation root, e.g. author.books. */
+  fieldPath: string;
+  argument: string;
+  /** JSON Pointer inside an input-object or list literal. */
+  valuePath?: string;
+  presence?: Presence;
+  semantic?: string;
+  entityRef?: string;
+  hints?: InsertionHints;
+  description?: string;
+}
+
 export interface GraphqlRepresentation {
   path: string;
   method?: "POST" | "GET";
@@ -263,6 +277,7 @@ export interface GraphqlRepresentation {
   documentHash?: string;
   persistedQuery?: boolean;
   variables?: GraphqlVariable[];
+  arguments?: GraphqlArgument[];
   headers?: HttpParameter[];
   requestContentType?: string;
 }
@@ -325,6 +340,7 @@ export interface ClientBlock {
 
 export type Disposition =
   | "allowed"
+  | "unauthenticated"
   | "denied"
   | "not-found"
   | "invalid"
@@ -399,6 +415,7 @@ export interface Observation {
   fieldAccess?: FieldAccess;
   disposition?: Disposition;
   controlRef?: string;
+  detection?: Detection;
   evidence?: EvidenceLink[];
 }
 
@@ -518,6 +535,21 @@ export interface State extends DocumentBase {
   attributes?: Record<string, unknown>;
 }
 
+export type Rotation = "none" | "on-login" | "per-response" | "periodic";
+
+/** How an automated scan produced an Observation or Finding (docs/findings.md). */
+export interface Detection {
+  tool: string;
+  jobRef?: string;
+  testCaseRef?: string;
+  interactionRef?: string;
+  baseObservationRef?: string;
+  stateRef?: string;
+  parameter?: string;
+  payload?: { set?: string; hash?: string; index?: number; value?: string };
+  detectedAt?: string;
+}
+
 export interface AuthScheme extends DocumentBase {
   applicationRef: string;
   type: string;
@@ -526,8 +558,19 @@ export interface AuthScheme extends DocumentBase {
     name: string;
     valuePrefix?: string;
     valuePattern?: string;
+    rotation?: Rotation;
+  }>;
+  companionTokens?: Array<{
+    name: string;
+    purpose?: "csrf" | "nonce" | "other";
+    issuedIn: Output["from"];
+    sendAs: { location: "header" | "cookie" | "query" | "body"; name: string };
+    appliesTo?: "state-changing" | "all";
+    rotation?: Rotation;
   }>;
   loginWorkflowRef?: string;
+  sessionCheck?: { interactionRef: string; observationRef?: string; successCriteria: Criterion[]; description?: string };
+  unauthenticatedSignature?: Criterion[];
   oauth2?: {
     issuer?: string;
     authorizationEndpoint?: string;
@@ -616,6 +659,7 @@ export interface Finding extends DocumentBase {
   severity?: "critical" | "high" | "medium" | "low" | "info";
   classifications?: { cwe?: string[]; owasp?: string[]; asvs?: string[] };
   remediation?: string;
+  detection?: Detection;
 }
 
 export interface ExchangeTruncation {
@@ -628,6 +672,9 @@ export interface Exchange {
   $schema: string;
   hash: string;
   entry: HarEntry;
+  /** Wire record with the exact bytes (wire/<hex>.json). */
+  wireRef?: string;
+  batch?: { id: string; strategy: string; size?: number; position?: number; sendSpreadMicros?: number; ttfbSpreadMicros?: number };
   redactions?: Array<{ location: string; name?: string; reason: string }>;
   /** One entry per truncated body. The 0.6.0 single-object form is still valid. */
   truncated?: ExchangeTruncation | ExchangeTruncation[];
@@ -699,3 +746,16 @@ export type ObjectType =
   | "workflow"
   | "control"
   | "finding";
+
+/** Exact bytes of an exchange where HAR cannot represent them (schemas/evidence/wire.json). */
+export interface WireRecord {
+  $schema: string;
+  hash: string;
+  protocol: "http/1.0" | "http/1.1" | "h2" | "h2c" | "h3" | "websocket";
+  /** base64 */
+  requestBytes?: string;
+  /** base64 */
+  responseBytes?: string;
+  frames?: Array<{ direction: "sent" | "received"; type: number; flags: number; streamId: number; payload?: string }>;
+  connection?: { id?: string; reused?: boolean; remoteAddress?: string; tlsVersion?: string; alpn?: string };
+}

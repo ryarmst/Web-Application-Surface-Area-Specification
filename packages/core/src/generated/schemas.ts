@@ -105,6 +105,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
       },
       "valuePattern": {
        "$ref": "../primitives/regex.json"
+      },
+      "rotation": {
+       "$ref": "#/$defs/rotation",
+       "description": "When the server issues a new value. Engines keep the latest value per session."
       }
      },
      "required": [
@@ -115,8 +119,111 @@ export const schemas: Record<string, Record<string, unknown>> = {
     },
     "description": "Where the actor-identifying session value travels. Importers hash observed values to map them to Principals; raw values are never stored in the graph."
    },
+   "companionTokens": {
+    "type": "array",
+    "description": "Values that travel with the session and must be taken from a response and sent back, such as anti-CSRF tokens.",
+    "items": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Label for the token, e.g. csrf."
+      },
+      "purpose": {
+       "type": "string",
+       "enum": [
+        "csrf",
+        "nonce",
+        "other"
+       ]
+      },
+      "issuedIn": {
+       "$ref": "output.json#/properties/from",
+       "description": "Where the server sends the value: a cookie, a header, or a body path or regex."
+      },
+      "sendAs": {
+       "type": "object",
+       "properties": {
+        "location": {
+         "type": "string",
+         "enum": [
+          "header",
+          "cookie",
+          "query",
+          "body"
+         ]
+        },
+        "name": {
+         "type": "string",
+         "minLength": 1,
+         "description": "Header, cookie or parameter name; for body, the field name or JSON Pointer."
+        }
+       },
+       "required": [
+        "location",
+        "name"
+       ],
+       "additionalProperties": false
+      },
+      "appliesTo": {
+       "type": "string",
+       "enum": [
+        "state-changing",
+        "all"
+       ],
+       "default": "state-changing",
+       "description": "Which requests must carry it."
+      },
+      "rotation": {
+       "$ref": "#/$defs/rotation"
+      }
+     },
+     "required": [
+      "name",
+      "issuedIn",
+      "sendAs"
+     ],
+     "additionalProperties": false
+    }
+   },
    "loginWorkflowRef": {
     "$ref": "../meta/ids.json#/$defs/workflow"
+   },
+   "sessionCheck": {
+    "type": "object",
+    "description": "A request that succeeds for any valid session. Run as the State in question, it tells an expired session from an expected authorization denial.",
+    "properties": {
+     "interactionRef": {
+      "$ref": "../meta/ids.json#/$defs/interaction"
+     },
+     "observationRef": {
+      "$ref": "../meta/ids.json#/$defs/observation",
+      "description": "Observation of that Interaction whose inputs to send (optional)."
+     },
+     "successCriteria": {
+      "type": "array",
+      "items": {
+       "$ref": "../workflows/criterion.json"
+      },
+      "minItems": 1
+     },
+     "description": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "interactionRef",
+     "successCriteria"
+    ],
+    "additionalProperties": false
+   },
+   "unauthenticatedSignature": {
+    "type": "array",
+    "items": {
+     "$ref": "../workflows/criterion.json"
+    },
+    "description": "Criteria that identify a response to a request without a valid session, on any Interface using this scheme. Interface.defaultSignatures.unauthenticated overrides it."
    },
    "oauth2": {
     "type": "object",
@@ -219,7 +326,19 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "applicationRef",
    "type"
   ],
-  "unevaluatedProperties": false
+  "unevaluatedProperties": false,
+  "$defs": {
+   "rotation": {
+    "type": "string",
+    "enum": [
+     "none",
+     "on-login",
+     "per-response",
+     "periodic"
+    ],
+    "description": "none: fixed for the session; on-login: new value at each login; per-response: any response may carry a new value; periodic: renewed on a schedule."
+   }
+  }
  },
  "https://wasms.dev/schemas/0.6/core/context.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -825,6 +944,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "remediation": {
     "type": "string"
+   },
+   "detection": {
+    "$ref": "../meta/detection.json",
+    "description": "Set when an automated scan produced this object."
    }
   },
   "required": [
@@ -1312,6 +1435,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
      ],
      "additionalProperties": false
     }
+   },
+   "detection": {
+    "$ref": "../meta/detection.json",
+    "description": "Set when an automated scan produced this object."
    }
   },
   "required": [
@@ -2213,6 +2340,47 @@ export const schemas: Record<string, Record<string, unknown>> = {
      "request"
     ]
    },
+   "wireRef": {
+    "$ref": "../primitives/evidence-ref.json",
+    "description": "Wire record with the exact bytes (wire/<hex>.json). Outside entry, so it does not change hash."
+   },
+   "batch": {
+    "type": "object",
+    "description": "Set when the exchange was sent in a synchronized batch (race-condition tests).",
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1
+     },
+     "strategy": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g. http1-last-byte-sync, http2-single-packet."
+     },
+     "size": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "position": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "sendSpreadMicros": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Spread of last-byte-sent times across the batch."
+     },
+     "ttfbSpreadMicros": {
+      "type": "number",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "id",
+     "strategy"
+    ],
+    "additionalProperties": false
+   },
    "redactions": {
     "type": "array",
     "items": {
@@ -2301,6 +2469,112 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "additionalProperties": false
    }
   }
+ },
+ "https://wasms.dev/schemas/0.6/evidence/wire.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/evidence/wire.json",
+  "title": "Wire Record",
+  "description": "Exact bytes of an exchange where HAR cannot represent them (malformed HTTP/1.x, HTTP/2 frames, pipelining). Stored as wire/<hex>.json and referenced from an Exchange by wireRef. hash covers the canonical JSON of the record without $schema and hash.",
+  "type": "object",
+  "properties": {
+   "$schema": {
+    "const": "https://wasms.dev/schemas/0.6/evidence/wire.json"
+   },
+   "hash": {
+    "$ref": "../primitives/evidence-ref.json"
+   },
+   "protocol": {
+    "type": "string",
+    "enum": [
+     "http/1.0",
+     "http/1.1",
+     "h2",
+     "h2c",
+     "h3",
+     "websocket"
+    ]
+   },
+   "requestBytes": {
+    "type": "string",
+    "contentEncoding": "base64",
+    "description": "Bytes written, base64."
+   },
+   "responseBytes": {
+    "type": "string",
+    "contentEncoding": "base64",
+    "description": "Bytes read, base64."
+   },
+   "frames": {
+    "type": "array",
+    "description": "HTTP/2 or HTTP/3 frames in wire order.",
+    "items": {
+     "type": "object",
+     "properties": {
+      "direction": {
+       "type": "string",
+       "enum": [
+        "sent",
+        "received"
+       ]
+      },
+      "type": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "flags": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "streamId": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "payload": {
+       "type": "string",
+       "contentEncoding": "base64"
+      }
+     },
+     "required": [
+      "direction",
+      "type",
+      "flags",
+      "streamId"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "connection": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1
+     },
+     "reused": {
+      "type": "boolean"
+     },
+     "remoteAddress": {
+      "type": "string",
+      "minLength": 1
+     },
+     "tlsVersion": {
+      "type": "string"
+     },
+     "alpn": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "$schema",
+   "hash",
+   "protocol"
+  ],
+  "additionalProperties": false
  },
  "https://wasms.dev/schemas/0.6/kinds/binary.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3345,6 +3619,76 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "elementName"
   ]
  },
+ "https://wasms.dev/schemas/0.6/meta/detection.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/detection.json",
+  "title": "Detection",
+  "description": "How an automated scan produced this Observation or Finding (docs/findings.md#write-back-from-scans).",
+  "type": "object",
+  "properties": {
+   "tool": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Scanner or executor, with version, e.g. http-engine/0.1.0."
+   },
+   "jobRef": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Job identifier in the orchestrator."
+   },
+   "testCaseRef": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Test case or check identifier in the test-case library."
+   },
+   "interactionRef": {
+    "$ref": "ids.json#/$defs/interaction"
+   },
+   "baseObservationRef": {
+    "$ref": "ids.json#/$defs/observation",
+    "description": "Observation whose request was the starting point."
+   },
+   "stateRef": {
+    "$ref": "ids.json#/$defs/state"
+   },
+   "parameter": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Parameter the payload was inserted into."
+   },
+   "payload": {
+    "type": "object",
+    "properties": {
+     "set": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Payload set identifier."
+     },
+     "hash": {
+      "$ref": "../primitives/evidence-ref.json",
+      "description": "sha256 of the payload set's content."
+     },
+     "index": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "value": {
+      "type": "string",
+      "description": "The payload as sent, when short."
+     }
+    },
+    "additionalProperties": false
+   },
+   "detectedAt": {
+    "type": "string",
+    "format": "date-time"
+   }
+  },
+  "required": [
+   "tool"
+  ],
+  "additionalProperties": false
+ },
  "https://wasms.dev/schemas/0.6/meta/document.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/meta/document.json",
@@ -3838,11 +4182,12 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/primitives/disposition.json",
   "title": "Disposition",
-  "description": "Request-level result of an attempt.",
+  "description": "Request-level result of an attempt. unauthenticated: no valid session was presented (for example an expired one); denied: a valid session was refused.",
   "type": "string",
   "enum": [
    "allowed",
    "denied",
+   "unauthenticated",
    "not-found",
    "invalid",
    "error",
@@ -4386,6 +4731,77 @@ export const schemas: Record<string, Record<string, unknown>> = {
      ],
      "additionalProperties": false
     }
+   },
+   "arguments": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Parameter name used by Inputs; unique among variables and arguments."
+      },
+      "fieldPath": {
+       "type": "string",
+       "minLength": 1,
+       "pattern": "^[_A-Za-z][_0-9A-Za-z]*(\\.[_A-Za-z][_0-9A-Za-z]*)*$",
+       "description": "Dotted path of response field names (or aliases) from the operation root to the field that takes the argument, e.g. book or author.books."
+      },
+      "argument": {
+       "type": "string",
+       "minLength": 1,
+       "pattern": "^[_A-Za-z][_0-9A-Za-z]*$",
+       "description": "Argument name on that field."
+      },
+      "valuePath": {
+       "type": "string",
+       "description": "JSON Pointer inside an input-object or list literal, when the parameter is one member of it."
+      },
+      "presence": {
+       "$ref": "../primitives/presence.json"
+      },
+      "shapeRef": {
+       "$ref": "../meta/ids.json#/$defs/shape",
+       "description": "Standalone Shape describing the value."
+      },
+      "shape": {
+       "$ref": "../kinds/inline-shape.json",
+       "description": "Inline Shape for a value used only here."
+      },
+      "semantic": {
+       "$ref": "../primitives/vocabulary-term.json"
+      },
+      "entityRef": {
+       "$ref": "../meta/ids.json#/$defs/entity"
+      },
+      "hints": {
+       "$ref": "../meta/insertion-hints.json"
+      },
+      "description": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "fieldPath",
+      "argument"
+     ],
+     "oneOf": [
+      {
+       "required": [
+        "shapeRef"
+       ]
+      },
+      {
+       "required": [
+        "shape"
+       ]
+      }
+     ],
+     "additionalProperties": false
+    },
+    "description": "Arguments written inline in the operation document rather than passed as variables. Each is a parameter like a variable."
    },
    "headers": {
     "type": "array",
@@ -5039,6 +5455,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "core/target-scope.json",
    "core/variable.json",
    "evidence/exchange.json",
+   "evidence/wire.json",
    "kinds/binary.json",
    "kinds/boolean.json",
    "kinds/datetime.json",
@@ -5059,6 +5476,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "kinds/urlencoded-form.json",
    "kinds/uuid.json",
    "kinds/xml-element.json",
+   "meta/detection.json",
    "meta/document.json",
    "meta/external-test.json",
    "meta/ids.json",

@@ -55,7 +55,7 @@ Imagine mapping `GET /orders/{orderId}` in the Acme Store:
    - **Customer A** requesting their *own* order (`roleRelative: self`) → `200 OK`, `disposition: "allowed"`.
    - **Customer A** requesting *another customer's* order (`roleRelative: other`) → `404 Not Found` matching `"not_found"`, `disposition: "denied"`, linked to a redacted HAR **Evidence** exchange.
    - **Admin** requesting *any* order → `200 OK`, `disposition: "allowed"`.
-   - **Anonymous** → `401 Unauthorized`, `disposition: "denied"`.
+   - **Anonymous** → `401 Unauthorized`, `disposition: "unauthenticated"`.
 3. Because Customer A's **State** points to the login **Workflow** via `establishedBy`, any tool can see how to obtain a fresh Bearer token (`Bearer {$session.accessToken}`) without a single real credential ever touching the JSON files.
 
 ---

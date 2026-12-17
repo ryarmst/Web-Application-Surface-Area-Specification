@@ -9,10 +9,25 @@
     {
       "location": "header",
       "name": "Authorization",
-      "valuePrefix": "Bearer "
+      "valuePrefix": "Bearer ",
+      "rotation": "on-login"
     }
   ],
   "loginWorkflowRef": "wf_01M8Z5KH0S000000000000000S",
+  "sessionCheck": {
+    "interactionRef": "int_01M8Z5KH0R000000000000000R",
+    "successCriteria": [
+      {
+        "condition": "$statusCode == 200"
+      }
+    ],
+    "description": "GET /v1/me returns 200 for any signed-in State."
+  },
+  "unauthenticatedSignature": [
+    {
+      "condition": "$statusCode == 401"
+    }
+  ],
   "oauth2": {
     "issuer": "https://id.acme.test/realms/acme",
     "authorizationEndpoint": "https://id.acme.test/oauth2/authorize",

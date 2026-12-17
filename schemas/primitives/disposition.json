@@ -2,11 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/primitives/disposition.json",
   "title": "Disposition",
-  "description": "Request-level result of an attempt.",
+  "description": "Request-level result of an attempt. unauthenticated: no valid session was presented (for example an expired one); denied: a valid session was refused.",
   "type": "string",
   "enum": [
     "allowed",
     "denied",
+    "unauthenticated",
     "not-found",
     "invalid",
     "error",

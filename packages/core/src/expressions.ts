@@ -5,6 +5,8 @@
 //
 // Observed values never go through this parser: they live in `literal` fields.
 
+import { canonicalJson } from "./signature.js";
+
 export const EXPRESSION_ROOTS = [
   "inputs",
   "steps",
@@ -119,14 +121,20 @@ export function escapeTemplateText(text: string): string {
 
 export type ExpressionScope = Partial<Record<ExpressionRoot, unknown>>;
 
+/** Own member of an object, or element of an array by canonical index; never an inherited property. */
+function member(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== "object") return undefined;
+  if (Array.isArray(value)) return /^(0|[1-9]\d*)$/.test(key) ? value[Number(key)] : undefined;
+  return Object.prototype.hasOwnProperty.call(value, key) ? (value as Record<string, unknown>)[key] : undefined;
+}
+
 function pointerGet(value: unknown, pointer: string): unknown {
   // RFC 6901: "" is the whole document; "/" is the member named "".
   if (pointer === "") return value;
   let current: unknown = value;
   for (const raw of pointer.slice(1).split("/")) {
-    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
-    if (current === null || typeof current !== "object") return undefined;
-    current = (current as Record<string, unknown>)[key];
+    current = member(current, raw.replace(/~1/g, "/").replace(/~0/g, "~"));
+    if (current === undefined) return undefined;
   }
   return current;
 }
@@ -137,10 +145,16 @@ function pointerGet(value: unknown, pointer: string): unknown {
  */
 export function resolveExpression(expr: ParsedExpression, scope: ExpressionScope): unknown {
   let current: unknown = scope[expr.root];
-  for (const seg of expr.path) {
+  // $request/$response .header.<name> and .cookie.<name> match names case-insensitively.
+  const caseless = (expr.root === "request" || expr.root === "response") && (expr.path[0] === "header" || expr.path[0] === "cookie");
+  for (const [i, seg] of expr.path.entries()) {
     if (current === null || current === undefined) return undefined;
     if (typeof current !== "object") return undefined;
-    current = (current as Record<string, unknown>)[seg];
+    const found = member(current, seg);
+    if (found === undefined && caseless && i === 1 && !Array.isArray(current)) {
+      const key = Object.keys(current).find((k) => k.toLowerCase() === seg.toLowerCase());
+      current = key === undefined ? undefined : member(current, key);
+    } else current = found;
   }
   if (expr.pointer !== undefined) {
     if (typeof current === "string") {
@@ -181,7 +195,7 @@ export function renderTemplate(
       if (resolved === undefined) {
         unresolved.push(p.expression);
         out += unresolvedText(p.expression);
-      } else out += typeof resolved === "string" ? resolved : JSON.stringify(resolved);
+      } else out += typeof resolved === "string" ? resolved : canonicalJson(resolved);
     }
   }
   return { value: out, unresolved };
