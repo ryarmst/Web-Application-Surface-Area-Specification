@@ -1,73 +1,83 @@
-# Lint rules
+# Lint Rules Reference
 
-JSON Schemas check the **structure** of each document. The linter checks the **graph**: references between documents, consistency, and how complete the model is. Together they are the WASMS contract ([ADR 0012](decisions/0012-schema-validity-and-lint-tiers.md)); `@wasms/core` is the reference implementation.
+JSON Schemas validate the **structure** of each document; the linter validates the **graph** (cross-document references, protocol consistency, and readiness). Together, the schemas and these rules form the WASMS 0.6 contract ([ADR 0012](decisions/0012-schema-validity-and-lint-tiers.md)), with `@wasms/core` as the reference implementation.
 
 ```bash
-wasms lint examples/simple-spa --level mapped
+npx wasms lint examples/simple-spa --level mapped
+npx wasms lint examples/simple-spa --level scan-ready --json
 ```
 
-## Readiness levels
+---
 
-| Level | Meaning | Fails `wasms lint` |
+## Readiness Levels
+
+Use `--level` to control how strict the report is. Drafts and fresh proxy imports are expected to have `mapped` and `scan-ready` items—focus on fixing `error` findings first.
+
+| Level | Meaning | CLI exit code |
 | --- | --- | --- |
-| `error` | The graph is broken: something is wrong or contradictory. | Yes |
-| `mapped` | The graph is usable but incomplete for people reading or reviewing it. | No |
-| `scan-ready` | What automated testing still needs before it can run against this part of the model. | No |
+| `error` | The graph is broken or contradictory. | `1` (fails) |
+| `mapped` | Structurally valid, but missing context for human reviewers. | `0` (passes) |
+| `scan-ready` | Missing details an automated scanner needs before running safely. | `0` (passes) |
 
-`--level` sets the highest level reported. Drafts and raw imports are expected to have `mapped` and `scan-ready` findings.
+Rule IDs are permanent: a rule may be retired in a future version, but its ID is never reused.
 
-## Rules
+---
 
-Rule ids are stable: a rule may be retired, but its id is never reused.
-
-### Errors
+## Error Rules (`WASMS-L001` – `WASMS-L017`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
-| WASMS-L001 | Document fails its JSON Schema | Includes a `$schema` URL that does not match the id prefix, and files that cannot be parsed. |
-| WASMS-L002 | Reference does not resolve | Any string shaped like a WASMS id (outside the document's own `id`) must name a document or Observation in the graph. Schema patterns already guarantee the type. |
-| WASMS-L003 | Duplicate identifier | Two documents, or two Observations, share an id. |
-| WASMS-L004 | Interaction protocol differs from its Interface | `Interaction.protocol` must equal its Interface's `protocol`. |
-| WASMS-L005 | Two Interactions on one Interface share a signature | See [protocols.md](protocols.md#interaction-identity). Merge them, or add a `discriminator`. |
-| WASMS-L006 | Path tokens and path parameters differ | For `rest` and `document`, every `{token}` in `path` needs a parameter with `in: path` and the same name, and the reverse. |
-| WASMS-L007 | Input names an unknown parameter | `Input.parameter` must name a parameter (or GraphQL variable/header, or SOAP parameter) of the Interaction. |
-| WASMS-L008 | Input Shape conflicts with its parameter's Shape | If both the Input and its parameter give a `shapeRef`, they must be the same. |
-| WASMS-L009 | Undeclared Observation Variable | `Input.variable` and `$vars.<name>` must name a Variable declared on the same Observation. |
-| WASMS-L010 | Invalid runtime expression | Unknown root, bad path segment, unclosed `{$`, or an unescaped `}`. See [expressions.md](expressions.md). |
-| WASMS-L011 | Literal value recorded for a secret Shape | An Input whose Shape (own or parameter's) has `tracking: secret` must not use `literal`; use `$secrets.<handle>`, `$session…` or `external`. |
-| WASMS-L012 | Workflow step problem | Duplicate `stepId` (steps and teardown together), or a `goto` action to an unknown step. |
-| WASMS-L013 | `$session` used without a matching `establishedBy` output | A State's request inputs may use `$session.<name>` only when the State's `establishedBy` Workflow declares output `<name>`. |
-| WASMS-L014 | More than one Application in the graph | A graph describes exactly one Application. |
-| WASMS-L015 | Observation reference does not belong to the step's Interaction | A Workflow step's `observationRef` must be an Observation of its `interactionRef`. |
-| WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<id>.outputs.<name>` must name a step of the same Workflow and one of its outputs: the step's own `outputs`, or the outputs of its `observationRef`. |
+| WASMS-L001 | Document fails its JSON Schema | Document violates its schema, has a `$schema` URL that disagrees with its ID prefix, or cannot be parsed as JSON. |
+| WASMS-L002 | Reference does not resolve | Any WASMS ID referenced inside a document (other than its own `id`) must point to an existing document or Observation in the graph. Recorded data (`literal`, `examples`, `attributes`, `extensions`, and `x-` properties) is never inspected by this or any other rule. When evidence hashes are loaded (as in `wasms lint`), `sha256:…` evidence references must also exist in `evidence/`. Schema patterns already enforce the target type. |
+| WASMS-L003 | Duplicate identifier | Two top-level documents, or two Observations, share the same ID. |
+| WASMS-L004 | Interaction protocol differs from its Interface | `Interaction.protocol` must match the owning Interface's `protocol`. |
+| WASMS-L005 | Two Interactions on one Interface share a signature | Both Interactions produce the same canonical signature ([Protocols](protocols.md#interaction-identity-deduplication-signatures)). Merge them, or add a `discriminator`. |
+| WASMS-L006 | Path tokens and path parameters differ | For `rest` and `document`, every `{token}` in `representation.path` must have a matching `in: "path"` parameter, and vice versa. |
+| WASMS-L007 | Input names an unknown parameter | `Input.parameter` must match a declared parameter (or GraphQL variable/header, or SOAP parameter) on the Interaction. |
+| WASMS-L008 | Input Shape conflicts with its parameter's Shape | When both an Input and its representation parameter declare a standalone `shapeRef`, they must reference the same Shape. |
+| WASMS-L009 | Undeclared Observation Variable | `Input.variable` or `$vars.<name>` references a Variable not declared in that Observation's `variables` array. |
+| WASMS-L010 | Invalid runtime expression | Expression has an unknown root, invalid path segment, invalid JSON Pointer, unclosed `{$`, or unmatched `}` ([Expressions](expressions.md)). |
+| WASMS-L011 | Literal value recorded for a secret Shape | An Input whose Shape (its own or its parameter's, referenced or inline) has `tracking: "secret"` must not use `literal`; use `$secrets.<handle>`, `$session.…`, or `external` instead. In a State's request inputs, a literal is also reported when its name is one of the Auth Scheme's `sessionIdentifiers` or looks like a credential (`Authorization`, `Cookie`, `token`, `api-key`, `session`…; for path-like names only the last segment counts). |
+| WASMS-L012 | Workflow step problem | Duplicate `stepId` across a Workflow's `steps` and `teardown`, or a `goto` action targeting a `stepId` that does not exist. |
+| WASMS-L013 | `$session` used without a matching `establishedBy` output | A State's request inputs may use `$session.<name>` only when its `establishedBy` Workflow declares `<name>` in `outputs`. |
+| WASMS-L014 | More than one Application in the graph | A WASMS graph describes exactly one Application document (`app_…`). |
+| WASMS-L015 | Observation reference does not belong to the step's Interaction | A Workflow step's `observationRef` must belong to the Interaction named in `step.interactionRef`. |
+| WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<stepId>.outputs.<name>` must reference a step in the same Workflow and an output declared either in that step's `outputs` or in its `observationRef`'s `outputs`. Checked in bindings (including `computed` arguments), outputs, and Criteria. |
+| WASMS-L017 | `$steps` used outside a Workflow | `$steps.…` expressions belong in Workflows (such as step `bindings` and `outputs`), not inside standalone Interactions or States. |
 
-### Mapped
+---
 
-| Id | Rule | Details |
-| --- | --- | --- |
-| WASMS-L101 | Missing description | Any top-level document without `description`. |
-| WASMS-L102 | Term not in registry | A vocabulary field (`semantic`, `standardFlow`, Finding `code`, credential `type`, Context `dimension`, client-trait and sink `type`, technology names, computed `fn`, encodings) uses a term that is not in `registry/`. `x-` terms are never reported. When an alias matches, the registered term is suggested. |
-| WASMS-L103 | Inferred assertion not verified | `provenance.origin` is `inferred` and `verified` is false. |
-| WASMS-L104 | State Roles differ from its Principal's Roles | |
-| WASMS-L105 | Standalone Shape is never used | No `shapeRef` points at it. |
-| WASMS-L106 | Observation has no disposition | |
-| WASMS-L107 | Shape is still opaque | `kind: opaque` marks a value whose structure is not yet known. |
-| WASMS-L108 | Interface has no Interactions | |
-
-### Scan-ready
+## Mapped Rules (`WASMS-L101` – `WASMS-L108`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
-| WASMS-L201 | Interaction has no Observations | Nothing records how it behaves under any State. |
-| WASMS-L202 | No signature identifies a denied response | A `denied` Observation has no `response.signature`, and its Interface has no default `denied` signature, so a scanner cannot tell denied from allowed. |
-| WASMS-L203 | State with a Principal has no way to authenticate | Neither `establishedBy` nor request inputs. |
-| WASMS-L204 | State-changing method without a safety level | A non-GET/HEAD/OPTIONS Interaction has no `safety`. |
-| WASMS-L205 | Applicable State never observed | A State the Interface applies to (`applicableStateRefs`, default all States) has no Observation on any of the Interface's Interactions. `wasms matrix` shows the gaps per Interaction. |
-| WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `observed` but `provenance.evidence` is empty (Interactions are exempt: their Observations carry evidence). |
-| WASMS-L207 | Target Scope has no baseUrl | A scanner cannot build request URLs. |
+| WASMS-L101 | Missing description | A top-level document has no `description`. |
+| WASMS-L102 | Term not in registry | A vocabulary field (`semantic`, `standardFlow`, Finding `code`, Control `type`, AuthScheme `type`, credential `type`, Context `dimension`, client-trait/sink `type`, technology names, computed `fn`, or `encodings`) uses an unregistered term. Terms prefixed with `x-` are never reported; matching aliases suggest the canonical term. |
+| WASMS-L103 | Inferred assertion not verified | `provenance.origin` is `"inferred"` and `verified` is `false` (for example, an LLM suggestion awaiting confirmation), on a document or on an Observation that gives its own `provenance`. |
+| WASMS-L104 | State Roles differ from its Principal's Roles | A State's `roleRefs` do not match the `roleRefs` declared on its referenced Principal. |
+| WASMS-L105 | Standalone Shape is never used | A standalone Shape document (`shp_…`) has no `shapeRef` pointing to it anywhere in the graph. Consider inlining or removing it. |
+| WASMS-L106 | Observation has no disposition | An Observation omits `disposition`, so it shows as `?` in the authorization matrix. |
+| WASMS-L107 | Shape is still opaque | A Shape uses `kind: "opaque"`, marking a value whose structure has not been analyzed yet. |
+| WASMS-L108 | Interface has no Interactions | An Interface exists in the graph with zero Interactions pointing to it via `interfaceRef`. |
 
-## Adding a rule
+---
 
-1. Pick the next free id in the level's range (`L0nn` error, `L1nn` mapped, `L2nn` scan-ready).
-2. Add it to this page and to `LINT_RULES` in `packages/core/src/lint.ts`; a test fails if the two disagree.
-3. Add a test that makes the rule fire.
+## Scan-Ready Rules (`WASMS-L201` – `WASMS-L207`)
+
+| Id | Rule | Details |
+| --- | --- | --- |
+| WASMS-L201 | Interaction has no Observations | No behavioral variants have been recorded for this Interaction under any State yet. |
+| WASMS-L202 | No signature identifies a denied response | A `denied` Observation has no `response.signature` and its Interface has no `defaultSignatures.denied`, so a scanner cannot tell denied from allowed on replay. |
+| WASMS-L203 | State with a Principal has no way to authenticate | A State names a `principalRef` but has neither an `establishedBy` Workflow nor `request.inputs` carrying credentials. |
+| WASMS-L204 | State-changing method without a safety level | A non-`GET`/`HEAD`/`OPTIONS` Interaction omits `safety`, leaving scanners unsure whether replay is safe or destructive. |
+| WASMS-L205 | Applicable State never observed | A State listed in `Interface.applicableStateRefs` (or any Application State when omitted) has no Observation on any Interaction of that Interface. Run `wasms matrix` for per-Interaction gaps. |
+| WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `"observed"` but `provenance.evidence` is empty (an Interaction's own provenance is exempt because its Observations hold evidence; each Observation with its own `observed` provenance is checked). |
+| WASMS-L207 | Target Scope has no baseUrl | A Target Scope defines `urlRegex` without `baseUrl`, so tools cannot construct concrete request URLs. |
+
+---
+
+## Adding a New Lint Rule
+
+1. Claim the next free ID in the appropriate range (`L0nn` error, `L1nn` mapped, `L2nn` scan-ready).
+2. Document it in the tables above and register it in `LINT_RULES` in `packages/core/src/lint.ts` (the test suite fails automatically if the doc and code disagree).
+3. Add a unit test in `packages/core/src/core.test.ts` verifying that the rule fires.

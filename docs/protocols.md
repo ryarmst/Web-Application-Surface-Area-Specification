@@ -1,32 +1,39 @@
-# Protocols and Interactions
+# Protocols & Interactions
 
-An Interface has one `protocol`, and each of its Interactions repeats that `protocol` and describes itself in a protocol-specific `representation` (schemas in `schemas/protocols/`). The linter reports an Interaction whose protocol differs from its Interface's (`WASMS-L004`).
+Every web application exposes one or more **Interfaces** (for example, a REST API, a GraphQL endpoint, and an HTML storefront). Each Interface declares one `protocol`, and each **Interaction** on that Interface repeats the same `protocol` (`WASMS-L004`) and fills in a protocol-specific `representation`.
 
-| `protocol` | Use for | Representation schema |
+| `protocol` | What it models | Representation schema |
 | --- | --- | --- |
 | `rest` | HTTP APIs, including RPC-style endpoints | `protocols/rest.json` |
-| `graphql` | GraphQL over HTTP or WebSocket | `protocols/graphql.json` |
-| `soap` | SOAP 1.1 and 1.2 services | `protocols/soap.json` |
-| `websocket` | Messages on a WebSocket | `protocols/websocket.json` |
-| `document` | HTML pages, redirects, form posts, OAuth callbacks | `protocols/document.json` |
-| `x-…` | Anything else; the representation is not checked | none |
+| `graphql` | GraphQL operations over HTTP or WebSocket | `protocols/graphql.json` |
+| `soap` | SOAP 1.1 and 1.2 web services | `protocols/soap.json` |
+| `websocket` | Individual WebSocket message types | `protocols/websocket.json` |
+| `document` | Browser HTML navigations, redirects, form posts, callbacks | `protocols/document.json` |
+| `x-…` | Custom or proprietary protocols (representation unchecked) | *(none)* |
 
-An Interface may hold protocol-wide settings in `protocolConfig` (free-form, for example a WSDL or OpenAPI URL, or `"introspection": false`).
+An Interface may also hold free-form protocol settings in `protocolConfig` (for example, a WSDL/OpenAPI URL or `"introspection": false`).
 
-## Common Interaction properties
+---
 
-| Property | Meaning |
+## Properties Shared by Every Interaction
+
+Regardless of protocol, every Interaction supports:
+
+| Property | Purpose |
 | --- | --- |
-| `safety` | `safe`, `state-changing`, `destructive` or `external-side-effect`. Scanners use it to decide what they may replay. The linter asks for it on non-GET methods (`WASMS-L204`). |
-| `doNotFuzz` | Never send generated payloads. |
-| `preconditions` | `statesAnyOf`, `statesAllOf`, `rolesAnyOf`, `contextsAllOf`, `priorInteractions`, `priorWorkflows`, `otherRequirements`. |
-| `observations` | Recorded behaviour ([observations.md](observations.md)). |
-| `externalTests` | Links to tests in other systems: `{system, id, url?, description?}`. |
-| `group`, `reviewStatus`, `tags` | Navigation: feature area, mapping progress (`unreviewed`, `in-progress`, `reviewed`, `out-of-scope`), labels. |
+| `representation` | Protocol-specific wire definition (method, path, operation, parameters). |
+| `observations` | Recorded behavioral variants per actor ([Observations](observations.md)). |
+| `safety` | Scanner guardrail: `safe`, `state-changing`, `destructive`, or `external-side-effect`. Non-GET/HEAD/OPTIONS Interactions without `safety` trigger `WASMS-L204`. |
+| `doNotFuzz` | When `true`, automated tools must never send mutated payloads here. |
+| `preconditions` | What must hold first: `statesAnyOf`, `statesAllOf`, `rolesAnyOf`, `contextsAllOf`, `priorInteractions`, `priorWorkflows`, `otherRequirements`. |
+| `externalTests` | Links to external QA/E2E or scanner tests: `{ system, id, url?, description? }`. |
+| `group`, `reviewStatus`, `tags` | Human navigation: feature area (e.g. `"Orders"`), mapping progress (`unreviewed | in-progress | reviewed | out-of-scope`), and labels. |
 
-## Parameters
+---
 
-`rest`, `document` and `soap` representations list `parameters`; GraphQL lists `variables` and `headers`. An HTTP parameter is:
+## Parameters (Shared Conventions)
+
+`rest`, `document`, and `soap` representations declare `parameters`; `graphql` declares `variables` and `headers`. Here is a typical HTTP parameter:
 
 ```json
 {
@@ -35,17 +42,24 @@ An Interface may hold protocol-wide settings in `protocolConfig` (free-form, for
   "presence": "required",
   "shapeRef": "shp_01M8QEDC0N000000000000000N",
   "entityRef": "ent_01M8QEDC0H000000000000000H",
-  "hints": { "reflected": false, "injectable": true }
+  "hints": {
+    "reflected": false,
+    "injectable": true
+  }
 }
 ```
 
-- `in`: `path`, `query`, `header`, `cookie` or `body`. Body parameters use `bodyPath`, a JSON Pointer for JSON bodies or the field name for form bodies.
-- `presence`: `required`, `optional`, `nullable`, `empty-allowed` or `valueless`.
-- Exactly one of `shapeRef` (a standalone Shape) or `shape` (inline).
-- `semantic`, `entityRef`, `repeatable`, `description`.
-- `hints`: insertion-point hints for scanners: `reflected`, `injectable`, `doNotFuzz`, `sinks`, `notes`.
+- **`in`**: `path`, `query`, `header`, `cookie`, or `body`. Body parameters use `bodyPath`—a JSON Pointer (`/items/0/sku`) for JSON bodies, or a field/part name for URL-encoded or multipart forms.
+- **`presence`**: `required`, `optional`, `nullable`, `empty-allowed`, or `valueless`.
+- **Shape**: provide **exactly one** of `shapeRef` (standalone Shape) or `shape` (inline Shape).
+- **`hints`**: scanner insertion-point hints—`reflected`, `injectable`, `doNotFuzz`, `sinks`, and `notes`.
+- **Optional metadata**: `semantic`, `entityRef`, `repeatable`, `description`.
 
-## REST
+---
+
+## Protocol Representations
+
+### 1. REST (`protocol: "rest"`)
 
 ```json
 {
@@ -53,21 +67,40 @@ An Interface may hold protocol-wide settings in `protocolConfig` (free-form, for
   "path": "/auth/login",
   "requestContentType": "application/json",
   "parameters": [
-    { "name": "username", "in": "body", "bodyPath": "/username", "shapeRef": "shp_…0J" },
-    { "name": "password", "in": "body", "bodyPath": "/password", "shapeRef": "shp_…0K" }
+    {
+      "name": "username",
+      "in": "body",
+      "bodyPath": "/username",
+      "shapeRef": "shp_01M8QEDC0J000000000000000J"
+    },
+    {
+      "name": "password",
+      "in": "body",
+      "bodyPath": "/password",
+      "shapeRef": "shp_01M8QEDC0K000000000000000K"
+    }
   ]
 }
 ```
 
-`path` is a template: each `{token}` must have a matching `in: path` parameter, and the reverse (`WASMS-L006`). A representation with a body parameter must give `requestContentType`. `operationId` records the identifier from an OpenAPI document.
+- Every `{token}` in `path` must match an `in: "path"` parameter, and vice versa (`WASMS-L006`).
+- Any representation with an `in: "body"` parameter must declare `requestContentType`.
+- Use `operationId` to preserve an OpenAPI operation identifier if imported from docs.
+- **RPC-over-HTTP endpoints:** When multiple distinct operations share the same method, path, and content type (such as `POST /api.php?action=deleteUser` or `X-Amz-Target` or OAuth `grant_type`), add a `discriminator`:
+  ```json
+  {
+    "method": "POST",
+    "path": "/oauth2/token",
+    "requestContentType": "application/x-www-form-urlencoded",
+    "discriminator": {
+      "in": "body",
+      "nameOrPath": "grant_type",
+      "value": "authorization_code"
+    }
+  }
+  ```
 
-`discriminator` separates RPC-style operations that share method, path and content type:
-
-```json
-{ "method": "POST", "path": "/api.php", "discriminator": { "in": "query", "nameOrPath": "action", "value": "deleteUser" } }
-```
-
-## GraphQL
+### 2. GraphQL (`protocol: "graphql"`)
 
 ```json
 {
@@ -76,17 +109,32 @@ An Interface may hold protocol-wide settings in `protocolConfig` (free-form, for
   "operationType": "mutation",
   "operationName": "AddBook",
   "document": "mutation AddBook($input: BookInput!) { addBook(input: $input) { id } }",
-  "variables": [{ "name": "input", "presence": "required", "shape": { "kind": "json-object", "properties": [] } }]
+  "variables": [
+    {
+      "name": "input",
+      "presence": "required",
+      "shape": {
+        "kind": "json-object",
+        "properties": []
+      }
+    }
+  ]
 }
 ```
 
-`operationType` is `query`, `mutation` or `subscription`. An operation needs `operationName` or, for unnamed and persisted queries, `documentHash` (`sha256:<hex>`); set `persistedQuery: true` for automatic persisted queries. `transport` is `http` (default) or `websocket`. GraphQL servers often return errors with HTTP 200, so denied signatures usually test the body (see the [GraphQL example](../examples/graphql-api)):
+- `operationType` is `query`, `mutation`, or `subscription`.
+- Every operation needs either `operationName` or—for unnamed and persisted queries—`documentHash` (`sha256:<hex>`). Set `persistedQuery: true` for Automatic Persisted Queries (APQ).
+- `transport` defaults to `http` (or `websocket` for subscriptions).
+- Because GraphQL APIs frequently return errors inside HTTP `200` responses, denied signatures typically inspect the JSON body (see [`examples/graphql-api`](../examples/graphql-api)):
+  ```json
+  {
+    "context": "$response.body",
+    "condition": "$.errors[0].extensions.code == 'FORBIDDEN'",
+    "type": "jsonpath"
+  }
+  ```
 
-```json
-{ "context": "$response.body", "condition": "$.errors[0].extensions.code == 'FORBIDDEN'", "type": "jsonpath" }
-```
-
-## SOAP
+### 3. SOAP (`protocol: "soap"`)
 
 ```json
 {
@@ -96,60 +144,91 @@ An Interface may hold protocol-wide settings in `protocolConfig` (free-form, for
   "operation": "GetInvoice",
   "namespace": "urn:acme:billing:v2",
   "style": "document",
-  "parameters": [{ "name": "invoiceNumber", "in": "soap-body", "elementPath": "invoiceNumber", "shapeRef": "shp_…" }]
+  "parameters": [
+    {
+      "name": "invoiceNumber",
+      "in": "soap-body",
+      "elementPath": "invoiceNumber",
+      "shapeRef": "shp_01M8WK6T090000000000000009"
+    }
+  ]
 }
 ```
 
-SOAP parameters are `in` `soap-body`, `soap-header` or `http-header`, located by `elementPath` (slash-separated local names below the operation element). `wsdl` may point at the service description.
+- SOAP parameters use `in`: `soap-body`, `soap-header`, or `http-header`, located by `elementPath` (slash-separated local element names under the operation or header block). An Input that names a SOAP parameter inherits its location; an Input that gives its own `location` writes an HTTP header as `header` and an envelope header as `soap-header`, as for every protocol.
+- Record the WSDL URL in `wsdl` when known. See [`examples/soap-service`](../examples/soap-service).
 
-## WebSocket
+### 4. WebSocket (`protocol: "websocket"`)
 
-A WebSocket Interaction is one message type: `path`, `direction` (`client-to-server`, `server-to-client` or `bidirectional`), `messageName`, optional `subprotocol`, `contentType`, `discriminator` (`{bodyPath, value}`) and `parameters`.
+Each WebSocket Interaction models **one message type** with `path`, `direction` (`client-to-server`, `server-to-client`, or `bidirectional`), `messageName`, optional `subprotocol`, `contentType`, `discriminator` (`{ bodyPath, value }`), and `parameters`.
 
-## Document
+### 5. Document / Browser Surface (`protocol: "document"`)
 
-The `document` protocol covers what a browser does with HTML: page loads, redirects, form posts and callbacks.
+The `document` protocol models browser-level HTML traffic: page loads, redirects, HTML form posts, and OAuth callbacks.
 
 ```json
 {
   "method": "GET",
   "path": "/oauth2/authorize",
   "navigationKind": "redirect",
-  "parameters": [{ "name": "redirect_uri", "in": "query", "shape": { "kind": "string", "semantic": "url" } }]
+  "parameters": [
+    {
+      "name": "redirect_uri",
+      "in": "query",
+      "shape": {
+        "kind": "string",
+        "semantic": "url"
+      }
+    }
+  ]
 }
 ```
 
-`navigationKind` is `page`, `redirect`, `form-post` or `callback`; `route` names the client-side route when it differs from `path`.
+- `navigationKind` is `page`, `redirect`, `form-post`, or `callback`.
+- `route` records the client-side SPA route when it differs from the server `path`.
 
-A `document` Interface may describe its browser side in a `client` block:
+A `document` **Interface** may also carry a **`client` block** summarizing client-side attack surface:
 
-| Property | Content |
+| Property | What it records |
 | --- | --- |
-| `framework` | e.g. `react`, `server-rendered`. |
-| `contentSecurityPolicy` | The CSP header as observed. |
-| `routes` | Client routes, with the States they require. |
-| `storage` | Keys in `localStorage`, `sessionStorage`, `indexedDB`, cookies or memory, with a Shape and semantic. |
-| `messageListeners` | `postMessage` handlers and their origin check (`strict`, `wildcard`, `none`, `unknown`). |
-| `sinks` | DOM sinks (`innerHTML`, `eval`, `location`…; registry `sink-types`), their source and route. |
-| `bundles` | Script URLs and hashes. |
-| `calls` | The API Interfaces the client calls. |
+| `framework` | Frontend framework (e.g., `react`, `angular`, `server-rendered`). |
+| `contentSecurityPolicy` | Observed `Content-Security-Policy` header. |
+| `routes` | Client-side routes and the States required to view them. |
+| `storage` | Keys stored in `localStorage`, `sessionStorage`, `indexedDB`, cookies, or memory, with their Shape and `semantic`. |
+| `messageListeners` | `postMessage` listeners and their origin check (`strict`, `wildcard`, `none`, `unknown`). |
+| `sinks` | DOM sinks (`innerHTML`, `eval`, `location`…; `registry/sink-types.json`), source, and route. |
+| `bundles` | JavaScript bundle URLs and hashes. |
+| `calls` | References to the API Interfaces those bundles call. |
 
-## Interaction identity
+---
 
-Each Interaction has a signature, a canonical key that decides whether two requests are the same Interaction. Two Interactions on one Interface must not share a signature (`WASMS-L005`).
+## Interaction Identity (Deduplication Signatures)
 
-| Protocol | Signature |
+When importing proxy history or merging models, tools need a deterministic rule for deciding whether two requests belong to the **same Interaction**. WASMS defines a canonical **signature** per protocol; two Interactions on the same Interface with the same signature are a lint error (`WASMS-L005`):
+
+| Protocol | Canonical signature components |
 | --- | --- |
-| `rest` | Method, path template with parameter names erased (`/users/{}`), request content type, discriminator. |
-| `graphql` | Path, operation type, operation name or document hash. |
-| `soap` | Path, SOAPAction, `{namespace}operation`. |
-| `document` | Method, path template, navigation kind. |
-| `websocket` | Path, direction, message name, discriminator. |
+| `rest` | Method + normalized path template (`/users/{}`) + request content type *(body requests only: a body parameter is modelled, or `requestContentType` is set on a method other than GET, HEAD, OPTIONS, or TRACE)* + optional `discriminator` |
+| `graphql` | Path + `operationType` + (`operationName` or `documentHash`) |
+| `soap` | Path + `soapAction` + `{namespace}operation` |
+| `document` | Method + normalized path template + `navigationKind` |
+| `websocket` | Path + `direction` + `messageName` + optional `discriminator` |
 
-Content types are normalised to lowercase `type/subtype` without parameters (`application/json; charset=utf-8` becomes `application/json`). For REST the content type is part of the signature only when the request has a body. A trailing slash is ignored.
+Normalization rules:
+- Path parameter names are erased (`/users/{id}` and `/users/{userId}` have the same signature), and trailing slashes are ignored.
+- Media types are lowercased with parameters stripped (`Application/JSON; charset=utf-8` → `application/json`).
 
-`interactionSignature()` in `@wasms/core` implements these rules.
+Implemented in `@wasms/core` as `interactionSignature()`.
 
-### Path-template inference
+### Path-Template Inference (For Importers)
 
-Importers turn concrete paths into templates. A path segment becomes a parameter when it is an integer, a UUID, a ULID, a hex string of 16 or more characters, an email address, or a token (20 or more characters mixing letters and digits, or a short prefix followed by digits such as `usr_1001`). The parameter is named after the preceding literal segment in singular form plus `Id`, so `/users/1001/orders/3f2b…` becomes `/users/{userId}/orders/{orderId}`. A variable segment with no literal segment before it is named `id`, with a number added on repeats. `inferPathTemplate()` implements this.
+When turning raw URLs into templates, `inferPathTemplate()` turns a path segment into a `{parameter}` if it looks like an integer, UUID, ULID, 16+ char hex string, email address, or ID-like token (20+ mixed alphanumeric characters, or a short prefix separated from digits by `_` or `-` such as `usr_1001` or `ord-42`—so words like `v10` or `sha256` stay literal). Parameter names are derived from the preceding literal segment in singular form + `Id`:
+
+```text
+/users/1001/orders/3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f
+  →  /users/{userId}/orders/{orderId}
+```
+
+---
+
+**Next:** [Observations](observations.md) — recording how an Interaction behaves for different States and inputs.

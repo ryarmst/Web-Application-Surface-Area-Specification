@@ -1,42 +1,55 @@
-# REST request transformer
+# `@wasms/rest-transformer`
 
-Builds a concrete HTTP request from a WASMS 0.6 `rest` or `document` Interaction. It never sends traffic and never resolves secrets itself.
+Builds a structured and copyable raw HTTP/1.1 request from a WASMS 0.6 `rest` or `document` Interaction, a State, and an optional Observation.
+
+**Safe by design:** It never sends network traffic, never runs Workflows, and never resolves secrets—any value it cannot resolve stays visible as a placeholder and is returned in `unresolved`.
+
+## Usage
 
 ```ts
 import { transformHttpRequest } from "@wasms/rest-transformer";
 
 const { request, unresolved, diagnostics } = transformHttpRequest({
-  targetScope,        // TargetScope with baseUrl
+  targetScope,        // TargetScope providing baseUrl
   interaction,        // rest or document Interaction
-  observation,        // optional: supplies Inputs
-  state,              // optional: supplies request inputs (Authorization…)
-  principals,         // optional: for roleRelative values (Principal.owns)
-  scope: { session: { accessToken: "<token>" } }, // values for expressions
-  values: { orderId: "<override>" },              // overrides by parameter name
+  observation,        // optional: supplies Observation Inputs and Variables
+  state,              // optional: supplies ambient headers/cookies (Authorization, …)
+  principals,         // optional: resolves roleRelative Inputs via Principal.owns
+  scope: {            // caller-supplied runtime values for expressions
+    session: { accessToken: "<token>" },
+  },
+  values: {           // explicit overrides by parameter or Input name
+    orderId: "<override>",
+  },
 });
+
+console.log(request.raw);
 ```
 
-`request.raw` is a copyable HTTP/1.1 request. `unresolved` lists every value the caller still has to supply; the request keeps a visible placeholder for each.
+- `request.raw` is a ready-to-paste HTTP/1.1 request.
+- `unresolved` lists every missing expression, secret, computed/generated value, or required parameter.
+- `diagnostics` lists non-blocking issues (unsupported protocol or content type, invalid `baseUrl`, unknown parameters).
 
-## Resolution
+*(The 0.5 export name `transformRestRequest` remains available as a deprecated alias.)*
 
-For each Input, in order:
+## Value Resolution Order
 
-1. A caller value in `values`, by parameter or Input name.
-2. The Input's value source:
-   - `literal`: used as is, never interpolated;
-   - `expression`: rendered against `scope` (`{$session.accessToken}`, `$secrets.<handle>`…); unresolved expressions stay in the request as written;
-   - `variable`: the Observation Variable's own value source;
-   - `roleRelative`: a value from `owns` of the acting Principal (`self`), another Principal (`other`) or any (`any`);
-   - `computed`, `generated`, `external`: reported as unresolved for the engine or tester to supply;
-   - `fuzz`: an insertion point, marked `§name§`.
-3. A value in `shapeValues` for the Input's or parameter's Shape.
-4. A `${name}` placeholder and a diagnostic if the parameter is required.
+Inputs are collected in order: **State `request.inputs`** → **Observation `inputs`** → **remaining representation `parameters`**. Each Input resolves using the first match:
 
-State request inputs come first, then Observation inputs, then parameters the Observation did not cover.
+1. Caller override in `values` (by `parameter` or `name`).
+2. The Input's own value source:
+   - `literal` — used verbatim, never interpolated.
+   - `expression` — rendered against `scope` (`{$session.accessToken}`, `$secrets.<handle>`, …); missing expressions remain visible and are listed in `unresolved`.
+   - `variable` — delegates to the named Observation Variable's value source.
+   - `roleRelative` — looks up a concrete ID from `Principal.owns` (`self`, `other`, or `any`).
+   - `computed`, `generated`, `external` — kept as placeholders and reported in `unresolved` for the caller/engine.
+   - `fuzz` — marked as an insertion point (`§name§`) and reported in `unresolved`.
+3. Fallback lookup in `shapeValues` by standalone `shapeRef`.
+4. For `presence: "required"` parameters with no value: `${name}` placeholder plus an `unresolved` entry.
 
-## Serialization
+## Supported HTTP Serialization
 
-Path, query (repeated for `repeatable` array parameters), header and cookie parameters; JSON bodies built from JSON Pointer `bodyPath`s; URL-encoded and simple multipart bodies. Other content types produce a diagnostic and a best-effort body.
-
-`transformRestRequest` is kept as an alias of `transformHttpRequest`.
+- Path templates (`{param}`), query parameters (with repeated keys when `repeatable: true`), headers, and `Cookie` headers.
+- JSON bodies assembled from JSON Pointer `bodyPath`s (or whole-body values).
+- `application/x-www-form-urlencoded` and basic `multipart/form-data` bodies.
+- Other content types emit an `unsupported-content-type` diagnostic and a best-effort body.

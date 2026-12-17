@@ -22,7 +22,7 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 - States gain `establishedBy` (a login Workflow), `session` rules and `authSchemeRef`. Contexts (tenant, MFA, feature flags) are separate labels.
 - New objects: AuthScheme (including OAuth 2.0 metadata), Context, Control (WAF, rate limiter, bot defence, with selectors, exemptions, bypasses and observed rate limits).
 - Findings have `kind: behavior | vulnerability`, target and evidence references, an external key, a lifecycle status, severity and CWE/OWASP/ASVS classifications.
-- Evidence: HAR 1.2 exchanges, redacted at ingest and addressed by sha256.
+- Evidence: HAR 1.2 exchanges, addressed by sha256 and stored as captured unless the importer asks for redaction ([ADR 0022](docs/decisions/0022-evidence-redaction-optional.md)).
 - Interaction identity is a per-protocol signature; duplicates on one Interface are a lint error.
 
 ### Protocols
@@ -39,6 +39,22 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 - New `@wasms/core` package (types, ids, validator, graph index, linter, signatures, expressions, evidence) and `@wasms/cli` (`wasms validate | lint | matrix | index | migrate | new-id | rules`).
 - Lint rules have ids (`WASMS-Lnnn`) and are documented in [docs/lint-rules.md](docs/lint-rules.md).
 - Examples: the Acme Store SPA, a GraphQL API, a SOAP service and an OAuth authorization-code flow.
+
+### Fixes from the implementation review
+Found by a second model's review of the merged 0.6 work; each has a regression test.
+- Validation: a value-source conflict (for example both `literal` and `expression`) was accepted with no error; an invalid result now always carries an error. A response header may no longer give both `shapeRef` and `shape`; GraphQL `headers` must be `in` header or cookie.
+- Lint: recorded data (`literal`, `examples`, `attributes`, `extensions`, `x-`) is no longer inspected. `WASMS-L011` covers inline secret Shapes and credential literals in State request inputs. Control and Auth Scheme `type` are checked against their registries. `$steps`, `$vars` and `$session` are checked in `computed` arguments and Criteria. New `WASMS-L017`: `$steps` outside a Workflow. Observation provenance is checked by `L103`/`L206`. `wasms lint` checks evidence references against `evidence/`.
+- Expressions: only a single `$name…` token is a bare expression, so `$100 for {$vars.item}` is a template; the JSON Pointer `/` selects the `""` member (RFC 6901).
+- Signatures: a REST request with a content type on a body-carrying method includes it in its signature before body parameters are modelled.
+- Path inference no longer fails on malformed percent-encoding and leaves `v10`, `sha256` and similar segments literal.
+- Controls with `methods` match SOAP (always POST) and GraphQL (POST by default) Interactions.
+- Evidence: retention trims request and response bodies independently, by UTF-8 bytes; `truncated` may list both. Redaction is opt-in.
+- Schemas: `input.json` and `binding.json` reference `meta/value-source.json` instead of copying it. The `concat` computed function was removed (templates join values).
+- OAuth example: the token and callback Observations no longer use `$steps`; the Workflow passes those values through `bindings`.
+- Transformer: literal values that look like placeholders are encoded normally; unresolved cookies read as placeholders; cookie values are not percent-encoded; `roleRelative` without an Entity or Shape is reported instead of guessed.
+- CLI: `wasms validate` counts problems per folder. Explorer: GraphQL and SOAP matrix cells no longer open the REST composer; bare roots such as `$statusCode` are stored correctly.
+- Types: `types.fixtures.ts` and `types.test.ts` check one typed example document per type against the hand-written types and the schemas.
+- The Pages workflow builds before testing.
 
 ## Earlier versions
 

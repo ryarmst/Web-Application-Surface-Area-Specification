@@ -15,7 +15,8 @@ The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). This list track
 ## Open
 
 - [ ] Publish schemas at `https://wasms.dev/schemas/0.6/` (the URLs are ids today, not hosted)
-- [ ] Check the hand-written TypeScript types against the schemas automatically (ADR 0020)
+- [x] Check the hand-written TypeScript types against the schemas (one typed fixture per type: `types.fixtures.ts`)
+- [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
 - [ ] Explorer: compose GraphQL and SOAP requests
 - [ ] Lint: per-Interaction authorization coverage (today `WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 

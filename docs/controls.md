@@ -1,6 +1,15 @@
 # Controls
 
-A Control is middleware that changes what a tester sees: a WAF, a rate limiter, bot detection, a CDN, an API gateway or an authenticating proxy. Recording Controls lets tools attribute blocks and 429s to the right cause, and lets testers record what they learned about getting past them.
+A **Control** represents defensive middleware standing in front of part of an application—such as a **WAF**, **rate limiter**, **bot detection**, **CDN**, **API gateway**, or **auth proxy**.
+
+Recording Controls lets testers and tools:
+- Attribute `blocked` and `rate-limited` Observations to the specific defence that fired (`Observation.controlRef`);
+- Know measured rate limits and observed trigger classes before launching automated scans;
+- Document verified bypasses and exemptions alongside evidence.
+
+---
+
+## Example: Observed Rate Limit Control
 
 ```json
 {
@@ -8,47 +17,72 @@ A Control is middleware that changes what a tester sees: a WAF, a rate limiter, 
   "id": "ctl_01M8QEDC140000000000000014",
   "applicationRef": "app_01M8QEDC1N000000000000001N",
   "name": "Login rate limit",
+  "description": "5 attempts per 60 seconds per client IP.",
   "type": "rate-limiter",
   "technology": "express",
-  "appliesTo": { "interactionRefs": ["int_01M8QEDC0S000000000000000S"] },
+  "appliesTo": {
+    "interactionRefs": ["int_01M8QEDC0S000000000000000S"]
+  },
   "rateLimits": [
     {
       "limit": 5,
       "windowSeconds": 60,
       "key": "ip",
-      "enforcementSignature": [{ "condition": "$statusCode == 429" }],
+      "enforcementSignature": [
+        { "condition": "$statusCode == 429" }
+      ],
       "evidence": ["sha256:d9777e23…"]
     }
   ],
-  "provenance": { "origin": "observed", "verified": true, "confidence": 0.95, "evidence": ["sha256:d9777e23…"] }
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "evidence": ["sha256:d9777e23…"]
+  }
 }
 ```
 
-`type` comes from `registry/control-types.json` (`waf`, `rate-limiter`, `bot-detection`, `cdn`, `api-gateway`, `auth-proxy`, `load-balancer`); `technology` from `registry/technologies.json`.
+- `type` draws from [`registry/control-types.json`](../registry/control-types.json) (`waf`, `rate-limiter`, `bot-detection`, `cdn`, `api-gateway`, `auth-proxy`, `load-balancer`).
+- `technology` draws from [`registry/technologies.json`](../registry/technologies.json) (e.g., `cloudflare`, `aws-waf`, `akamai`).
 
-## What a Control covers
+---
 
-`appliesTo` selects Interactions:
+## How Controls Match Interactions (`appliesTo`, Stacking & Exemptions)
 
-- `targetScopeRefs`, `interfaceRefs` and `interactionRefs`: an Interaction matches if it is listed, or its Interface or Target Scope is. These are alternatives (any one matches).
-- `pathPattern` (a regular expression over the representation path) and `methods`: when given, they must also match.
+Rather than implicit hierarchy inheritance, every Control declares an explicit **`appliesTo`** selector ([ADR 0015](decisions/0015-controls.md)):
 
-Controls stack. Every Control whose selector matches an Interaction applies to it, and none overrides another. The only way to take an Interaction out of a Control is an explicit exemption:
+- **Ref selectors (`targetScopeRefs`, `interfaceRefs`, `interactionRefs`):** Combined with **OR**—an Interaction matches if it, its Interface, or its Target Scope is listed.
+- **Traffic filters (`pathPattern`, `methods`):** Combined with **AND** alongside the ref selectors (or used alone to match across the app). `methods` is compared with the method the request is actually sent with: SOAP is always `POST`, and GraphQL over HTTP is `POST` unless the representation says otherwise.
+
+**Controls stack:** Every matching Control applies simultaneously—one never silently overrides another. The only way to remove an Interaction from a Control is an explicit entry in `exemptions`:
 
 ```json
-"exemptions": [{ "interactionRef": "int_…", "reason": "Health check bypasses the WAF", "evidence": ["sha256:…"] }]
+"exemptions": [
+  {
+    "interactionRef": "int_01M8…",
+    "reason": "Health check bypasses the WAF.",
+    "evidence": ["sha256:…"]
+  }
+]
 ```
 
-`Graph.activeControls(interaction)` in `@wasms/core` returns the Controls that apply after exemptions; the explorer shows them on each Interaction.
+In `@wasms/core`, call `graph.activeControls(interaction)` to get the effective list of Controls for any Interaction.
 
-## What a Control does
+---
 
-| Property | Content |
+## What a Control Records
+
+| Property | What to record |
 | --- | --- |
-| `blockSignature` | Criteria that recognise this Control's block response. Observations with disposition `blocked` or `rate-limited` name the Control in `controlRef`. |
-| `rateLimits` | Measured limits only: `limit`, `windowSeconds`, `key` (`ip`, `principal`, `session`, `parameter`, `global`, `other`), `keyName`, `scopeDescription`, `enforcementSignature`, `evidence`. Expected or target limits are not recorded. |
-| `requiredClientTraits` | What a client must present to get through: `type` from `registry/client-trait-types.json` (`js-challenge`, `tls-fingerprint`, `http2-fingerprint`, `header-order`, `cookie`, `captcha`, `user-agent`, `ip-reputation`), a description and evidence. How to satisfy a trait is left to the tool running the test. |
-| `triggers` | Payload classes observed to set the Control off: `{class, description?, evidence?}`, e.g. `sqli`, `xss`. |
-| `bypasses` | Observed ways around it: `{description, interactionRef?, evidence?}`. |
+| `blockSignature` | Criteria identifying responses produced by this Control (linked from `Observation.controlRef` on `blocked` or `rate-limited` results). |
+| `rateLimits` | **Measured limits only** (never guessed or documented targets): `limit`, `windowSeconds`, `key` (`ip`, `principal`, `session`, `parameter`, `global`, `other`), optional `keyName`, `scopeDescription`, `enforcementSignature`, and `evidence`. |
+| `requiredClientTraits` | Traits a client must satisfy to pass (`registry/client-trait-types.json`: `js-challenge`, `tls-fingerprint`, `http2-fingerprint`, `header-order`, `cookie`, `captcha`, `user-agent`, `ip-reputation`), recorded descriptively with `evidence`. |
+| `triggers` | Payload classes observed to trigger a block (`{ class, description?, evidence? }`, e.g., `sqli`, `xss`, `path-traversal`). |
+| `bypasses` | Observed ways around the Control (`{ description, interactionRef?, evidence? }`). |
 
-A Control is a fact about the target. Findings about it, such as a rate limit keyed only by IP, are separate Finding documents that point at the Control in `targetRefs`.
+> **Controls vs. Findings:** A Control records *the middleware as observed*. A security weakness in that Control—such as *"Login rate limit is keyed by IP only"*—is recorded as a separate **Finding** whose `targetRefs` point to both the Control and the Interaction.
+
+---
+
+**Next:** [Findings](findings.md) — recording behavioral conclusions and vulnerabilities.

@@ -1,32 +1,56 @@
-# WASMS 0.6 documentation
+# WASMS 0.6 Documentation
 
-WASMS describes the observable surface of a web application or API as a graph of JSON documents. These pages are the reference for version 0.6. Examples are taken from [examples/simple-spa](../examples/simple-spa), the Acme Store; ids in the pages are shortened (`int_01M8…0W`) where the full value adds nothing.
+WASMS describes the externally observable surface of a web application or API as a graph of small JSON documents.
 
-## Start here
+These guides cover **version 0.6.0**. Most examples come from the bundled Acme Store app in [`examples/simple-spa`](../examples/simple-spa), with long ULIDs shortened (for example, `int_01M8…0W`) where the full value would only add noise.
 
-- [Overview](overview.md): what WASMS records, and the principles behind it
-- [Ontology](ontology.md): every object type and how they connect
-- [Authoring](authoring.md): how to map an application with the CLI
+---
 
-## Reference
+## 1. Start Here
 
-- [Identifiers, references and files](identifiers.md)
-- [Protocols and Interactions](protocols.md): `rest`, `graphql`, `soap`, `websocket`, `document`, and interaction identity
-- [Observations](observations.md): inputs, responses, outputs, field access and dispositions
-- [Expressions and value sources](expressions.md)
-- [Shapes, Kinds and Encodings](shapes.md)
-- [Data model](data-model.md): Entities and data flow
-- [States, sessions and Contexts](state.md)
-- [Auth schemes](auth-schemes.md)
-- [Roles and Principals](roles-and-principals.md)
-- [Workflows](workflows.md)
-- [Controls](controls.md): WAFs, rate limiters and other middleware
-- [Findings](findings.md)
-- [Evidence](evidence.md)
-- [Validation](validation.md) and [lint rules](lint-rules.md)
-- [Migrating from 0.5](migration-0.5.md)
+New to WASMS? Read these three pages in order:
 
-## Background
+1. **[Overview](overview.md)** — Why WASMS exists, core principles, and how the pieces fit together.
+2. **[Object Model (Ontology)](ontology.md)** — Every object type, grouped by role, plus a quick "which object should I use?" cheat sheet.
+3. **[Authoring Guide](authoring.md)** — Step-by-step walkthrough for mapping an application and checking it with the CLI.
 
-- [Decision records](decisions/README.md): why 0.6 looks the way it does
-- [CHANGELOG](../CHANGELOG.md)
+---
+
+## 2. Core Reference
+
+### Mapping the Attack Surface
+- **[Identifiers, References & Files](identifiers.md)** — Type-prefixed ULIDs, child-to-parent links, `$schema`, provenance, and export folder layout.
+- **[Protocols & Interactions](protocols.md)** — Modeling `rest`, `graphql`, `soap`, `websocket`, and `document` (browser/SPA) surfaces, plus Interaction deduplication signatures.
+- **[Observations](observations.md)** — Recording per-actor behavior: inputs, responses, recognition signatures, extracted outputs, dispositions, and field-level authorization.
+- **[Expressions & Value Sources](expressions.md)** — How inputs get their values (`literal`, `expression`, `computed`, `roleRelative`, `fuzz`, …) without ever mixing raw data with runtime templates.
+
+### Actors, Sessions & Multi-Step Flows
+- **[Roles & Principals](roles-and-principals.md)** — Authorization labels, concrete test users, credential handles, and resource ownership for IDOR testing.
+- **[States, Sessions & Contexts](state.md)** — Connecting actors to live sessions via login Workflows, handling expiry/re-auth, and tagging orthogonal Contexts.
+- **[Auth Schemes](auth-schemes.md)** — Authentication mechanisms, OAuth 2.0 / OIDC metadata, and session-carrier rules for traffic attribution.
+- **[Workflows](workflows.md)** — Executable multi-step sequences (login, checkout, OAuth), criteria, branching, and teardown.
+
+### Data & Semantics
+- **[Shapes, Kinds & Encodings](shapes.md)** — Describing scalar and structured values, inline-by-default vs. standalone Shapes, and wire encodings.
+- **[Data Model & Data Flow](data-model.md)** — Grouping Shapes into business Entities and tracing values from outputs to inputs.
+
+### Defences, Conclusions & Proof
+- **[Controls](controls.md)** — Recording WAFs, rate limiters, bot defences, selectors, exemptions, and observed bypasses.
+- **[Findings](findings.md)** — Recording behavioral posture facts (`behavior`) and reportable security issues (`vulnerability`).
+- **[Evidence](evidence.md)** — Content-addressed HAR 1.2 exchanges, optional redaction, and retention rules.
+
+---
+
+## 3. Tooling, Quality & Upgrades
+
+- **[Validation](validation.md)** — How structural JSON Schemas and the tiered graph linter work together (CLI and `@wasms/core` API).
+- **[Lint Rules Reference](lint-rules.md)** — Complete catalog of `WASMS-L001`–`WASMS-L207` across `error`, `mapped`, and `scan-ready` tiers.
+- **[Migrating from 0.5](migration-0.5.md)** — Using `wasms migrate` and a side-by-side summary of 0.5 → 0.6 changes.
+
+---
+
+## 4. Background & Rationale
+
+- **[Examples](../examples/README.md)** — Four complete reference models (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`).
+- **[Architecture Decision Records](decisions/README.md)** — The design rationale behind 0.6's decisions (ADRs 0001–0021).
+- **[Changelog](../CHANGELOG.md)** — Version history and compatibility policy.

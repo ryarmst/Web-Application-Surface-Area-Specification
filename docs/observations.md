@@ -1,8 +1,16 @@
 # Observations
 
-An Observation records one way an Interaction behaved: which State sent the request, with which inputs, what came back, and what that means for authorization. An Interaction usually has several, one per actor and variant, and the authorization matrix is built from them.
+An **Observation** records one concrete behavioral variant of an Interaction: **who** sent the request (`stateRef`), **what** inputs were sent, **what** came back (`response`, `outputs`, `fieldAccess`), **what changed** (`outcomes`), and the resulting **`disposition`**.
 
-This Observation from the Acme Store records customer A asking for customer B's order:
+Most Interactions have several Observations—for instance, Anonymous vs. Customer A (own object) vs. Customer A (another user's object) vs. Admin. Comparing Observations across Interactions is how WASMS builds the **authorization matrix**.
+
+> **Observation vs. Finding:** An **Observation** records what happened on one Interaction under one State (*"Customer A got 404 when requesting Bob's order"*). A **Finding** records a higher-level conclusion or vulnerability (*"Other customers' orders return 404 to prevent existence disclosure"* or *"IDOR on order lookup"*). See [Findings](findings.md).
+
+---
+
+## Example: Recording an IDOR Check
+
+Here is an Observation from `examples/simple-spa` where Customer A tries to read another customer's order:
 
 ```json
 {
@@ -10,7 +18,15 @@ This Observation from the Acme Store records customer A asking for customer B's 
   "name": "Another customer's order",
   "description": "Returns 404 instead of 403 so that order existence is not disclosed.",
   "stateRef": "st_01M8QEDC0C000000000000000C",
-  "inputs": [{ "parameter": "orderId", "roleRelative": { "ownership": "other", "entityRef": "ent_…0H" } }],
+  "inputs": [
+    {
+      "parameter": "orderId",
+      "roleRelative": {
+        "ownership": "other",
+        "entityRef": "ent_01M8QEDC0H000000000000000H"
+      }
+    }
+  ],
   "response": {
     "status": 404,
     "signature": [
@@ -19,49 +35,60 @@ This Observation from the Acme Store records customer A asking for customer B's 
     ]
   },
   "disposition": "denied",
-  "evidence": [{ "ref": "sha256:094a2d41…", "role": "representative", "pinned": true }]
+  "evidence": [
+    {
+      "ref": "sha256:094a2d41…",
+      "role": "representative",
+      "pinned": true
+    }
+  ]
 }
 ```
 
-`id` and `stateRef` are required; everything else is optional.
+Only `id` and `stateRef` are structurally required; fill in the rest as you observe more.
 
-## Properties
+## All Observation Fields
 
-| Property | Meaning |
+| Property | What it records |
 | --- | --- |
-| `stateRef` | The actor ([state.md](state.md)). |
-| `contextRefs` | Contexts that held, such as an MFA-enrolled account. |
-| `variables` | Values shared by several inputs (below). |
-| `inputs` | Request values and where they come from. |
-| `response` | What came back, and how to recognise it. |
-| `outputs` | Named values extracted from the response. |
-| `outcomes` | Effects: `create`, `read`, `update`, `delete`, `search`, `authenticate`, `deauthenticate`, `authorize`, `state-change`, `side-effect`, `other`, with the Entity affected and States produced or cleared. |
-| `fieldAccess` | Field-level authorization. |
-| `disposition` | The authorization result. |
-| `controlRef` | The Control responsible for a `blocked` or `rate-limited` result. |
-| `evidence` | Exchanges that show this behaviour. |
-| `provenance` | Overrides the Interaction's provenance. |
+| `stateRef` | *(Required)* The acting State ([States, Sessions & Contexts](state.md)). |
+| `contextRefs` | Optional Context labels that held (e.g., MFA enrolled, EU tenant). |
+| `inputs` | Request values and where each value comes from. |
+| `variables` | Optional shared dynamic values reused by two or more `inputs`. |
+| `response` | Wire response details and machine-checkable `signature` criteria. |
+| `outputs` | Named values extracted from the response for Workflows and data flow. |
+| `outcomes` | Side effects (`create`, `read`, `update`, `delete`, `authenticate`, `deauthenticate`, `state-change`, …), affected `entityRef`, and States produced or cleared. |
+| `fieldAccess` | Field-level authorization (BOPLA / mass assignment). |
+| `disposition` | Request-level authorization/behavior verdict. |
+| `controlRef` | The Control responsible when `disposition` is `blocked` or `rate-limited`. |
+| `evidence` | References to redacted HAR exchanges supporting this Observation. |
+| `provenance` | Optional override of the parent Interaction's provenance. |
 
-## Inputs
+---
 
-An Input names its target, either `parameter` (a parameter of the Interaction) or `location` plus `name` (used by State request inputs, such as a header), and exactly one value source:
+## Inputs & Value Sources
 
-| Source | Example | Meaning |
+Each **Input** names its target—either `parameter` (linking to an Interaction parameter) or `location` + `name` (used for ambient headers/cookies on a State)—and **exactly one** value source:
+
+| Source | Example | When to use it |
 | --- | --- | --- |
-| `literal` | `"literal": "alice@acme-store.test"` | The value as observed. Never interpolated. |
-| `expression` | `"expression": "$secrets.acme-store/customer-a"` | A runtime expression or template ([expressions.md](expressions.md)). |
-| `computed` | `{"fn": "sha256", "args": {…}}` | Computed per request by a registered function. |
-| `roleRelative` | `{"ownership": "other", "entityRef": "ent_…"}` | A value owned by the acting Principal (`self`), another Principal (`other`) or anyone (`any`), taken from Principal `owns`. Drives IDOR tests. |
-| `generated` | `{"strategy": "random"}` | A fresh value at run time. |
-| `fuzz` | `{"payloadSet": "sqli"}` | An insertion point; the engine supplies payloads. |
-| `external` | `{"prompt": "Current TOTP code"}` | Supplied by the tester at run time. |
-| `variable` | `"variable": "password"` | A Variable declared on this Observation. |
+| `literal` | `"literal": "alice@acme-store.test"` | Fixed or observed value. **Never interpolated** (safe for `${7*7}` or `{$x}` payloads). |
+| `expression` | `"expression": "$secrets.acme-store/customer-a"` | Dynamic runtime lookup or template ([Expressions](expressions.md)). |
+| `computed` | `{"fn": "sha256", "args": {…}}` | Value computed per request (PKCE challenge, HMAC, CSRF extraction, timestamp). |
+| `roleRelative` | `{"ownership": "other", "entityRef": "ent_…"}` | Picks an Entity ID from `Principal.owns`: `self` (acting user), `other` (different user), or `any`. Drives IDOR testing. |
+| `generated` | `{"strategy": "random"}` | Fresh value generated at run time (`uuid`, `random`, `unique-email`, `pkce-verifier`). |
+| `fuzz` | `{"payloadSet": "sqli"}` | Injection point where a scanner supplies payloads. |
+| `external` | `{"prompt": "Current TOTP code"}` | Supplied interactively by a human tester at run time. |
+| `variable` | `"variable": "password"` | Points to an Observation Variable when one dynamic value feeds multiple inputs. |
 
-Inputs may also give `shapeRef` or an inline `shape`, `entityRef` and `bodyPath`. If both the Input and its parameter name a standalone Shape, they must agree (`WASMS-L008`). An Input for a Shape with `tracking: secret` must not use `literal` (`WASMS-L011`).
+**Important guardrails:**
+- Inputs may optionally specify `shapeRef` / inline `shape`, `entityRef`, and `bodyPath`. If both the Input and its parameter specify a standalone `shapeRef`, they must match (`WASMS-L008`).
+- Never store a `literal` for a Shape marked `tracking: "secret"` (`WASMS-L011`)—use `$secrets.<handle>`, `$session.…`, or `external`.
+- **Keep `variables` rare:** Declare an Observation Variable only when the *same* dynamic value must go into two or more inputs (such as `password` + `confirmPassword`, or a PKCE `verifier` reused in a Workflow output). For single-use values, put the value source directly on the Input.
 
-Variables hold one value that feeds several inputs, such as a password and its confirmation. A Variable has a `name`, optional Shape, and one value source. Inputs use it with `"variable": "<name>"`, and expressions with `$vars.<name>`. Declare a Variable only when it is shared; a single-use value belongs on the Input.
+---
 
-## Response
+## Response & Recognition Signatures
 
 ```json
 "response": {
@@ -70,65 +97,110 @@ Variables hold one value that feeds several inputs, such as a password and its c
   "body": { "shapeRef": "shp_01M8QEDC0Q000000000000000Q" },
   "headers": [],
   "redirectLocation": "https://…",
-  "signature": [{ "condition": "$statusCode == 200" }]
+  "signature": [
+    { "condition": "$statusCode == 200" }
+  ]
 }
 ```
 
-`signature` is a list of Workflow Criteria ([workflows.md](workflows.md#criteria)) that recognise this outcome, so a scanner can tell a denied response from an allowed one. An Interface can declare default signatures per disposition in `defaultSignatures`, which apply to all of its Interactions:
+A **`signature`** is a list of Workflow [Criteria](workflows.md#criteria-used-across-wasms) (all must match) that tells an automated tool how to recognize this response on replay—crucial because real apps don't always return `403` for denial (some return `404`, `302 /login`, or `200` with an error JSON body).
+
+To avoid repeating the same signature on every Observation, declare **`defaultSignatures`** on the Interface:
 
 ```json
-"defaultSignatures": { "denied": [{ "condition": "$statusCode == 403" }], "not-found": [{ "condition": "$statusCode == 404" }] }
+"defaultSignatures": {
+  "denied": [{ "condition": "$statusCode == 403" }],
+  "not-found": [{ "condition": "$statusCode == 404" }]
+}
 ```
 
-A `denied` Observation with no signature of its own and no Interface default is reported at the `scan-ready` level (`WASMS-L202`).
+A `denied` Observation with neither its own `response.signature` nor an Interface default is flagged at the `scan-ready` lint level (`WASMS-L202`).
 
-## Outputs
+---
 
-An output is a named value extracted from the response, used by Workflows (`$steps.<step>.outputs.<name>`) and for data flow:
+## Outputs (Named Extractions)
+
+Use **`outputs`** only for specific values you want to extract for later Workflow steps (`$steps.<stepId>.outputs.<name>`) or cross-endpoint data-flow tracking. Describe the overall response body in `response.body`, not as an output.
 
 ```json
 "outputs": [
-  { "name": "accessToken", "from": { "location": "body", "path": "/accessToken" }, "shapeRef": "shp_…0M" },
-  { "name": "code", "from": { "location": "header", "name": "Location", "regex": "[?&]code=([^&]+)" } }
+  {
+    "name": "accessToken",
+    "from": { "location": "body", "path": "/accessToken" },
+    "shapeRef": "shp_01M8QEDC0M000000000000000M"
+  },
+  {
+    "name": "code",
+    "from": { "location": "header", "name": "Location", "regex": "[?&]code=([^&]+)" }
+  }
 ]
 ```
 
-`from.location` is `body`, `header`, `cookie`, `status` or `url`. `path` is a JSON Pointer (or XPath for XML bodies); `name` is the header or cookie name; `regex` captures group 1. An output may record an observed `literal`. The whole body is described by `response.body`, never as an output.
+- `from.location`: `body`, `header`, `cookie`, `status`, or `url`.
+- `from.path`: JSON Pointer (JSON) or XPath (XML).
+- `from.name`: Header or cookie name.
+- `from.regex`: Regular expression whose capture group 1 is extracted.
+
+---
 
 ## Dispositions
 
+Every Observation summarizes the authorization/behavioral outcome with one `disposition`:
+
 | Disposition | Meaning |
 | --- | --- |
-| `allowed` | The action succeeded for this actor. |
-| `denied` | Refused for authorization reasons, whatever the status code (a 404 that hides existence is `denied`). |
-| `not-found` | The target does not exist. |
-| `invalid` | Rejected as malformed. |
-| `error` | Server error. |
-| `rate-limited` | Throttled; name the Control in `controlRef`. |
-| `redirected` | Redirected, for example to a login page. |
-| `blocked` | Stopped by a Control such as a WAF; name it in `controlRef`. |
-| `partial` | Allowed with some data withheld, such as GraphQL field errors. |
+| `allowed` | Action succeeded for this State. |
+| `denied` | Refused for authorization reasons, regardless of HTTP status (e.g., a `404` hiding another user's record is `denied`). |
+| `not-found` | Target genuinely does not exist. |
+| `invalid` | Rejected as malformed or invalid input (e.g., `400` / `422`). |
+| `error` | Server error (`5xx` or unhandled fault). |
+| `rate-limited` | Throttled by a Control; set `controlRef`. |
+| `redirected` | Redirected elsewhere (e.g., `302` to login or OAuth callback). |
+| `blocked` | Stopped by a WAF or bot defence; set `controlRef`. |
+| `partial` | Succeeded partially with some fields withheld (common in GraphQL). |
 | `other` | None of the above; explain in `description`. |
 
-## Field access
+---
 
-`fieldAccess` records authorization below the object level (broken object property level authorization and mass assignment) as JSON Pointers into the body:
+## Field-Level Authorization (`fieldAccess`)
+
+Some authorization rules apply **per field** rather than per request—such as **BOPLA** (an admin sees `/internalNotes`, a customer doesn't) or **mass assignment** (sending `/role` in a profile update is silently ignored or accepted).
+
+Record these as JSON Pointers in `fieldAccess` while keeping the same `response.body` Shape across all actors:
 
 ```json
 "fieldAccess": {
   "response": [
     { "path": "/email", "observed": "present" },
-    { "path": "/internalNotes", "observed": "absent", "description": "Present in the admin view only." }
+    { "path": "/internalNotes", "observed": "absent", "description": "Admin view only." }
   ],
   "request": [
     { "path": "/displayName", "observed": "accepted" },
-    { "path": "/role", "observed": "ignored", "description": "Silently dropped." }
+    { "path": "/role", "observed": "ignored", "description": "Silently dropped by server." }
   ]
 }
 ```
 
-Response fields are `present` or `absent`; request fields are `accepted`, `ignored` or `rejected`. The body Shape stays the same for every actor; `fieldAccess` says which parts each actor sees or may set.
+- `response[].observed`: `present` or `absent`.
+- `request[].observed`: `accepted`, `ignored`, or `rejected`.
 
-## Evidence
+---
 
-Each `evidence` entry is `{ref, role?, pinned?, description?}`. `ref` is an exchange hash. `role` is `first`, `latest`, `representative` or `disposition-change`, matching the retention policy in [evidence.md](evidence.md). Pinned exchanges are never purged.
+## Linking Evidence
+
+Each entry in `evidence` links to a redacted exchange in `evidence/<hex>.json`:
+
+```json
+{
+  "ref": "sha256:094a2d41…",
+  "role": "representative",
+  "pinned": true,
+  "description": "404 returned when Alice requests Bob's order."
+}
+```
+
+`role` is `first`, `latest`, `representative`, or `disposition-change`. Setting `pinned: true` protects the exchange from automatic retention pruning ([Evidence](evidence.md)).
+
+---
+
+**Next:** [Expressions & Value Sources](expressions.md) — runtime expressions, escaping, and computed values.

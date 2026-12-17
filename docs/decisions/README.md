@@ -25,3 +25,4 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0019](0019-testing-boundary.md) | Testing and orchestration live outside WASMS |
 | [0020](0020-tooling.md) | Tooling |
 | [0021](0021-navigation.md) | Navigation fields |
+| [0022](0022-evidence-redaction-optional.md) | Evidence redaction is optional |

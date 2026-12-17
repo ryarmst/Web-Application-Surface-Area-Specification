@@ -1,65 +1,79 @@
-# Web Application Surface Mapping Specification
+# WASMS — Web Application Surface Mapping Specification
 
-WASMS is a JSON format for recording what a web application or API exposes and how it behaves for different users. A model is built from testing evidence, so it can record that an admin gets 200 from an endpoint and a customer gets 404, which interfaces sit behind a WAF, and how a session is established. Testers, scanning engines and language models read it; importers and test tools write to it.
+**WASMS** is an open JSON format for capturing what a web application or API *actually* exposes and how it behaves for different users.
 
-Current version: **0.6.0** (pre-release). 0.6 is a clean break from 0.5; see the [CHANGELOG](CHANGELOG.md) and [migration guide](docs/migration-0.5.md).
+Unlike OpenAPI (which describes an **intended** API contract), WASMS is **observational**: it records what you saw during testing and traffic analysis—for example, that an admin gets `200 OK` on `/orders/{orderId}`, Customer A gets `404 Not Found` on Customer B's order, login is protected by a 5 req/min IP rate limit behind a Cloudflare WAF, and sessions come from a specific login flow.
 
-## Main ideas
+That shared surface map lets:
+- **Human testers** see authorization coverage at a glance and carry knowledge from one engagement to the next.
+- **Scanning engines** know where to inject, what not to touch, how to maintain sessions, and how to tell *allowed* from *denied*.
+- **Language models** query and extend the surface through structured tools instead of guessing from raw proxy logs.
 
-- A graph of small JSON documents with type-prefixed ULID ids (`int_01M8…`). Children point to parents.
-- **Interfaces** have a protocol (`rest`, `graphql`, `soap`, `websocket`, `document`); **Interactions** are their capabilities, identified by a per-protocol signature.
-- **Observations** record behaviour per **State** (an actor with a session): inputs and their value sources, the response and its signature, field-level access, and a disposition. Together they form the authorization matrix.
-- **Workflows** sequence Interactions; login Workflows establish State sessions, so secrets and tokens never enter the graph.
-- **Controls** (WAFs, rate limiters), **Findings** (behaviours and vulnerabilities) and redacted, content-addressed **evidence**.
-- Every document carries provenance. Schemas check structure; a linter with stable rule ids reports errors and missing pieces.
+> **Status:** Version **0.6.0** (pre-release). Version 0.6 is a clean break from 0.5—see the [CHANGELOG](CHANGELOG.md) and [0.5 → 0.6 migration guide](docs/migration-0.5.md).
 
-WASMS is descriptive. OpenAPI and similar formats describe an intended contract.
+---
 
-## Repository
+## What a WASMS Model Gives You
 
-```text
-schemas/           JSON Schemas (Draft 2020-12), versioned at https://wasms.dev/schemas/0.6/
-  core/            Graph objects
-  protocols/       Representations selected by protocol
-  kinds/           Shape Kinds and the generated dispatcher
-  workflows/       Workflows, steps, criteria
-  evidence/        Stored exchanges
-  meta/, primitives/
-registry/          Vocabularies (semantics, finding codes, control types…) and the object-type table
-examples/          Four complete models: simple-spa, graphql-api, soap-service, oauth-flow
-packages/core      @wasms/core: types, ids, validation, graph, lint, signatures, expressions, evidence, migration
-packages/cli       @wasms/cli: the wasms command
-packages/rest-transformer   Builds raw HTTP requests from rest and document Interactions
-apps/explorer      Read-only browser explorer: graph, authorization matrix, request composer, lint
-docs/              Specification and decision records
-notes/             Design reviews and plans (non-normative)
-scripts/generate.mjs   Generates id patterns, the Shape dispatcher, the catalog and embedded schemas
-```
+Here is the kind of authorization coverage view WASMS generates directly from a model (`npx wasms matrix examples/simple-spa`):
 
-## Use
+| Interaction | Anonymous | Customer A | Customer B | Admin |
+| --- | --- | --- | --- | --- |
+| **Get order** (`GET /orders/{orderId}`) | `denied` | `allowed, denied` | `denied` | `allowed` |
+| **Delete user** (`DELETE /users/{userId}`) | `denied` | `denied` | `UNTESTED` | `allowed` |
+| **Home page** (`GET /`) | `allowed` | `-` | `-` | `-` |
 
-Node 22 or later:
+## Core Concepts in 30 Seconds
+
+- **Small, independent JSON files:** Every object has a stable, type-prefixed ULID (`int_01M8…`, `shp_01M8…`). Children point up to parents (`interfaceRef`, `applicationRef`)—parents never maintain duplicate lists of children.
+- **Multi-protocol surfaces:** An **Interface** declares a protocol (`rest`, `graphql`, `soap`, `websocket`, `document`); its **Interactions** capture individual capabilities identified by a canonical per-protocol signature.
+- **Behaviour per actor:** Each **Observation** records what happened when one **State** (an actor with a session) sent specific inputs—capturing the response, how to recognize it (`signature`), field-level access, and a `disposition`.
+- **No secrets in the model:** Passwords and tokens are referenced by secret-store handle (`$secrets.acme-store/customer-a`) or produced at run time by login **Workflows**. Captured **evidence** (HAR 1.2 exchanges) is stored as captured, or redacted when the importer asks, and addressed by `sha256`.
+- **Defences & conclusions:** **Controls** record WAFs, rate limiters, and bot detection; **Findings** record both behavioral facts and vulnerabilities.
+- **Draft-friendly validation:** JSON Schemas check structure only (so rough drafts and raw imports always save); a tiered **linter** (`error` / `mapped` / `scan-ready`) tells you what is broken vs. what still needs mapping.
+
+---
+
+## Quick Start
+
+Requires **Node.js 22+**.
 
 ```bash
+# Install dependencies, build all packages, and run the test suite
 npm install
-```
-
-```bash
 npm run build && npm test
-```
 
-```bash
+# Validate schemas and lint all four reference examples
 npm run validate && npm run lint
-```
 
-```bash
-node packages/cli/dist/cli.js matrix examples/simple-spa
-```
+# Print the authorization matrix for the Acme Store example
+npx wasms matrix examples/simple-spa
 
-Start the explorer:
-
-```bash
+# Launch the interactive browser explorer
 npm run dev
 ```
 
-Start with the [documentation index](docs/README.md).
+---
+
+## Repository Map
+
+| Path | What's inside |
+| --- | --- |
+| [schemas/](schemas/wasms.json) | JSON Schema (Draft 2020-12) definitions, versioned at `https://wasms.dev/schemas/0.6/` |
+| [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…) and `object-types.json` |
+| [examples/](examples/README.md) | Four complete models: `simple-spa`, `graphql-api`, `soap-service`, `oauth-flow` |
+| [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, evidence, migration |
+| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `matrix`, `index`, `migrate`, `new-id`, `rules`) |
+| [packages/rest-transformer/](packages/rest-transformer/README.md) | Builds copyable raw HTTP requests from `rest` and `document` Interactions |
+| [apps/explorer/](apps/explorer/README.md) | Read-only React browser explorer: graph view, authorization matrix, request composer, lint panel |
+| [docs/](docs/README.md) | Human-readable specification, authoring guide, lint rules, and architecture decision records |
+| [scripts/generate.mjs](scripts/generate.mjs) | Generates ID patterns, the Shape Kind dispatcher, the schema catalog, and embedded bundles |
+| `notes/` | Non-normative design reviews and planning notes |
+
+---
+
+## Where to Go Next
+
+- **New to WASMS?** Start with the [Documentation Index](docs/README.md) or [Overview](docs/overview.md).
+- **Want to explore a live model?** Run `npm run dev` to open the [WASMS Explorer](apps/explorer/README.md), or browse the [Examples](examples/README.md).
+- **Ready to map an app?** Follow the step-by-step [Authoring Guide](docs/authoring.md).

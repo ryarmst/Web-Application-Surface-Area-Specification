@@ -1,33 +1,27 @@
 # WASMS Explorer
 
-A static React app for browsing a WASMS 0.6 model. It reads models; editing is milestone M7.
+A static React web application for browsing WASMS 0.6 models, checking authorization coverage, inspecting lint findings, and composing raw HTTP requests.
 
-## Views
+> **Read-only today:** The Explorer lets you traverse and inspect models and derive requests safely without sending traffic or resolving secrets. Interactive editing is planned for milestone **M7** ([TODO.md](../../TODO.md)).
 
-- **Application graph**: Target Scopes, Controls, Interfaces, Interactions and States, with the raw document, active Controls and Findings for the selection.
-- **Authorization matrix**: Interactions against States, with observed dispositions, untested applicable cells and not-applicable cells. Click a cell to compose that request.
-- **Request composer**: builds raw HTTP for `rest` and `document` Interactions from a chosen Observation and State, using `@wasms/rest-transformer`. Values for `$session`, `$secrets` and other expressions can be typed in for the page; they are not stored.
-- **Lint**: findings from `@wasms/core` at every level.
-- **Guided tutorial**.
+## What You Can Do
 
-The four bundled examples are selectable from the header. **Load graph JSON files** loads a local model: select every JSON file of an export folder (evidence files are skipped).
+- **Application Graph:** Visualize Target Scopes, Controls, Interfaces, Interactions, and States; click any node to inspect its raw JSON, active Controls, and linked Findings.
+- **Authorization Matrix:** View every Interaction against every State (`allowed`, `denied`, `UNTESTED`, or `-` for non-applicable States) and jump straight to the request composer.
+- **Request Composer:** Build copyable raw HTTP/1.1 requests for `rest` and `document` Interactions using `@wasms/rest-transformer`. Type temporary test values for `$session` or `$secrets` expressions in-page (never saved or sent).
+- **Lint Panel:** Inspect `error`, `mapped`, and `scan-ready` findings from `@wasms/core` in real time.
+- **Guided Tutorial:** Interactive 6-step walkthrough of how WASMS objects connect.
 
-The app never sends requests, resolves secrets or runs Workflows.
+Switch between all four bundled examples (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`) from the top bar, or click **Load graph JSON files** to open a local 0.6 export folder (select all JSON files; evidence files are skipped automatically).
 
-## Development
+## Running Locally
 
 From the repository root:
 
 ```bash
 npm install
+npm run dev      # builds @wasms/core & @wasms/rest-transformer, then starts Vite
+npm run build    # outputs static site to apps/explorer/dist
 ```
 
-```bash
-npm run dev
-```
-
-```bash
-npm run build
-```
-
-The production build goes to `apps/explorer/dist` with a relative asset base, so it can be hosted under a GitHub Pages project path.
+The production build uses a relative asset base (`base: "./"`), so `apps/explorer/dist` can be hosted directly under a GitHub Pages subpath.

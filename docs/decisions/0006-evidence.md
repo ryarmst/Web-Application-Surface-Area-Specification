@@ -11,7 +11,7 @@
 ## Decision
 
 - Evidence is a **HAR 1.2 entry**, stored as an Exchange (`schemas/evidence/exchange.json`) and addressed by `sha256:` of its canonical JSON with timing fields removed.
-- Credentials and `tracking: secret` values are **redacted at ingest**; the Exchange records what was redacted.
+- Credentials and `tracking: secret` values are **redacted at ingest**; the Exchange records what was redacted. *Superseded by [ADR 0022](0022-evidence-redaction-optional.md): redaction is optional and off by default.*
 - Observations, Findings, Controls and provenance refer to Exchanges by hash. Exports put them in `evidence/<hex>.json`.
 - Retention: keep **representative samples** per Observation (first, latest, disposition changes), **cap body size** (default 256 KiB; the full body's hash and size are kept), **skip bodies of static and binary content**, and never purge or truncate **pinned** exchanges or ones linked to a Finding.
 

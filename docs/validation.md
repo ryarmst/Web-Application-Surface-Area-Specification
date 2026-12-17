@@ -1,63 +1,94 @@
 # Validation
 
-A graph is checked in two layers. JSON Schema checks each document's structure; the linter checks the graph as a whole and reports how complete it is.
+WASMS checks models in **two layers** so that rough drafts and raw imports can always be saved while broken references and scan-readiness gaps are caught clearly ([ADR 0012](decisions/0012-schema-validity-and-lint-tiers.md)):
+
+1. **JSON Schemas** validate the **structure** of each individual file.
+2. **The Linter** validates the **whole graph** (references, cross-document consistency, and mapping/scan completeness).
 
 ```bash
-wasms validate examples/simple-spa
+# Schema-check every document and evidence file
+npx wasms validate examples/simple-spa
+
+# Schema-check + graph lint at the desired readiness tier
+npx wasms lint examples/simple-spa --level scan-ready
 ```
 
-```bash
-wasms lint examples/simple-spa --level scan-ready
-```
+- `wasms validate` exits with status `1` if any document or evidence exchange fails its JSON Schema.
+- `wasms lint` runs schema validation plus graph checks, and exits with status `1` **only on `error`-level findings** (`mapped` and `scan-ready` findings are informational and never block CI or saving drafts).
 
-`wasms validate` exits with status 1 if any document or exchange fails its schema. `wasms lint` also runs schema validation and exits with status 1 only when it finds errors.
+---
 
-## Schemas
+## Layer 1: Structural JSON Schemas
 
-All schemas use JSON Schema Draft 2020-12 and live under `schemas/`, with `$id` URLs of the form `https://wasms.dev/schemas/0.6/<path>`. Relative `$ref`s resolve against `$id`, so register every schema by `$id` before validating. `schemas/wasms.json` lists them all and maps document types to their schemas.
+All schemas use **JSON Schema Draft 2020-12** under `schemas/`, with `$id` URLs of the form `https://wasms.dev/schemas/0.6/<path>`. Relative `$ref`s resolve against `$id`, so register every schema by `$id` (listed in `schemas/wasms.json`) before validating.
 
-A document must name the schema for its type in `$schema` (an `int_` id needs `core/interaction.json`). Interactions dispatch their `representation` on `protocol`; Shapes dispatch on `kind` through the generated `schemas/kinds/shape.json`.
+Key structural rules enforced by schema:
+- **ID ↔ `$schema` match:** Every document must declare a `$schema` matching its ID prefix (an `int_` ID requires `core/interaction.json`).
+- **Typed reference patterns:** Reference fields (`interfaceRef`, `stateRef`, `shapeRef`, …) enforce their target's ID prefix directly in schema.
+- **Automatic dispatch:** `Interaction.representation` dispatches on `protocol`; both standalone and inline Shapes dispatch on `kind` via the generated `schemas/kinds/shape.json`.
+- **Draft-friendly:** Required fields stay minimal (`$schema`, `id`, parent ref, `name`, `provenance`, and discriminator). `description` and `observations` are optional so incomplete drafts always validate.
 
-Schemas check structure only. A document needs its id, `$schema`, parent reference, `name`, `provenance` and its discriminator (`protocol`, `kind`, `type`); `description` and Observations are optional. Imports and drafts therefore always validate, and completeness is the linter's job ([ADR 0012](decisions/0012-schema-validity-and-lint-tiers.md)).
+### Regenerating Derived Schema Artifacts
 
-### Generated files
+`scripts/generate.mjs` generates four derived artifacts from `registry/object-types.json` and `schemas/kinds/`:
+- `schemas/meta/ids.json` (typed ID regex patterns)
+- `schemas/kinds/shape.json` (Kind dispatcher)
+- `schemas/wasms.json` (full catalog)
+- `packages/core/src/generated/{schemas,registries}.ts` (browser + Node bundles)
 
-`scripts/generate.mjs` builds the id patterns (`schemas/meta/ids.json`), the Shape dispatcher, the catalog and the schema and registry modules embedded in `@wasms/core`. Run it after changing a schema, a Kind or a registry:
+After editing any schema, Kind, or registry file, regenerate and verify:
 
 ```bash
 npm run generate
+npm run generate:check
 ```
 
-CI runs `npm run generate:check` and fails if a generated file is stale.
+CI runs `npm run generate:check` on every push and fails if generated files are stale.
 
-## Lint
+---
 
-The linter reports findings at three levels:
+## Layer 2: Tiered Graph Linting
 
-| Level | Meaning |
-| --- | --- |
-| `error` | The graph is broken: unresolved references, duplicate ids or signatures, path tokens without parameters, invalid expressions, secrets recorded as literals. |
-| `mapped` | Usable but incomplete for people: missing descriptions, unregistered vocabulary, unverified inferences. |
-| `scan-ready` | What automated testing still needs: Observations, denied signatures, a way to authenticate each State, safety levels, untested States. |
+The linter groups rules into three readiness levels so teams can adopt WASMS incrementally:
 
-Every rule has an id (`WASMS-L001`…) and is described in [lint-rules.md](lint-rules.md). `wasms rules` prints the list.
+| Level | Audience | Fails exit code? | Examples |
+| --- | --- | --- | --- |
+| `error` | Everyone (must fix) | **Yes (`1`)** | Schema errors, broken refs, duplicate IDs/signatures, mismatched path tokens, invalid expressions, secret literals. |
+| `mapped` | Humans reviewing the model | No (`0`) | Missing descriptions, unregistered vocabulary terms, unverified LLM inferences, unused standalone Shapes, opaque Shapes. |
+| `scan-ready` | Automated scanners | No (`0`) | Interactions with 0 Observations, denied Observations with no signature, States with no auth mechanism, missing `safety` levels, untested applicable States. |
 
-## Authorization matrix
+See the complete rule catalog in [Lint Rules](lint-rules.md), or run `npx wasms rules`.
+
+---
+
+## Checking Authorization Coverage
 
 ```bash
-wasms matrix examples/simple-spa
+npx wasms matrix examples/simple-spa
 ```
 
-prints Interactions against States, with the observed dispositions in each cell, `UNTESTED` for applicable States with no Observation and `-` for States that do not apply. The explorer shows the same matrix.
+Prints an **Interaction × State** coverage table:
+- Observed dispositions appear directly in each cell (e.g., `allowed`, `denied`, `allowed,denied`).
+- **`UNTESTED`** marks an applicable State with no Observation on that Interaction.
+- **`-`** marks a State excluded by the Interface's `applicableStateRefs`.
 
-## In code
+The browser Explorer renders the same matrix interactively.
+
+---
+
+## Programmatic Use (`@wasms/core`)
 
 ```ts
-import { Graph, lintGraph, validateDocument } from "@wasms/core";
+import { lintGraph, validateDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
 
 const { graph } = await loadFolder("examples/simple-spa");
 const errors = lintGraph(graph, { level: "error" });
+
+// Validate a single in-memory document
+const result = validateDocument(doc); // { valid, schema, errors: [{ path, message, keyword }] }
 ```
 
-`validateDocument(doc)` returns `{valid, errors}` with a JSON Pointer path and message per error.
+---
+
+**Next:** [Lint Rules Reference](lint-rules.md) — every rule ID (`WASMS-L001`–`WASMS-L207`) and how to fix it.

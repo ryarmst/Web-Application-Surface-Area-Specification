@@ -1,67 +1,158 @@
-# Authoring a model
+# Authoring a Model
 
-Most of a WASMS model should come from tools: the Burp and HAR importer, OpenAPI import, the editor and the MCP server (milestones M5 to M8). Until those exist, models are written as JSON files with help from the CLI. This page describes the order that keeps the linter quiet as you go.
+In the full WASMS roadmap, most of a model will be populated by importers (Burp, HAR, OpenAPI), the web editor, and MCP tools (milestones M5–M8). Today, you author or refine models as JSON files using the `wasms` CLI.
 
-The CLI runs from a build of this repository:
+Because WASMS schemas validate **structure only** ([Validation](validation.md)), you can start small—with rough drafts and zero Observations—and build up coverage iteratively using `wasms lint` and `wasms matrix`.
+
+---
+
+## Setup
+
+Build the workspace once from the repository root:
 
 ```bash
 npm install && npm run build
+npx wasms --help
 ```
+
+*(You can also run `node packages/cli/dist/cli.js` directly in place of `npx wasms`.)*
+
+---
+
+## Step 1: Create the Application & Target Scope
+
+Mint IDs first, then create `application.json` and one `target-scopes/tgt_….json` file per reachable origin:
 
 ```bash
-node packages/cli/dist/cli.js --help
+npx wasms new-id application
+npx wasms new-id targetScope
 ```
 
-The commands below write `wasms` for `node packages/cli/dist/cli.js`.
+**Minimal `application.json`:**
+```json
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/application.json",
+  "id": "app_01J…",
+  "name": "My App",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1
+  }
+}
+```
 
-## 1. Application and scope
+**Minimal `target-scopes/tgt_01J….json`:**
+```json
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01J…",
+  "applicationRef": "app_01J…",
+  "name": "Production API",
+  "urlRegex": "^https://api\\.example\\.test/",
+  "baseUrl": "https://api.example.test",
+  "excludes": [
+    "^https://api\\.example\\.test/auth/logout$"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1
+  }
+}
+```
 
-Create `application.json` and one Target Scope per origin. Mint ids as you need them:
+Always populate `baseUrl` (needed to build requests) and `excludes` (logout, account deletion, billing) before pointing automated tools at the model.
+
+---
+
+## Step 2: Define Actors (Roles, Principals & States)
+
+1. Add **Roles** (`roles/rol_….json`) for each authorization tier (`Customer`, `Admin`).
+2. Add **Principals** (`principals/prn_….json`) for your test accounts. Put external secret handles in `credential.secretRef` (never raw passwords), and list owned resource IDs in `owns` for IDOR checks.
+3. Add **States** (`states/st_….json`)—start with an **Anonymous** State (no `principalRef`, no `roleRefs`) plus one State per test account. Signed-in States either point to a login Workflow in `establishedBy` or send a static `$secrets.<handle>` in `request.inputs` ([States, Sessions & Contexts](state.md)).
+
+---
+
+## Step 3: Add Interfaces & Interactions
+
+Create one **Interface** (`interfaces/ifc_….json`) per protocol per Target Scope, declaring its `authSchemeRefs`, `applicableStateRefs`, and `defaultSignatures` (such as `denied: [{ "condition": "$statusCode == 403" }]`).
+
+Then add **Interactions** (`interactions/int_….json`). A minimal draft REST Interaction needs only its route and metadata:
+
+```json
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01J…",
+  "interfaceRef": "ifc_01J…",
+  "name": "Get order",
+  "protocol": "rest",
+  "representation": {
+    "method": "GET",
+    "path": "/orders/{orderId}",
+    "parameters": [
+      {
+        "name": "orderId",
+        "in": "path",
+        "presence": "required",
+        "shape": { "kind": "uuid" }
+      }
+    ]
+  },
+  "safety": "safe",
+  "group": "Orders",
+  "reviewStatus": "in-progress",
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 1
+  }
+}
+```
+
+As you map each Interaction:
+- **Keep Shapes inline by default**; promote to a standalone `shapes/shp_….json` only when a value is shared across endpoints, tracked as `essential`/`secret`, or used on an Entity ([Shapes](shapes.md)).
+- **Set `safety`** on every non-GET/HEAD/OPTIONS Interaction (`WASMS-L204`) and `doNotFuzz: true` on risky endpoints.
+- **Add Observations** for each State you test, including `response.signature` (if different from the Interface default) and `disposition`.
+
+---
+
+## Step 4: Wire Up Workflows
+
+Write the **login Workflow** first (`workflows/wf_….json`) so signed-in States can reference it in `establishedBy` and consume its outputs as `$session.<name>`. Add business-logic Workflows (checkout, password reset, OAuth) as you uncover them, using `teardown` steps to clean up test data ([Workflows](workflows.md)).
+
+---
+
+## Step 5: Record Controls & Findings
+
+- Add **Controls** (`controls/ctl_….json`) when you observe a WAF, rate limiter, or bot defence responding ([Controls](controls.md)).
+- Add **Findings** (`findings/fnd_….json`) for behavioral notes (`kind: "behavior"`) and vulnerabilities (`kind: "vulnerability"`), linking `targetRefs` and redacted `evidence` hashes ([Findings](findings.md)).
+
+---
+
+## Step 6: Validate, Lint & Review Coverage
+
+Run the CLI checks as you iterate:
 
 ```bash
-wasms new-id application
+# 1. Catch broken schemas, dangling refs, duplicate signatures, and secret literals
+npx wasms lint my-model --level error
+
+# 2. Check human-readability completeness (descriptions, vocabularies, unused Shapes)
+npx wasms lint my-model --level mapped
+
+# 3. Check automation readiness (Observations, denied signatures, safety levels)
+npx wasms lint my-model --level scan-ready
+
+# 4. Print the authorization coverage matrix (State × Interaction)
+npx wasms matrix my-model
+
+# 5. Regenerate index.md (id → name lookup table for humans)
+npx wasms index my-model
 ```
 
-```bash
-wasms new-id targetScope 2
-```
+> **Tip:** Browse the four complete models in [`examples/`](../examples/README.md) (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`)—every example validates and lints clean at all three levels and is great to copy from.
 
-Give each Target Scope a `baseUrl` and list anything off-limits in `excludes` before any tool sends traffic.
+---
 
-## 2. Actors
-
-Add Roles, then Principals with credential handles (never secrets) and the Entity instances each one owns, then one State per actor. Add an anonymous State with no Principal. Signed-in States need either a login Workflow in `establishedBy` or request inputs that carry a static credential ([state.md](state.md)).
-
-## 3. Interfaces and Interactions
-
-Add one Interface per protocol per Target Scope, with its Auth Schemes and default response signatures. Then add Interactions. For each one:
-
-- describe the representation and its parameters, with inline Shapes unless the value is reused ([shapes.md](shapes.md));
-- set `safety` for anything that changes state, and `doNotFuzz` where generated payloads would cause harm;
-- add an Observation for each State you have tried, with the response signature and disposition.
-
-## 4. Workflows
-
-Write the login Workflow first, because States depend on it. Its outputs become `$session` values. Add other multi-step flows as you find them, with `teardown` steps for anything they create.
-
-## 5. Controls and Findings
-
-Record WAFs and rate limiters as Controls once you have seen them respond, and Findings as you reach conclusions. Link both to evidence.
-
-## 6. Check
-
-```bash
-wasms lint my-model --level mapped
-```
-
-```bash
-wasms matrix my-model
-```
-
-```bash
-wasms index my-model
-```
-
-Fix errors first. `mapped` findings matter for people reading the model, `scan-ready` findings for automated testing. `wasms matrix` shows which actor and Interaction pairs are still untested. `wasms index` regenerates the id-to-name index for people browsing the files.
-
-The four [examples](../examples) are complete models to copy from. They were generated by script so that their ids and evidence hashes are consistent, and they lint clean at every level.
+**Next:** [Validation](validation.md) — understand how schemas, tiered linting, and `@wasms/core` work together.
