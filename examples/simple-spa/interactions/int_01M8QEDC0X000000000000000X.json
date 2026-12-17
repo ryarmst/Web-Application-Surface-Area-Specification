@@ -1,0 +1,95 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0X000000000000000X",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Create order",
+  "description": "Places an order for the signed-in customer.",
+  "protocol": "rest",
+  "representation": {
+    "method": "POST",
+    "path": "/orders",
+    "requestContentType": "application/json",
+    "parameters": [
+      {
+        "name": "items",
+        "in": "body",
+        "bodyPath": "/items",
+        "presence": "required",
+        "shape": {
+          "kind": "json-array",
+          "minItems": 1,
+          "items": {
+            "shape": {
+              "kind": "json-object",
+              "properties": [
+                {
+                  "key": "sku",
+                  "shape": {
+                    "kind": "string"
+                  }
+                },
+                {
+                  "key": "quantity",
+                  "shape": {
+                    "kind": "integer",
+                    "minimum": 1,
+                    "semantic": "quantity"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "safety": "state-changing",
+  "group": "Orders",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1G000000000000001G",
+      "name": "Customer A orders one item",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "items",
+          "literal": [
+            {
+              "sku": "MUG-01",
+              "quantity": 1
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 201,
+        "body": {
+          "shapeRef": "shp_01M8QEDC0Q000000000000000Q"
+        }
+      },
+      "outputs": [
+        {
+          "name": "orderId",
+          "from": {
+            "location": "body",
+            "path": "/id"
+          },
+          "shapeRef": "shp_01M8QEDC0N000000000000000N"
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "create",
+          "entityRef": "ent_01M8QEDC0H000000000000000H"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

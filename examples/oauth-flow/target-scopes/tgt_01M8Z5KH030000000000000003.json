@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8Z5KH030000000000000003",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Resource API",
+  "description": "Accepts access tokens issued by the IdP.",
+  "urlRegex": "^https://api\\.acme\\.test/",
+  "baseUrl": "https://api.acme.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

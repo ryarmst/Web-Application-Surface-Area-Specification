@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8WK6T090000000000000009",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Invoice number",
+  "description": "INV- plus eight digits; sequential.",
+  "kind": "string",
+  "pattern": "^INV-[0-9]{8}$",
+  "semantic": "identifier",
+  "tracking": "essential",
+  "examples": [
+    "INV-00012345"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

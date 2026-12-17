@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/role.json",
+  "id": "rol_01M8T0T3050000000000000005",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Librarian",
+  "description": "Maintains the catalogue.",
+  "entitlements": [
+    "book:read",
+    "book:write",
+    "book:notes"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

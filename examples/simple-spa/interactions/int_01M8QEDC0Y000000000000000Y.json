@@ -1,0 +1,76 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0Y000000000000000Y",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Delete user (admin)",
+  "description": "Permanently deletes a user account.",
+  "protocol": "rest",
+  "representation": {
+    "method": "DELETE",
+    "path": "/admin/users/{userId}",
+    "parameters": [
+      {
+        "name": "userId",
+        "in": "path",
+        "presence": "required",
+        "shapeRef": "shp_01M8QEDC0P000000000000000P",
+        "entityRef": "ent_01M8QEDC0G000000000000000G"
+      }
+    ]
+  },
+  "safety": "destructive",
+  "doNotFuzz": true,
+  "preconditions": {
+    "description": "Admin only.",
+    "rolesAnyOf": [
+      "rol_01M8QEDC070000000000000007"
+    ]
+  },
+  "group": "Administration",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1H000000000000001H",
+      "name": "Customer A",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "userId",
+          "literal": "usr_1002"
+        }
+      ],
+      "response": {
+        "status": 403
+      },
+      "disposition": "denied"
+    },
+    {
+      "id": "obs_01M8QEDC1J000000000000001J",
+      "name": "Admin deletes a throwaway user",
+      "stateRef": "st_01M8QEDC0E000000000000000E",
+      "inputs": [
+        {
+          "parameter": "userId",
+          "external": {
+            "prompt": "Id of a disposable user created for this test"
+          }
+        }
+      ],
+      "response": {
+        "status": 204
+      },
+      "outcomes": [
+        {
+          "effect": "delete",
+          "entityRef": "ent_01M8QEDC0G000000000000000G"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

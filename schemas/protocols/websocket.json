@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/websocket.json",
+  "title": "WebSocket Representation",
+  "description": "One WebSocket message type.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "pattern": "^/"
+    },
+    "subprotocol": {
+      "type": "string",
+      "minLength": 1
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "client-to-server",
+        "server-to-client",
+        "bidirectional"
+      ]
+    },
+    "messageName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "discriminator": {
+      "type": "object",
+      "properties": {
+        "bodyPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "bodyPath",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bodyPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "presence": {
+            "$ref": "../primitives/presence.json"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          },
+          "semantic": {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          "hints": {
+            "$ref": "../meta/insertion-hints.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "shapeRef"
+            ]
+          },
+          {
+            "required": [
+              "shape"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "path",
+    "direction",
+    "messageName"
+  ],
+  "additionalProperties": false
+}

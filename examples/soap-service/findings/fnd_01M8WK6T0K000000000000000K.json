@@ -1,0 +1,26 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8WK6T0K000000000000000K",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "DTDs rejected",
+  "description": "The XML parser refuses DOCTYPE declarations, so classic XXE payloads fail before entity expansion.",
+  "kind": "behavior",
+  "code": "xxe",
+  "targetRefs": [
+    "ifc_01M8WK6T020000000000000002"
+  ],
+  "state": "Requests containing a DOCTYPE get a soap:Client fault 'DOCTYPE is disallowed'.",
+  "status": "confirmed",
+  "evidence": [
+    "sha256:015b0d33391e18e87ccbcf81ccf61796e7895328551cd0bdc2cb83f45545e992"
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:015b0d33391e18e87ccbcf81ccf61796e7895328551cd0bdc2cb83f45545e992"
+    ]
+  }
+}

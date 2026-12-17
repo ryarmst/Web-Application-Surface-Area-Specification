@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/expression.json",
+  "title": "Runtime Expression",
+  "description": "A runtime expression. A string that starts with $ is a bare expression (e.g. $steps.login.outputs.token). Any other string is a template: {$expr} interpolates an expression, {{ is a literal {, and }} is a literal }. See docs/expressions.md.",
+  "type": "string",
+  "minLength": 1,
+  "examples": [
+    "$steps.login.outputs.token",
+    "Bearer {$session.token}",
+    "$secrets.acme-store/customer-a"
+  ]
+}

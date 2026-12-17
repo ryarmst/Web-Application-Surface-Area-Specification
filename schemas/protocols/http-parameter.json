@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/http-parameter.json",
+  "title": "HTTP Parameter",
+  "description": "A named value at an HTTP wire location, used by rest and document representations.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Parameter name. For path parameters, matches a {name} token in the path."
+    },
+    "in": {
+      "type": "string",
+      "enum": [
+        "path",
+        "query",
+        "header",
+        "cookie",
+        "body"
+      ]
+    },
+    "bodyPath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "For in=body: JSON Pointer, form field name, or multipart part name. Omit for the whole body."
+    },
+    "presence": {
+      "$ref": "../primitives/presence.json"
+    },
+    "repeatable": {
+      "type": "boolean",
+      "default": false
+    },
+    "shapeRef": {
+      "$ref": "../meta/ids.json#/$defs/shape",
+      "description": "Standalone Shape describing the value."
+    },
+    "shape": {
+      "$ref": "../kinds/inline-shape.json",
+      "description": "Inline Shape for a value used only here."
+    },
+    "semantic": {
+      "$ref": "../primitives/vocabulary-term.json"
+    },
+    "entityRef": {
+      "$ref": "../meta/ids.json#/$defs/entity"
+    },
+    "hints": {
+      "$ref": "../meta/insertion-hints.json"
+    },
+    "description": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "in"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "shapeRef"
+      ]
+    },
+    {
+      "required": [
+        "shape"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

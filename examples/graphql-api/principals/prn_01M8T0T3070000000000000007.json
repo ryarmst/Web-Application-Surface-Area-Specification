@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8T0T3070000000000000007",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Lena (librarian)",
+  "description": "Librarian test account.",
+  "roleRefs": [
+    "rol_01M8T0T3050000000000000005"
+  ],
+  "credential": {
+    "type": "api-key",
+    "secretRef": "bookshelf/librarian"
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

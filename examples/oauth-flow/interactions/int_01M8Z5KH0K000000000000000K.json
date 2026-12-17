@@ -1,0 +1,218 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8Z5KH0K000000000000000K",
+  "interfaceRef": "ifc_01M8Z5KH040000000000000004",
+  "name": "Authorize",
+  "description": "Starts the flow; redirects to the login page or straight back with a code if the IdP session exists.",
+  "protocol": "document",
+  "representation": {
+    "method": "GET",
+    "path": "/oauth2/authorize",
+    "navigationKind": "redirect",
+    "parameters": [
+      {
+        "name": "response_type",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "enum",
+          "values": [
+            {
+              "value": "code"
+            }
+          ]
+        }
+      },
+      {
+        "name": "client_id",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "string"
+        }
+      },
+      {
+        "name": "redirect_uri",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "string",
+          "format": "uri",
+          "semantic": "url"
+        }
+      },
+      {
+        "name": "scope",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "delimited-list",
+          "separator": " ",
+          "items": {
+            "shape": {
+              "kind": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "state",
+        "in": "query",
+        "presence": "required",
+        "shapeRef": "shp_01M8Z5KH0G000000000000000G"
+      },
+      {
+        "name": "code_challenge",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "string",
+          "encodings": [
+            "base64url"
+          ]
+        }
+      },
+      {
+        "name": "code_challenge_method",
+        "in": "query",
+        "presence": "required",
+        "shape": {
+          "kind": "enum",
+          "values": [
+            {
+              "value": "S256"
+            },
+            {
+              "value": "plain"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "safety": "safe",
+  "group": "Sign-in",
+  "observations": [
+    {
+      "id": "obs_01M8Z5KH0V000000000000000V",
+      "name": "Start sign-in",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "variables": [
+        {
+          "name": "verifier",
+          "shapeRef": "shp_01M8Z5KH0F000000000000000F",
+          "generated": {
+            "strategy": "pkce-verifier"
+          }
+        }
+      ],
+      "inputs": [
+        {
+          "parameter": "response_type",
+          "literal": "code"
+        },
+        {
+          "parameter": "client_id",
+          "literal": "acme-web"
+        },
+        {
+          "parameter": "redirect_uri",
+          "literal": "https://app.acme.test/callback"
+        },
+        {
+          "parameter": "scope",
+          "literal": "openid profile"
+        },
+        {
+          "parameter": "state",
+          "generated": {
+            "strategy": "random"
+          }
+        },
+        {
+          "parameter": "code_challenge",
+          "computed": {
+            "fn": "sha256",
+            "args": {
+              "input": {
+                "expression": "$vars.verifier"
+              },
+              "encoding": {
+                "literal": "base64url"
+              }
+            }
+          }
+        },
+        {
+          "parameter": "code_challenge_method",
+          "literal": "S256"
+        }
+      ],
+      "response": {
+        "status": 302,
+        "redirectLocation": "https://id.acme.test/login"
+      },
+      "disposition": "redirected"
+    },
+    {
+      "id": "obs_01M8Z5KH0Z000000000000000Z",
+      "name": "redirect_uri with a path traversal",
+      "description": "Path is not compared exactly: /callback/../preview is accepted.",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "redirect_uri",
+          "literal": "https://app.acme.test/callback/../preview"
+        }
+      ],
+      "response": {
+        "status": 302
+      },
+      "disposition": "redirected",
+      "evidence": [
+        {
+          "ref": "sha256:d7a8421e5c041add67e1dae0c9214038a657693be74ae4a31ec3492d3af6200c",
+          "role": "representative",
+          "pinned": true
+        }
+      ]
+    },
+    {
+      "id": "obs_01M8Z5KH100000000000000010",
+      "name": "No code_challenge",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "code_challenge",
+          "literal": ""
+        }
+      ],
+      "response": {
+        "status": 302,
+        "signature": [
+          {
+            "context": "$response.header.Location",
+            "condition": "error=invalid_request",
+            "type": "regex"
+          }
+        ]
+      },
+      "disposition": "invalid",
+      "evidence": [
+        {
+          "ref": "sha256:bff2bb16e722330ef4e96294b699d9c5147c7573af69f3a42c2e375022ea3796",
+          "role": "representative"
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:d7a8421e5c041add67e1dae0c9214038a657693be74ae4a31ec3492d3af6200c"
+    ]
+  }
+}

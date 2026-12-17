@@ -1,0 +1,109 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/object-types.json",
+  "name": "object-types",
+  "description": "WASMS object types: id prefix, schema, export folder, and parent reference. scripts/generate.mjs derives schemas/meta/ids.json from this file.",
+  "entries": [
+    {
+      "type": "application",
+      "prefix": "app",
+      "schema": "core/application.json",
+      "exportPath": "application.json"
+    },
+    {
+      "type": "targetScope",
+      "prefix": "tgt",
+      "schema": "core/target-scope.json",
+      "exportPath": "target-scopes",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "interface",
+      "prefix": "ifc",
+      "schema": "core/interface.json",
+      "exportPath": "interfaces",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "interaction",
+      "prefix": "int",
+      "schema": "core/interaction.json",
+      "exportPath": "interactions",
+      "parentRef": "interfaceRef"
+    },
+    {
+      "type": "observation",
+      "prefix": "obs",
+      "nested": true
+    },
+    {
+      "type": "shape",
+      "prefix": "shp",
+      "schema": "core/shape.json",
+      "exportPath": "shapes",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "entity",
+      "prefix": "ent",
+      "schema": "core/entity.json",
+      "exportPath": "entities",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "state",
+      "prefix": "st",
+      "schema": "core/state.json",
+      "exportPath": "states",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "context",
+      "prefix": "ctx",
+      "schema": "core/context.json",
+      "exportPath": "contexts",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "role",
+      "prefix": "rol",
+      "schema": "core/role.json",
+      "exportPath": "roles",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "principal",
+      "prefix": "prn",
+      "schema": "core/principal.json",
+      "exportPath": "principals",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "authScheme",
+      "prefix": "auth",
+      "schema": "core/auth-scheme.json",
+      "exportPath": "auth-schemes",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "workflow",
+      "prefix": "wf",
+      "schema": "workflows/workflow.json",
+      "exportPath": "workflows",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "control",
+      "prefix": "ctl",
+      "schema": "core/control.json",
+      "exportPath": "controls",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "finding",
+      "prefix": "fnd",
+      "schema": "core/finding.json",
+      "exportPath": "findings",
+      "parentRef": "applicationRef"
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "title": "Interaction",
+  "description": "One observed capability on an Interface: its wire representation and Observations of its behaviour.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    },
+    {
+      "$ref": "../meta/navigation.json"
+    },
+    {
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "rest"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../protocols/rest.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "graphql"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../protocols/graphql.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "soap"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../protocols/soap.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "document"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../protocols/document.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "websocket"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "properties": {
+          "representation": {
+            "$ref": "../protocols/websocket.json"
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/interaction.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/interaction"
+    },
+    "interfaceRef": {
+      "$ref": "../meta/ids.json#/$defs/interface",
+      "description": "Owning Interface."
+    },
+    "protocol": {
+      "$ref": "../protocols/protocol.json",
+      "description": "Must equal the Interface protocol."
+    },
+    "representation": {
+      "type": "object",
+      "description": "Wire representation; its schema is selected by protocol."
+    },
+    "safety": {
+      "type": "string",
+      "enum": [
+        "safe",
+        "state-changing",
+        "destructive",
+        "external-side-effect"
+      ],
+      "description": "Scanner guidance. destructive: deletes or irreversibly changes data. external-side-effect: sends email/SMS, charges money, calls third parties."
+    },
+    "doNotFuzz": {
+      "type": "boolean",
+      "description": "Automated tools must not mutate this Interaction's inputs."
+    },
+    "preconditions": {
+      "$ref": "precondition.json"
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "$ref": "observation.json"
+      }
+    },
+    "externalTests": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/external-test.json"
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "interfaceRef",
+    "protocol",
+    "representation"
+  ],
+  "unevaluatedProperties": false
+}

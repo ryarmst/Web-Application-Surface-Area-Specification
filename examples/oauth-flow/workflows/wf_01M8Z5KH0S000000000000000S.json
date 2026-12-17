@@ -1,0 +1,91 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+  "id": "wf_01M8Z5KH0S000000000000000S",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Sign in with Acme ID",
+  "description": "Authorization code flow with PKCE, ending with tokens for the API.",
+  "standardFlow": "oauth2-authorization-code",
+  "inputs": [
+    {
+      "name": "username",
+      "required": true
+    },
+    {
+      "name": "password",
+      "required": true
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "authorize",
+      "interactionRef": "int_01M8Z5KH0K000000000000000K",
+      "observationRef": "obs_01M8Z5KH0V000000000000000V",
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 302"
+        }
+      ],
+      "outputs": {
+        "verifier": "$vars.verifier",
+        "state": "$request.query.state"
+      }
+    },
+    {
+      "stepId": "login",
+      "description": "Observation outputs (code) become $steps.login.outputs.code.",
+      "interactionRef": "int_01M8Z5KH0M000000000000000M",
+      "observationRef": "obs_01M8Z5KH0W000000000000000W",
+      "contextRefs": [
+        "ctx_01M8Z5KH0D000000000000000D"
+      ],
+      "bindings": [
+        {
+          "target": "username",
+          "expression": "$inputs.username"
+        },
+        {
+          "target": "password",
+          "expression": "$inputs.password"
+        }
+      ],
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 302"
+        }
+      ]
+    },
+    {
+      "stepId": "callback",
+      "interactionRef": "int_01M8Z5KH0N000000000000000N",
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 302"
+        }
+      ]
+    },
+    {
+      "stepId": "token",
+      "interactionRef": "int_01M8Z5KH0P000000000000000P",
+      "observationRef": "obs_01M8Z5KH0X000000000000000X",
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 200"
+        }
+      ]
+    }
+  ],
+  "outputs": {
+    "accessToken": "$steps.token.outputs.accessToken",
+    "refreshToken": "$steps.token.outputs.refreshToken"
+  },
+  "producesStates": [
+    "st_01M8Z5KH0C000000000000000C"
+  ],
+  "group": "Sign-in",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

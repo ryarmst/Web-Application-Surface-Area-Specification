@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+  "id": "auth_01M8T0T3030000000000000003",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "API key header",
+  "description": "Static per-user key; no login flow.",
+  "type": "api-key",
+  "sessionIdentifiers": [
+    {
+      "location": "header",
+      "name": "X-Api-Key",
+      "valuePattern": "^rk_live_"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

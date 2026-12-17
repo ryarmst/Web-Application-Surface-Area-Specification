@@ -1,0 +1,32 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8WK6T070000000000000007",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Billing clerk",
+  "description": "Every request carries a UsernameToken for the service account.",
+  "roleRefs": [
+    "rol_01M8WK6T040000000000000004"
+  ],
+  "principalRef": "prn_01M8WK6T050000000000000005",
+  "authSchemeRef": "auth_01M8WK6T030000000000000003",
+  "request": {
+    "inputs": [
+      {
+        "location": "soap-header",
+        "name": "wsse:Security/wsse:UsernameToken/wsse:Username",
+        "literal": "svc-finance-test"
+      },
+      {
+        "location": "soap-header",
+        "name": "wsse:Security/wsse:UsernameToken/wsse:Password",
+        "expression": "$secrets.billing/svc-finance-test"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

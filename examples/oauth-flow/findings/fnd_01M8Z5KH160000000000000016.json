@@ -1,0 +1,36 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8Z5KH160000000000000016",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "redirect_uri path not matched exactly",
+  "description": "The IdP normalises dot segments after comparing the redirect_uri prefix, so codes can be delivered to other paths on app.acme.test (for example a page with an open redirect).",
+  "kind": "vulnerability",
+  "code": "open-redirect",
+  "targetRefs": [
+    "int_01M8Z5KH0K000000000000000K",
+    "auth_01M8Z5KH080000000000000008"
+  ],
+  "severity": "medium",
+  "status": "open",
+  "classifications": {
+    "cwe": [
+      "CWE-601"
+    ],
+    "owasp": [
+      "A01:2021"
+    ]
+  },
+  "remediation": "Register exact redirect URIs and compare them byte-for-byte.",
+  "evidence": [
+    "sha256:d7a8421e5c041add67e1dae0c9214038a657693be74ae4a31ec3492d3af6200c"
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:d7a8421e5c041add67e1dae0c9214038a657693be74ae4a31ec3492d3af6200c"
+    ]
+  }
+}

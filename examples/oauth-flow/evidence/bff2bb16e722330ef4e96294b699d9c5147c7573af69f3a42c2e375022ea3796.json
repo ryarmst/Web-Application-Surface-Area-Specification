@@ -1,0 +1,75 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:bff2bb16e722330ef4e96294b699d9c5147c7573af69f3a42c2e375022ea3796",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "GET",
+      "url": "https://id.acme.test/oauth2/authorize?response_type=code&client_id=acme-web&redirect_uri=https%3A%2F%2Fapp.acme.test%2Fcallback&scope=openid&state=xyz",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "id.acme.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [
+        {
+          "name": "response_type",
+          "value": "code"
+        },
+        {
+          "name": "client_id",
+          "value": "acme-web"
+        },
+        {
+          "name": "redirect_uri",
+          "value": "https://app.acme.test/callback"
+        },
+        {
+          "name": "scope",
+          "value": "openid"
+        },
+        {
+          "name": "state",
+          "value": "xyz"
+        }
+      ],
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "response": {
+      "status": 302,
+      "statusText": "Found",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/html"
+        },
+        {
+          "name": "Location",
+          "value": "https://app.acme.test/callback?error=invalid_request&error_description=code_challenge%20required&state=xyz"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 0,
+        "mimeType": "text/html",
+        "text": ""
+      },
+      "redirectURL": "https://app.acme.test/callback?error=invalid_request&error_description=code_challenge%20required&state=xyz",
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "source": "burp-import"
+}

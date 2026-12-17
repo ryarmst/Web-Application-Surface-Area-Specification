@@ -1,0 +1,10 @@
+{
+  "id": "acme:store:role:admin",
+  "name": "admin",
+  "description": "A back-office store administrator.",
+  "entitlements": [
+    "view-users",
+    "manage-products",
+    "view-orders"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8Z5KH040000000000000004",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "IdP pages",
+  "description": "Browser-facing authorize and login pages.",
+  "targetScopeRef": "tgt_01M8Z5KH010000000000000001",
+  "protocol": "document",
+  "authSchemeRefs": [
+    "auth_01M8Z5KH080000000000000008"
+  ],
+  "applicableStateRefs": [
+    "st_01M8Z5KH0B000000000000000B"
+  ],
+  "client": {
+    "framework": "server-rendered",
+    "contentSecurityPolicy": "frame-ancestors 'self'; default-src 'self'"
+  },
+  "technologies": [
+    {
+      "name": "keycloak"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

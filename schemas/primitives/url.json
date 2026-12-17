@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/url.json",
+  "title": "URL",
+  "description": "Absolute URL.",
+  "type": "string",
+  "format": "uri",
+  "minLength": 1
+}

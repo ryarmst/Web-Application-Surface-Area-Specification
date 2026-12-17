@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/application.json",
+  "title": "Application",
+  "description": "Root of a WASMS graph. Other documents point to it through applicationRef.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/application.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/application"
+    },
+    "technologies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "Registry: technologies."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "id"
+  ],
+  "unevaluatedProperties": false
+}

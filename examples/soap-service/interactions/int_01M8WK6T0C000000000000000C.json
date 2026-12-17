@@ -1,0 +1,90 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8WK6T0C000000000000000C",
+  "interfaceRef": "ifc_01M8WK6T020000000000000002",
+  "name": "VoidInvoice",
+  "description": "Cancel an unpaid invoice.",
+  "protocol": "soap",
+  "representation": {
+    "path": "/ws/BillingService",
+    "soapVersion": "1.1",
+    "soapAction": "urn:acme:billing:v2#VoidInvoice",
+    "operation": "VoidInvoice",
+    "namespace": "urn:acme:billing:v2",
+    "style": "document",
+    "parameters": [
+      {
+        "name": "invoiceNumber",
+        "in": "soap-body",
+        "elementPath": "invoiceNumber",
+        "shapeRef": "shp_01M8WK6T090000000000000009",
+        "entityRef": "ent_01M8WK6T080000000000000008"
+      },
+      {
+        "name": "reason",
+        "in": "soap-body",
+        "elementPath": "reason",
+        "shape": {
+          "kind": "string"
+        }
+      }
+    ]
+  },
+  "safety": "destructive",
+  "doNotFuzz": true,
+  "observations": [
+    {
+      "id": "obs_01M8WK6T0H000000000000000H",
+      "name": "Clerk voids a test invoice",
+      "stateRef": "st_01M8WK6T070000000000000007",
+      "inputs": [
+        {
+          "parameter": "invoiceNumber",
+          "external": {
+            "prompt": "An invoice created for testing"
+          }
+        },
+        {
+          "parameter": "reason",
+          "literal": "test"
+        }
+      ],
+      "response": {
+        "status": 200
+      },
+      "outcomes": [
+        {
+          "effect": "update",
+          "entityRef": "ent_01M8WK6T080000000000000008"
+        }
+      ],
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8WK6T0J000000000000000J",
+      "name": "No Security header",
+      "stateRef": "st_01M8WK6T060000000000000006",
+      "inputs": [
+        {
+          "parameter": "invoiceNumber",
+          "literal": "INV-00012345"
+        },
+        {
+          "parameter": "reason",
+          "literal": "test"
+        }
+      ],
+      "response": {
+        "status": 500
+      },
+      "disposition": "denied"
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl#VoidInvoice"
+  }
+}

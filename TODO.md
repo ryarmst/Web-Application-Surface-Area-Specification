@@ -1,56 +1,28 @@
 # TODO
 
-Future work for WASMS. Not scheduled; listed to guide design continuity.
+The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). This list tracks what is open.
 
-## Tooling
+## Done in 0.6 (M0–M4)
 
-- [ ] CLI: `wasms validate` for a multi-file application graph
-- [ ] CLI: `wasms lint` for unresolved refs, Shape rules, and path parameters
-- [ ] CLI: `wasms scaffold` for application / interface / interaction templates
-- [ ] Editor JSON Schema association / catalog for autocomplete
-- [ ] Resolver that follows Reference `id` + optional `uri`
+- [x] Spec 0.6 structure and behaviour (ids, refs, `$schema`, provenance, protocols, Observations, sessions, Auth Schemes, Controls, Findings, evidence)
+- [x] Registries and generated schema artifacts with a CI staleness check
+- [x] Examples: Acme Store SPA, GraphQL, SOAP, OAuth authorization code
+- [x] `@wasms/core` and the `wasms` CLI (validate, lint, matrix, index, migrate, new-id, rules)
+- [x] Lint rule spec with ids; ADRs; CHANGELOG; CI workflow
+- [x] REST transformer and explorer on the 0.6 model
+- [x] Git remote (GitHub)
 
-## Protocol representations
+## Open
 
-- [ ] Expand GraphQL representation (document, variables, selection sets as observed)
-- [ ] Expand WebSocket message model (types, routing keys, correlation)
-- [ ] SOAP representation
-- [ ] Salesforce Aura representation
-- [ ] Generic RPC representation guidelines
-- [ ] Browser/document representation for navigation and form posts
+- [ ] Publish schemas at `https://wasms.dev/schemas/0.6/` (the URLs are ids today, not hosted)
+- [ ] Check the hand-written TypeScript types against the schemas automatically (ADR 0020)
+- [ ] Explorer: compose GraphQL and SOAP requests
+- [ ] Lint: per-Interaction authorization coverage (today `WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 
-## Core model
+## Next milestones
 
-- [x] First-class **Workflow** objects (Arazzo-inspired steps over Interaction ids) — added in 0.3.0
-- [x] First-class **Role** / **Principal** objects with ownership — added in 0.3.0
-- [ ] Explicit **Relationship** objects with confidence/conditions metadata
-- [ ] Evidence store backing Observation `examples` refs (captured request/response and message exchanges)
-- [ ] Stronger data-flow edges derived from shared `shapeRef` values
-- [ ] Authorization-matrix report derived from State `roleRefs` + Observation `disposition`
-- [ ] Package/profile metadata on Application (owners, classification)
-
-## Libraries and registry
-
-- [ ] Seed Technology library documents
-- [ ] Shared Finding name/state vocabularies (CORS, CSRF, cache, …)
-- [ ] Object registry / knowledge graph storage
-- [ ] Global resolution of `library:*` identifiers
-
-## Automation
-
-- [ ] Workflow executor: resolve runtime expressions, run steps, evaluate criteria and branching
-- [ ] Secure credential storage / resolution for `Principal.credential.secretRef`
-- [x] Proof-of-concept REST Interaction → raw HTTP transformer
-- [ ] Production transformer: Shape-aware serialization, expression evaluation, and multi-file graph resolution
-- [ ] Parameter generation from Shapes and `${variable}` providers
-- [ ] Session handling for authenticated sequences via Workflows that `producesStates`
-- [ ] Security scan drivers consuming Findings + Interactions + `standardFlow` labels
-- [ ] Import helpers inspired by OpenAPI (one-way, lossy, explicit)
-
-## Documentation and examples
-
-- [x] End-to-end fictional SPA Application under `examples/simple-spa`
-- [x] Static graph explorer, request composer, and guided tutorial
-- [x] Browser loader for multi-file graphs by object id (explorer); URI-based folder resolution still open
-- [ ] Mapping cookbook (auth code flows, file upload, SSE, …)
-- [ ] Versioning and compatibility policy for 0.5.0 and later
+- [ ] **M5** SQLite store with revisions; lossless JSON import/export; evidence store with retention and purge; automatic verification by replay and corroboration; optional changeset review queue; HAR/Burp XML importer; OpenAPI import and export
+- [ ] **M6** MCP server with query and validated write tools
+- [ ] **M7** Explorer becomes the editor, with an API server
+- [ ] **M8** Burp Montoya extension
+- [ ] **Later** Orchestrator; decide whether TestCases and a check registry belong in the spec

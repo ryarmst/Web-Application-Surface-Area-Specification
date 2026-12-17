@@ -1,0 +1,48 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8WK6T020000000000000002",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "BillingService",
+  "description": "SOAP 1.1 document/literal service.",
+  "targetScopeRef": "tgt_01M8WK6T010000000000000001",
+  "protocol": "soap",
+  "protocolConfig": {
+    "wsdl": "https://billing.acme-corp.test/ws/BillingService?wsdl"
+  },
+  "authSchemeRefs": [
+    "auth_01M8WK6T030000000000000003"
+  ],
+  "applicableStateRefs": [
+    "st_01M8WK6T060000000000000006",
+    "st_01M8WK6T070000000000000007"
+  ],
+  "defaultSignatures": {
+    "denied": [
+      {
+        "condition": "$statusCode == 500"
+      },
+      {
+        "context": "$response.body",
+        "condition": "//*[local-name()='faultcode'] = 'wsse:FailedAuthentication'",
+        "type": "xpath"
+      }
+    ],
+    "invalid": [
+      {
+        "condition": "$statusCode == 500"
+      },
+      {
+        "context": "$response.body",
+        "condition": "//*[local-name()='faultcode'] = 'soap:Client'",
+        "type": "xpath"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8Z5KH070000000000000007",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Resource API",
+  "description": "Profile API protected by bearer tokens.",
+  "targetScopeRef": "tgt_01M8Z5KH030000000000000003",
+  "protocol": "rest",
+  "authSchemeRefs": [
+    "auth_01M8Z5KH080000000000000008"
+  ],
+  "applicableStateRefs": [
+    "st_01M8Z5KH0B000000000000000B",
+    "st_01M8Z5KH0C000000000000000C"
+  ],
+  "defaultSignatures": {
+    "denied": [
+      {
+        "condition": "$statusCode == 401"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

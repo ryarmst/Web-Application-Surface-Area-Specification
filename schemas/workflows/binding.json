@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/workflows/binding.json",
+  "title": "Binding",
+  "description": "Supplies a value to a target parameter, Observation Variable, or body path of a step's Interaction or nested Workflow input.",
+  "type": "object",
+  "properties": {
+    "target": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Parameter name, Variable name, Workflow input name, or body path."
+    },
+    "description": {
+      "type": "string"
+    },
+    "literal": {
+      "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
+      "$ref": "../primitives/json-value.json"
+    },
+    "expression": {
+      "$ref": "../primitives/expression.json",
+      "description": "A runtime expression or template (docs/expressions.md)."
+    },
+    "computed": {
+      "type": "object",
+      "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
+      "properties": {
+        "fn": {
+          "type": "string",
+          "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "literal": {
+                "$ref": "../primitives/json-value.json"
+              },
+              "expression": {
+                "$ref": "../primitives/expression.json"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "literal"
+                ]
+              },
+              {
+                "required": [
+                  "expression"
+                ]
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "fn"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "target"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "literal"
+      ]
+    },
+    {
+      "required": [
+        "expression"
+      ]
+    },
+    {
+      "required": [
+        "computed"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

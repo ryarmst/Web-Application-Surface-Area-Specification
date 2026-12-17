@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/slug.json",
+  "title": "Slug",
+  "description": "Human-readable kebab-case label. Display and search only; never used as a reference.",
+  "type": "string",
+  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+  "maxLength": 128
+}

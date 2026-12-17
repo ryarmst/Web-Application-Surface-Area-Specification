@@ -1,0 +1,66 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:753941ff9d565d2207798a1bc34608d8aae65f73b33f6b572aa8100cc56dd937",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://graphql.bookshelf.test/graphql",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "graphql.bookshelf.test"
+        },
+        {
+          "name": "X-Api-Key",
+          "value": "[REDACTED]"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "application/json",
+        "text": "{\"operationName\":\"AddBook\",\"query\":\"mutation AddBook($input: BookInput!) { addBook(input: $input) { id } }\",\"variables\":{\"input\":{\"title\":\"Dune\"}}}"
+      },
+      "headersSize": -1,
+      "bodySize": 147
+    },
+    "response": {
+      "status": 200,
+      "statusText": "OK",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 118,
+        "mimeType": "application/json",
+        "text": "{\"data\":{\"addBook\":null},\"errors\":[{\"message\":\"Not authorized\",\"path\":[\"addBook\"],\"extensions\":{\"code\":\"FORBIDDEN\"}}]}"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 118
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "redactions": [
+    {
+      "location": "request-header",
+      "name": "X-Api-Key",
+      "reason": "credential header"
+    }
+  ],
+  "pinned": true,
+  "source": "burp-import"
+}

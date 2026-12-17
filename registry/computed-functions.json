@@ -1,0 +1,79 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "computed-functions",
+  "description": "Functions for computed values. Engines may add x- functions.",
+  "entries": [
+    {
+      "term": "extract",
+      "description": "Extract a value from an earlier response.",
+      "parameters": {
+        "from": "expression selecting the source (e.g. $steps.page.response.body)",
+        "path": "JSON Pointer, XPath, or header name",
+        "regex": "optional regex; group 1 is the value"
+      }
+    },
+    {
+      "term": "hmac",
+      "description": "HMAC of a message.",
+      "parameters": {
+        "algorithm": "sha256 | sha1 | sha512",
+        "key": "expression, usually $secrets.<handle>",
+        "message": "expression, e.g. $request.body",
+        "encoding": "hex | base64"
+      }
+    },
+    {
+      "term": "sha256",
+      "description": "SHA-256 digest.",
+      "parameters": {
+        "input": "expression",
+        "encoding": "hex | base64 | base64url"
+      }
+    },
+    {
+      "term": "base64",
+      "description": "Base64-encode a value.",
+      "parameters": {
+        "input": "expression",
+        "variant": "standard | url"
+      }
+    },
+    {
+      "term": "url-encode",
+      "description": "Percent-encode a value.",
+      "parameters": {
+        "input": "expression"
+      }
+    },
+    {
+      "term": "now",
+      "description": "Current time.",
+      "aliases": [
+        "timestamp"
+      ],
+      "parameters": {
+        "format": "unix | unix-ms | iso8601"
+      }
+    },
+    {
+      "term": "uuid",
+      "description": "Random UUID v4.",
+      "parameters": {}
+    },
+    {
+      "term": "random",
+      "description": "Random string.",
+      "parameters": {
+        "length": "integer",
+        "alphabet": "hex | alnum | digits"
+      }
+    },
+    {
+      "term": "concat",
+      "description": "Concatenate values.",
+      "parameters": {
+        "parts": "array of expressions or literals"
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8Z5KH0B000000000000000B",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Anonymous",
+  "description": "No IdP session, no tokens.",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

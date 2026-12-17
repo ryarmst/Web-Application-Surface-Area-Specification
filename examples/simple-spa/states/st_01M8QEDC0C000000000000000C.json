@@ -1,0 +1,48 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8QEDC0C000000000000000C",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Customer A",
+  "description": "Signed in as Alice.",
+  "roleRefs": [
+    "rol_01M8QEDC060000000000000006"
+  ],
+  "principalRef": "prn_01M8QEDC080000000000000008",
+  "authSchemeRef": "auth_01M8QEDC050000000000000005",
+  "establishedBy": {
+    "workflowRef": "wf_01M8QEDC110000000000000011",
+    "bindings": [
+      {
+        "target": "username",
+        "literal": "alice@acme-store.test"
+      },
+      {
+        "target": "password",
+        "expression": "$secrets.acme-store/customer-a"
+      }
+    ]
+  },
+  "session": {
+    "expiresAfterSeconds": 3600,
+    "reauthenticateOn": [
+      {
+        "condition": "$statusCode == 401"
+      }
+    ]
+  },
+  "request": {
+    "inputs": [
+      {
+        "location": "header",
+        "name": "Authorization",
+        "expression": "Bearer {$session.accessToken}"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/workflows/workflow-step.json",
+  "title": "Workflow Step",
+  "description": "One step: invokes an Interaction or nested Workflow, binds values, checks success, extracts outputs, and may branch.",
+  "type": "object",
+  "properties": {
+    "stepId": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "interactionRef": {
+      "$ref": "../meta/ids.json#/$defs/interaction"
+    },
+    "workflowRef": {
+      "$ref": "../meta/ids.json#/$defs/workflow"
+    },
+    "observationRef": {
+      "$ref": "../meta/ids.json#/$defs/observation",
+      "description": "Observation this step is expected to reproduce; its response signature and disposition become the success expectation."
+    },
+    "stateRef": {
+      "$ref": "../meta/ids.json#/$defs/state",
+      "description": "State the step runs as."
+    },
+    "contextRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/context"
+      },
+      "uniqueItems": true
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "binding.json"
+      }
+    },
+    "successCriteria": {
+      "type": "array",
+      "items": {
+        "$ref": "criterion.json"
+      }
+    },
+    "onSuccess": {
+      "type": "array",
+      "items": {
+        "$ref": "action.json"
+      }
+    },
+    "onFailure": {
+      "type": "array",
+      "items": {
+        "$ref": "action.json"
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Named values extracted from this step, each an expression.",
+      "additionalProperties": {
+        "$ref": "../primitives/expression.json"
+      }
+    }
+  },
+  "required": [
+    "stepId"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "interactionRef"
+      ]
+    },
+    {
+      "required": [
+        "workflowRef"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

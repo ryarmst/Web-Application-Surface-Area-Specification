@@ -1,0 +1,130 @@
+// Interaction signatures (docs/protocols.md#interaction-identity): the canonical
+// key that decides whether two requests are the same Interaction.
+import type {
+  DocumentRepresentation,
+  GraphqlRepresentation,
+  Interaction,
+  RestRepresentation,
+  SoapRepresentation,
+  WebsocketRepresentation,
+} from "./types.js";
+
+/** Lowercase type/subtype with parameters (charset, boundary…) removed. */
+export function normalizeContentType(contentType: string | undefined): string | undefined {
+  if (!contentType) return undefined;
+  const base = contentType.split(";")[0]!.trim().toLowerCase();
+  return base || undefined;
+}
+
+/** Path template with parameter names erased, so /users/{id} and /users/{userId} match. */
+export function normalizePathTemplate(path: string): string {
+  const clean = path.split("?")[0]!.replace(/\/+$/, "") || "/";
+  return clean.replace(/\{[^}]*\}/g, "{}");
+}
+
+function restSignature(rep: RestRepresentation): string {
+  const hasBody = (rep.parameters ?? []).some((p) => p.in === "body");
+  const parts = ["rest", rep.method.toUpperCase(), normalizePathTemplate(rep.path)];
+  if (hasBody) parts.push(normalizeContentType(rep.requestContentType) ?? "");
+  if (rep.discriminator) parts.push(`${rep.discriminator.in}:${rep.discriminator.nameOrPath}=${rep.discriminator.value}`);
+  return parts.join(" ");
+}
+
+export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation">): string {
+  const rep = interaction.representation;
+  switch (interaction.protocol) {
+    case "rest":
+      return restSignature(rep as RestRepresentation);
+    case "document": {
+      const d = rep as DocumentRepresentation;
+      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind].join(" ");
+    }
+    case "graphql": {
+      const g = rep as GraphqlRepresentation;
+      return ["graphql", normalizePathTemplate(g.path), g.operationType, g.operationName ?? g.documentHash ?? ""].join(" ");
+    }
+    case "soap": {
+      const s = rep as SoapRepresentation;
+      return ["soap", normalizePathTemplate(s.path), s.soapAction ?? "", `{${s.namespace}}${s.operation}`].join(" ");
+    }
+    case "websocket": {
+      const w = rep as WebsocketRepresentation;
+      const disc = w.discriminator ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
+      return ["websocket", normalizePathTemplate(w.path), w.direction, w.messageName, disc].join(" ").trim();
+    }
+    default:
+      return `${interaction.protocol} ${canonicalJson(rep)}`;
+  }
+}
+
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+}
+
+// ----- path-template inference (used by importers) -----
+
+export interface InferredSegment {
+  /** Parameter name for a variable segment, e.g. userId. */
+  name: string;
+  kind: "integer" | "uuid" | "ulid" | "hex" | "token" | "email";
+  value: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
+const HEX = /^[0-9a-f]{16,}$/i;
+const INTEGER = /^\d+$/;
+const EMAIL = /^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/;
+
+function segmentKind(segment: string): InferredSegment["kind"] | undefined {
+  const s = decodeURIComponent(segment);
+  if (INTEGER.test(s)) return "integer";
+  if (UUID.test(s)) return "uuid";
+  if (ULID_RE.test(s)) return "ulid";
+  if (HEX.test(s)) return "hex";
+  if (EMAIL.test(s)) return "email";
+  // High-entropy mixed tokens: long, mixes letters and digits, no word-like structure.
+  if (s.length >= 20 && /[0-9]/.test(s) && /[A-Za-z]/.test(s) && !/[-_.]{2,}/.test(s)) return "token";
+  // Short ids that mix a prefix and digits, e.g. usr_1001 or ord-42.
+  if (/^[A-Za-z]{1,6}[_-]?\d{2,}$/.test(s)) return "token";
+  return undefined;
+}
+
+function singular(word: string): string {
+  if (/ies$/i.test(word)) return word.slice(0, -3) + "y";
+  if (/(ss|us)$/i.test(word)) return word;
+  if (/s$/i.test(word)) return word.slice(0, -1);
+  return word;
+}
+
+function camel(word: string): string {
+  return word.replace(/[-_.]+([a-z0-9])/gi, (_, c: string) => c.toUpperCase()).replace(/^[A-Z]/, (c) => c.toLowerCase());
+}
+
+/**
+ * Infer a path template from a concrete path: /users/123/orders/9f3c… ->
+ * /users/{userId}/orders/{orderId}. Names come from the preceding segment.
+ */
+export function inferPathTemplate(path: string): { template: string; parameters: InferredSegment[] } {
+  const segments = path.split("?")[0]!.split("/");
+  const parameters: InferredSegment[] = [];
+  const used = new Set<string>();
+  const out = segments.map((seg, i) => {
+    if (!seg) return seg;
+    const kind = segmentKind(seg);
+    if (!kind) return seg;
+    const prev = segments[i - 1];
+    let base = prev && !segmentKind(prev) ? `${camel(singular(prev))}Id` : "id";
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base}${n}`;
+    used.add(name);
+    parameters.push({ name, kind, value: decodeURIComponent(seg) });
+    return `{${name}}`;
+  });
+  return { template: out.join("/") || "/", parameters };
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8T0T30F000000000000000F",
+  "interfaceRef": "ifc_01M8T0T3020000000000000002",
+  "name": "GetBook",
+  "description": "Fetch one book by id.",
+  "protocol": "graphql",
+  "representation": {
+    "path": "/graphql",
+    "method": "POST",
+    "operationType": "query",
+    "operationName": "GetBook",
+    "document": "query GetBook($id: ID!) { book(id: $id) { id title isbn internalNotes } }",
+    "variables": [
+      {
+        "name": "id",
+        "presence": "required",
+        "shapeRef": "shp_01M8T0T30C000000000000000C",
+        "entityRef": "ent_01M8T0T30B000000000000000B"
+      }
+    ],
+    "requestContentType": "application/json"
+  },
+  "safety": "safe",
+  "observations": [
+    {
+      "id": "obs_01M8T0T30K000000000000000K",
+      "name": "Reader",
+      "stateRef": "st_01M8T0T3090000000000000009",
+      "inputs": [
+        {
+          "parameter": "id",
+          "literal": "Qm9vazox"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8T0T30D000000000000000D"
+        }
+      },
+      "fieldAccess": {
+        "response": [
+          {
+            "path": "/data/book/title",
+            "observed": "present"
+          },
+          {
+            "path": "/data/book/internalNotes",
+            "observed": "absent",
+            "description": "Resolver returns null and adds a FORBIDDEN error for this field only."
+          }
+        ]
+      },
+      "disposition": "partial"
+    },
+    {
+      "id": "obs_01M8T0T30M000000000000000M",
+      "name": "Librarian",
+      "stateRef": "st_01M8T0T30A000000000000000A",
+      "inputs": [
+        {
+          "parameter": "id",
+          "literal": "Qm9vazox"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8T0T30D000000000000000D"
+        }
+      },
+      "fieldAccess": {
+        "response": [
+          {
+            "path": "/data/book/internalNotes",
+            "observed": "present"
+          }
+        ]
+      },
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8T0T30N000000000000000N",
+      "name": "Anonymous",
+      "stateRef": "st_01M8T0T3080000000000000008",
+      "inputs": [
+        {
+          "parameter": "id",
+          "literal": "Qm9vazox"
+        }
+      ],
+      "response": {
+        "status": 200
+      },
+      "fieldAccess": {
+        "response": [
+          {
+            "path": "/data/book/internalNotes",
+            "observed": "absent"
+          }
+        ]
+      },
+      "disposition": "partial"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

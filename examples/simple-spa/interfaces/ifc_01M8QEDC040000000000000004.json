@@ -1,0 +1,45 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8QEDC040000000000000004",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "REST API",
+  "description": "JSON API used by the SPA.",
+  "targetScopeRef": "tgt_01M8QEDC020000000000000002",
+  "protocol": "rest",
+  "protocolConfig": {
+    "openapi": "https://api.acme-store.test/openapi.yaml"
+  },
+  "authSchemeRefs": [
+    "auth_01M8QEDC050000000000000005"
+  ],
+  "applicableStateRefs": [
+    "st_01M8QEDC0B000000000000000B",
+    "st_01M8QEDC0C000000000000000C",
+    "st_01M8QEDC0D000000000000000D",
+    "st_01M8QEDC0E000000000000000E"
+  ],
+  "defaultSignatures": {
+    "denied": [
+      {
+        "condition": "$statusCode == 403"
+      }
+    ],
+    "not-found": [
+      {
+        "condition": "$statusCode == 404"
+      }
+    ]
+  },
+  "technologies": [
+    {
+      "name": "express"
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "openapi.yaml"
+  }
+}

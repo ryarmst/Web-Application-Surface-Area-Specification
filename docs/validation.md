@@ -1,54 +1,63 @@
 # Validation
 
-WASMS validation has three layers.
+A graph is checked in two layers. JSON Schema checks each document's structure; the linter checks the graph as a whole and reports how complete it is.
 
-## 1. Validate each document
+```bash
+wasms validate examples/simple-spa
+```
 
-All schemas use JSON Schema Draft 2020-12. Register every schema by its absolute `$id` before validating documents. Relative `$ref` values resolve against `$id`, not the local file path.
+```bash
+wasms lint examples/simple-spa --level scan-ready
+```
 
-Ordinary documents validate against their object schema, such as `schemas/core/application.json`.
+`wasms validate` exits with status 1 if any document or exchange fails its schema. `wasms lint` also runs schema validation and exits with status 1 only when it finds errors.
 
-## 2. Validate Shapes by Kind
+## Schemas
 
-A Shape selects its schema through `kind`:
+All schemas use JSON Schema Draft 2020-12 and live under `schemas/`, with `$id` URLs of the form `https://wasms.dev/schemas/0.6/<path>`. Relative `$ref`s resolve against `$id`, so register every schema by `$id` before validating. `schemas/wasms.json` lists them all and maps document types to their schemas.
 
-1. Read the Shape's `kind` URL.
-2. Resolve it to a schema in `schemas/kinds/`.
-3. Validate the Shape against that schema.
-4. Repeat for each inline child Shape.
+A document must name the schema for its type in `$schema` (an `int_` id needs `core/interaction.json`). Interactions dispatch their `representation` on `protocol`; Shapes dispatch on `kind` through the generated `schemas/kinds/shape.json`.
 
-`shape-base.json` is shared support. It is not a valid Kind.
+Schemas check structure only. A document needs its id, `$schema`, parent reference, `name`, `provenance` and its discriminator (`protocol`, `kind`, `type`); `description` and Observations are optional. Imports and drafts therefore always validate, and completeness is the linter's job ([ADR 0012](decisions/0012-schema-validity-and-lint-tiers.md)).
 
-Standalone Shapes require `id`. Inline Shapes must not have one. These context rules require linting.
+### Generated files
 
-## 3. Lint the graph
+`scripts/generate.mjs` builds the id patterns (`schemas/meta/ids.json`), the Shape dispatcher, the catalog and the schema and registry modules embedded in `@wasms/core`. Run it after changing a schema, a Kind or a registry:
 
-JSON Schema cannot validate cross-document links. The complete rule list is in `schemas/linter-rules.txt`.
+```bash
+npm run generate
+```
 
-Important graph checks include:
+CI runs `npm run generate:check` and fails if a generated file is stale.
 
-- every Reference and bare `*Ref` resolves to the expected object
-- every `shapeRef` resolves to a standalone Shape
-- every `encodingRef` resolves under `registry/encodings/`
-- an Input has `parameter` or `shapeRef`
-- when an Input has both, its Shape matches the parameter's Shape
-- REST path tokens and path parameters match
-- REST path parameters use `presence: "required"`
-- Interface and Interaction `formType` values match
-- Observation Variables match `${name}` placeholders
-- runtime expressions and Workflow bindings resolve
-- Role, Principal, State, and ownership links resolve
+## Lint
 
-Shape reference cycles are allowed. Report them so executors can apply a depth limit.
+The linter reports findings at three levels:
 
-## Tracking
+| Level | Meaning |
+| --- | --- |
+| `error` | The graph is broken: unresolved references, duplicate ids or signatures, path tokens without parameters, invalid expressions, secrets recorded as literals. |
+| `mapped` | Usable but incomplete for people: missing descriptions, unregistered vocabulary, unverified inferences. |
+| `scan-ready` | What automated testing still needs: Observations, denied signatures, a way to authenticate each State, safety levels, untested States. |
 
-- Never store observed values for a Shape with `tracking: "secret"`.
-- Warn when an inline Shape uses `tracking: "essential"` because it has no id for storage.
-- `tracking` belongs on Shapes, not Entities.
+Every rule has an id (`WASMS-L001`…) and is described in [lint-rules.md](lint-rules.md). `wasms rules` prints the list.
 
-## Executability
+## Authorization matrix
 
-A required parameter is executable when a caller can obtain its value from an Input literal, Variable provider, runtime expression, State Input, Shape value, or Workflow binding.
+```bash
+wasms matrix examples/simple-spa
+```
 
-Missing workflow-produced values are not schema errors. Report them as unresolved execution requirements.
+prints Interactions against States, with the observed dispositions in each cell, `UNTESTED` for applicable States with no Observation and `-` for States that do not apply. The explorer shows the same matrix.
+
+## In code
+
+```ts
+import { Graph, lintGraph, validateDocument } from "@wasms/core";
+import { loadFolder } from "@wasms/core/node";
+
+const { graph } = await loadFolder("examples/simple-spa");
+const errors = lintGraph(graph, { level: "error" });
+```
+
+`validateDocument(doc)` returns `{valid, errors}` with a JSON Pointer path and message per error.

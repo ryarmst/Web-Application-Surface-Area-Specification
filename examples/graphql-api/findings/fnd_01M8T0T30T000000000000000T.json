@@ -1,0 +1,26 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8T0T30T000000000000000T",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Introspection disabled",
+  "description": "The schema cannot be downloaded; operations were mapped from client traffic.",
+  "kind": "behavior",
+  "code": "graphql-introspection",
+  "targetRefs": [
+    "ifc_01M8T0T3020000000000000002"
+  ],
+  "state": "__schema queries are rejected with GRAPHQL_VALIDATION_FAILED.",
+  "status": "confirmed",
+  "evidence": [
+    "sha256:5afb8001ba8cb0712c1f75a6560bb78e889b93b0738fd0c07a86e869fe68ec6a"
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:5afb8001ba8cb0712c1f75a6560bb78e889b93b0738fd0c07a86e869fe68ec6a"
+    ]
+  }
+}

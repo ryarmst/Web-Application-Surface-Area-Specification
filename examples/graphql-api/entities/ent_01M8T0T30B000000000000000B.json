@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/entity.json",
+  "id": "ent_01M8T0T30B000000000000000B",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Book",
+  "description": "A catalogue entry.",
+  "fields": [
+    {
+      "name": "id",
+      "shapeRef": "shp_01M8T0T30C000000000000000C"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

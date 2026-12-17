@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/client.json",
+  "title": "Client Block",
+  "description": "What the browser side of an HTML-serving (document) Interface does.",
+  "type": "object",
+  "properties": {
+    "framework": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g. react, angular, server-rendered."
+    },
+    "contentSecurityPolicy": {
+      "type": "string"
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "requiresStateRefs": {
+            "type": "array",
+            "items": {
+              "$ref": "../meta/ids.json#/$defs/state"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "storage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "type": "string",
+            "enum": [
+              "localStorage",
+              "sessionStorage",
+              "indexedDB",
+              "cookie",
+              "memory"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape"
+          },
+          "semantic": {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "area",
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "messageListeners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "originCheck": {
+            "type": "string",
+            "enum": [
+              "strict",
+              "wildcard",
+              "none",
+              "unknown"
+            ]
+          },
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Script and handler where it was found."
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "originCheck"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "e.g. innerHTML, eval, location, document.write (registry: sink-types)."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where tainted data comes from, e.g. location.hash."
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "bundles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hash": {
+            "$ref": "../primitives/evidence-ref.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "interfaceRef": {
+            "$ref": "../meta/ids.json#/$defs/interface"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interfaceRef"
+        ],
+        "additionalProperties": false
+      },
+      "description": "API Interfaces the client code calls."
+    }
+  },
+  "additionalProperties": false
+}

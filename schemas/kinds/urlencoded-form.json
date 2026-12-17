@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/urlencoded-form.json",
+  "title": "URL-encoded Form Shape",
+  "description": "application/x-www-form-urlencoded fields.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "urlencoded-form"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "shape-base.json#/$defs/childEntry"
+      }
+    },
+    "keyStyle": {
+      "type": "string",
+      "enum": [
+        "flat",
+        "bracket",
+        "bracket-indexed",
+        "bracket-empty",
+        "dot",
+        "slash",
+        "colon"
+      ],
+      "default": "flat"
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "fields"
+  ]
+}

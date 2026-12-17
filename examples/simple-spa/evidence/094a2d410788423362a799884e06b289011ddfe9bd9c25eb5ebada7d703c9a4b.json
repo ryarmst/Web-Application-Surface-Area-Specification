@@ -1,0 +1,62 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "GET",
+      "url": "https://api.acme-store.test/orders/7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "api.acme-store.test"
+        },
+        {
+          "name": "Authorization",
+          "value": "[REDACTED]"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "response": {
+      "status": 404,
+      "statusText": "Not Found",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 21,
+        "mimeType": "application/json",
+        "text": "{\"error\":\"not_found\"}"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 21
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "redactions": [
+    {
+      "location": "request-header",
+      "name": "Authorization",
+      "reason": "credential header"
+    }
+  ],
+  "pinned": true,
+  "source": "burp-import"
+}

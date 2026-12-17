@@ -1,0 +1,99 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0V000000000000000V",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Update my profile",
+  "description": "Partial update of the signed-in user's profile.",
+  "protocol": "rest",
+  "representation": {
+    "method": "PATCH",
+    "path": "/me",
+    "requestContentType": "application/json",
+    "parameters": [
+      {
+        "name": "displayName",
+        "in": "body",
+        "bodyPath": "/displayName",
+        "presence": "optional",
+        "shape": {
+          "kind": "string",
+          "maxLength": 80,
+          "semantic": "display-name"
+        },
+        "hints": {
+          "reflected": true
+        }
+      },
+      {
+        "name": "role",
+        "in": "body",
+        "bodyPath": "/role",
+        "presence": "optional",
+        "shape": {
+          "kind": "enum",
+          "semantic": "role",
+          "values": [
+            {
+              "value": "customer"
+            },
+            {
+              "value": "admin"
+            }
+          ]
+        },
+        "description": "Not in the OpenAPI document; tried for mass assignment."
+      }
+    ]
+  },
+  "safety": "state-changing",
+  "group": "Account",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1A000000000000001A",
+      "name": "Customer A tries to become admin",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "displayName",
+          "literal": "Alice A."
+        },
+        {
+          "parameter": "role",
+          "literal": "admin"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8QEDC0R000000000000000R"
+        }
+      },
+      "fieldAccess": {
+        "request": [
+          {
+            "path": "/displayName",
+            "observed": "accepted"
+          },
+          {
+            "path": "/role",
+            "observed": "ignored",
+            "description": "Silently dropped; GET /me still shows customer."
+          }
+        ]
+      },
+      "outcomes": [
+        {
+          "effect": "update",
+          "entityRef": "ent_01M8QEDC0G000000000000000G"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

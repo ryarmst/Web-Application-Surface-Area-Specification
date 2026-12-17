@@ -1,0 +1,20 @@
+{
+  "id": "acme:store:state:customer-b",
+  "name": "customer-b",
+  "description": "Authenticated as the second customer for ownership comparisons.",
+  "roleRefs": [
+    "acme:store:role:customer"
+  ],
+  "principalRef": "acme:store:principal:customer-b",
+  "request": {
+    "inputs": [
+      {
+        "name": "Authorization",
+        "description": "Bearer credential resolved by the caller.",
+        "location": "header",
+        "from": "$principal.credential.secretRef",
+        "shapeRef": "acme:store:shape:authorization-header"
+      }
+    ]
+  }
+}

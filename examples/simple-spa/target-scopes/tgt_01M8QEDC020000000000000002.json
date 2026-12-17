@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8QEDC020000000000000002",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "API",
+  "description": "JSON API. Payment provider callbacks are out of scope.",
+  "urlRegex": "^https://api\\.acme-store\\.test/",
+  "excludes": [
+    "^https://api\\.acme-store\\.test/payments/webhook"
+  ],
+  "baseUrl": "https://api.acme-store.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

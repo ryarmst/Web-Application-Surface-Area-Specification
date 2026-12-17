@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/shape-base.json",
+  "title": "Shape Base",
+  "description": "Properties shared by every Shape. Not a Kind. Standalone-only properties ($schema, id, applicationRef, provenance, navigation) are listed here so Kind schemas can close with unevaluatedProperties; core/shape.json and kinds/inline-shape.json decide which are required or forbidden.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/shape"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application"
+    },
+    "kind": {
+      "type": "string",
+      "description": "Short Kind name, e.g. uuid or json-object (registry: kinds folder)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "slug": {
+      "$ref": "../primitives/slug.json"
+    },
+    "description": {
+      "type": "string"
+    },
+    "semantic": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "What the value means (registry: semantics)."
+    },
+    "tracking": {
+      "type": "string",
+      "enum": [
+        "essential",
+        "secret",
+        "ignore"
+      ],
+      "default": "ignore",
+      "description": "essential: record observed values. secret: never record or export values. ignore: do not record."
+    },
+    "encodings": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "encoding": {
+                "$ref": "../primitives/vocabulary-term.json"
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "encoding"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "Wire transforms from the wire inward (registry: encodings), e.g. [\"base64\", \"url-encode\"]."
+    },
+    "examples": {
+      "type": "array",
+      "items": {
+        "$ref": "../primitives/json-value.json"
+      },
+      "description": "A few illustrative values."
+    },
+    "hints": {
+      "$ref": "../meta/insertion-hints.json"
+    },
+    "provenance": {
+      "$ref": "../meta/provenance.json"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "group": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewStatus": {
+      "type": "string",
+      "enum": [
+        "unreviewed",
+        "in-progress",
+        "reviewed",
+        "out-of-scope"
+      ]
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^x-"
+      },
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "$defs": {
+    "childEntry": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shapeRef": {
+          "$ref": "../meta/ids.json#/$defs/shape",
+          "description": "Standalone Shape describing the value."
+        },
+        "shape": {
+          "$ref": "../kinds/inline-shape.json",
+          "description": "Inline Shape for a value used only here."
+        },
+        "presence": {
+          "$ref": "../primitives/presence.json"
+        },
+        "repeatable": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "shapeRef"
+          ]
+        },
+        {
+          "required": [
+            "shape"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "shapeRefOrInline": {
+      "type": "object",
+      "properties": {
+        "shapeRef": {
+          "$ref": "../meta/ids.json#/$defs/shape",
+          "description": "Standalone Shape describing the value."
+        },
+        "shape": {
+          "$ref": "../kinds/inline-shape.json",
+          "description": "Inline Shape for a value used only here."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "shapeRef"
+          ]
+        },
+        {
+          "required": [
+            "shape"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

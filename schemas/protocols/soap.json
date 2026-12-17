@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/soap.json",
+  "title": "SOAP Representation",
+  "description": "One SOAP operation.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "pattern": "^/"
+    },
+    "soapVersion": {
+      "type": "string",
+      "enum": [
+        "1.1",
+        "1.2"
+      ]
+    },
+    "soapAction": {
+      "type": "string",
+      "description": "SOAPAction header (1.1) or action parameter (1.2); may be empty."
+    },
+    "operation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Local name of the operation element in the body."
+    },
+    "namespace": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Namespace URI of the operation element."
+    },
+    "style": {
+      "type": "string",
+      "enum": [
+        "document",
+        "rpc"
+      ],
+      "default": "document"
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "in": {
+            "type": "string",
+            "enum": [
+              "soap-body",
+              "soap-header",
+              "http-header"
+            ]
+          },
+          "elementPath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Slash-separated local-name path from the operation (or header block) element, e.g. /customerId."
+          },
+          "presence": {
+            "$ref": "../primitives/presence.json"
+          },
+          "repeatable": {
+            "type": "boolean"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          },
+          "semantic": {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          "entityRef": {
+            "$ref": "../meta/ids.json#/$defs/entity"
+          },
+          "hints": {
+            "$ref": "../meta/insertion-hints.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "in"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "shapeRef"
+            ]
+          },
+          {
+            "required": [
+              "shape"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "wsdl": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Location of the WSDL when known."
+    }
+  },
+  "required": [
+    "path",
+    "soapVersion",
+    "operation",
+    "namespace"
+  ],
+  "additionalProperties": false
+}

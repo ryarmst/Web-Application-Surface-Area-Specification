@@ -1,0 +1,22 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8T0T30C000000000000000C",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Book id",
+  "description": "Global object id (base64 of Book:<n>).",
+  "kind": "string",
+  "encodings": [
+    "base64"
+  ],
+  "semantic": "identifier",
+  "tracking": "essential",
+  "examples": [
+    "Qm9vazox"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

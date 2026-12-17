@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/navigation.json",
+  "title": "Navigation Fields",
+  "description": "Optional fields that help people navigate and track mapping progress. Used by Interactions, Workflows, and Shapes.",
+  "type": "object",
+  "properties": {
+    "group": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Primary feature area, e.g. checkout or user-management."
+    },
+    "reviewStatus": {
+      "type": "string",
+      "enum": [
+        "unreviewed",
+        "in-progress",
+        "reviewed",
+        "out-of-scope"
+      ],
+      "default": "unreviewed"
+    }
+  }
+}

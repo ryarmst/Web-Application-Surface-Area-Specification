@@ -1,0 +1,101 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "sink-types",
+  "description": "Where data lands (insertion hints, client sinks).",
+  "entries": [
+    {
+      "term": "sql",
+      "description": "SQL query."
+    },
+    {
+      "term": "nosql",
+      "description": "NoSQL query."
+    },
+    {
+      "term": "os-command",
+      "description": "Operating system command.",
+      "aliases": [
+        "shell"
+      ]
+    },
+    {
+      "term": "html",
+      "description": "HTML body content."
+    },
+    {
+      "term": "html-attribute",
+      "description": "HTML attribute."
+    },
+    {
+      "term": "javascript",
+      "description": "JavaScript context.",
+      "aliases": [
+        "js"
+      ]
+    },
+    {
+      "term": "url-redirect",
+      "description": "Redirect target.",
+      "aliases": [
+        "redirect"
+      ]
+    },
+    {
+      "term": "server-request",
+      "description": "Server-side request (SSRF).",
+      "aliases": [
+        "ssrf"
+      ]
+    },
+    {
+      "term": "file-path",
+      "description": "File path.",
+      "aliases": [
+        "path"
+      ]
+    },
+    {
+      "term": "template",
+      "description": "Server-side template.",
+      "aliases": [
+        "ssti"
+      ]
+    },
+    {
+      "term": "log",
+      "description": "Log entry."
+    },
+    {
+      "term": "header",
+      "description": "HTTP response header."
+    },
+    {
+      "term": "xml",
+      "description": "XML parser."
+    },
+    {
+      "term": "ldap",
+      "description": "LDAP query."
+    },
+    {
+      "term": "innerHTML",
+      "description": "DOM innerHTML/outerHTML."
+    },
+    {
+      "term": "eval",
+      "description": "eval, Function or setTimeout with a string."
+    },
+    {
+      "term": "location",
+      "description": "location assignment."
+    },
+    {
+      "term": "document.write",
+      "description": "document.write."
+    },
+    {
+      "term": "postMessage",
+      "description": "postMessage to another window."
+    }
+  ]
+}

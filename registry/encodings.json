@@ -1,0 +1,45 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "encodings",
+  "description": "Wire encodings (Shape.encodings), listed from the wire inward.",
+  "entries": [
+    {
+      "term": "base64",
+      "description": "Base64 (RFC 4648 section 4)."
+    },
+    {
+      "term": "base64url",
+      "description": "Base64url without padding (RFC 4648 section 5)."
+    },
+    {
+      "term": "url-encode",
+      "description": "Percent-encoding.",
+      "aliases": [
+        "percent-encode"
+      ]
+    },
+    {
+      "term": "hex",
+      "description": "Hexadecimal."
+    },
+    {
+      "term": "gzip",
+      "description": "gzip compression."
+    },
+    {
+      "term": "json-string",
+      "description": "JSON string escaping: a JSON document embedded in a string.",
+      "aliases": [
+        "json-string-escape"
+      ]
+    },
+    {
+      "term": "html-entities",
+      "description": "HTML entity encoding."
+    },
+    {
+      "term": "deflate",
+      "description": "zlib/deflate compression."
+    }
+  ]
+}

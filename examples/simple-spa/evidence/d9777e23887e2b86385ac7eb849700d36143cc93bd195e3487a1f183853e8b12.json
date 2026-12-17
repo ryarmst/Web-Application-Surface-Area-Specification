@@ -1,0 +1,69 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://api.acme-store.test/auth/login",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "api.acme-store.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "application/json",
+        "text": "{\"username\":\"alice@acme-store.test\",\"password\":\"[REDACTED]\"}"
+      },
+      "headersSize": -1,
+      "bodySize": 55
+    },
+    "response": {
+      "status": 429,
+      "statusText": "Too Many Requests",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Retry-After",
+          "value": "60"
+        },
+        {
+          "name": "RateLimit-Policy",
+          "value": "5;w=60"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 29,
+        "mimeType": "application/json",
+        "text": "{\"error\":\"too_many_requests\"}"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 29
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "redactions": [
+    {
+      "location": "request-body",
+      "name": "/password",
+      "reason": "secret value"
+    }
+  ],
+  "source": "burp-import"
+}

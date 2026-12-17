@@ -1,0 +1,12 @@
+{
+  "id": "acme:store:data:Session",
+  "name": "Session",
+  "description": "Authenticated application session.",
+  "fields": [
+    {
+      "name": "token",
+      "description": "Bearer token returned by login.",
+      "shapeRef": "acme:store:shape:session-token"
+    }
+  ]
+}

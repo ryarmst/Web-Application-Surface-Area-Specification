@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/value-source.json",
+  "title": "Value Source",
+  "description": "Where a value comes from. An object using it carries exactly one of the source properties.",
+  "type": "object",
+  "properties": {
+    "literal": {
+      "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
+      "$ref": "../primitives/json-value.json"
+    },
+    "expression": {
+      "$ref": "../primitives/expression.json",
+      "description": "A runtime expression or template (docs/expressions.md)."
+    },
+    "computed": {
+      "type": "object",
+      "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
+      "properties": {
+        "fn": {
+          "type": "string",
+          "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "literal": {
+                "$ref": "../primitives/json-value.json"
+              },
+              "expression": {
+                "$ref": "../primitives/expression.json"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "literal"
+                ]
+              },
+              {
+                "required": [
+                  "expression"
+                ]
+              }
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "fn"
+      ],
+      "additionalProperties": false
+    },
+    "roleRelative": {
+      "type": "object",
+      "description": "A value owned by the acting Principal (self), by another Principal (other), or by anyone (any); resolved from Principal.owns. Drives IDOR tests.",
+      "properties": {
+        "ownership": {
+          "type": "string",
+          "enum": [
+            "self",
+            "other",
+            "any"
+          ]
+        },
+        "entityRef": {
+          "$ref": "../meta/ids.json#/$defs/entity"
+        },
+        "shapeRef": {
+          "$ref": "../meta/ids.json#/$defs/shape"
+        }
+      },
+      "required": [
+        "ownership"
+      ],
+      "additionalProperties": false
+    },
+    "generated": {
+      "type": "object",
+      "description": "A fresh value generated at run time.",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "e.g. uuid, random, unique-email, sequence."
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fuzz": {
+      "type": "object",
+      "description": "An injection point; the engine supplies payloads.",
+      "properties": {
+        "payloadSet": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Named payload set, e.g. sqli, xss."
+        },
+        "notes": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "external": {
+      "type": "object",
+      "description": "Supplied by the tester at run time (e.g. an OTP).",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "variable": {
+      "$ref": "../primitives/variable-name.json",
+      "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "literal"
+      ]
+    },
+    {
+      "required": [
+        "expression"
+      ]
+    },
+    {
+      "required": [
+        "computed"
+      ]
+    },
+    {
+      "required": [
+        "roleRelative"
+      ]
+    },
+    {
+      "required": [
+        "generated"
+      ]
+    },
+    {
+      "required": [
+        "fuzz"
+      ]
+    },
+    {
+      "required": [
+        "external"
+      ]
+    },
+    {
+      "required": [
+        "variable"
+      ]
+    }
+  ]
+}

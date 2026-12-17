@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "title": "Finding",
+  "description": "An observed behaviour (CORS posture, CSRF protection) or a vulnerability. An external system reports vulnerabilities; WASMS records them with targets and evidence.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "behavior"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "observed",
+              "confirmed",
+              "refuted",
+              "outdated"
+            ]
+          },
+          "severity": false,
+          "classifications": false,
+          "remediation": false
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "vulnerability"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "severity"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "open",
+              "confirmed",
+              "fixed",
+              "retest-passed",
+              "accepted-risk",
+              "false-positive"
+            ]
+          },
+          "state": false
+        }
+      }
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/finding.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/finding"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "behavior",
+        "vulnerability"
+      ]
+    },
+    "code": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: finding-codes, e.g. cors, csrf-protection, idor."
+    },
+    "targetRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/any"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Objects affected: Application, Interface, Interaction, Observation, Control, State, Workflow, or Shape ids."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "../primitives/evidence-ref.json"
+      },
+      "uniqueItems": true
+    },
+    "externalKey": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identifier in the external reporting system, so re-exports update instead of duplicating."
+    },
+    "state": {
+      "type": "string",
+      "minLength": 1,
+      "description": "behavior: observed value, e.g. reflects-origin."
+    },
+    "status": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Lifecycle; allowed values depend on kind."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info"
+      ]
+    },
+    "classifications": {
+      "type": "object",
+      "properties": {
+        "cwe": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^CWE-[0-9]+$"
+          },
+          "uniqueItems": true
+        },
+        "owasp": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "asvs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "remediation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "kind",
+    "targetRefs",
+    "status"
+  ],
+  "unevaluatedProperties": false
+}

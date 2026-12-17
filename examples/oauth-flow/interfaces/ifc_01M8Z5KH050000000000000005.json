@@ -1,0 +1,28 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8Z5KH050000000000000005",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "IdP token endpoint",
+  "description": "Back-channel token API.",
+  "targetScopeRef": "tgt_01M8Z5KH010000000000000001",
+  "protocol": "rest",
+  "authSchemeRefs": [
+    "auth_01M8Z5KH080000000000000008"
+  ],
+  "applicableStateRefs": [
+    "st_01M8Z5KH0B000000000000000B"
+  ],
+  "defaultSignatures": {
+    "invalid": [
+      {
+        "condition": "$statusCode == 400"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

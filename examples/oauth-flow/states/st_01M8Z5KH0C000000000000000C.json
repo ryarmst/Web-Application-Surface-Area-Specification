@@ -1,0 +1,49 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8Z5KH0C000000000000000C",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Signed-in user",
+  "description": "Carol after the authorization code flow; API calls carry her access token.",
+  "roleRefs": [
+    "rol_01M8Z5KH090000000000000009"
+  ],
+  "principalRef": "prn_01M8Z5KH0A000000000000000A",
+  "authSchemeRef": "auth_01M8Z5KH080000000000000008",
+  "establishedBy": {
+    "workflowRef": "wf_01M8Z5KH0S000000000000000S",
+    "bindings": [
+      {
+        "target": "username",
+        "literal": "carol"
+      },
+      {
+        "target": "password",
+        "expression": "$secrets.acme-id/carol"
+      }
+    ]
+  },
+  "session": {
+    "expiresAfterSeconds": 300,
+    "refreshWorkflowRef": "wf_01M8Z5KH0T000000000000000T",
+    "reauthenticateOn": [
+      {
+        "condition": "$statusCode == 401"
+      }
+    ]
+  },
+  "request": {
+    "inputs": [
+      {
+        "location": "header",
+        "name": "Authorization",
+        "expression": "Bearer {$session.accessToken}"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

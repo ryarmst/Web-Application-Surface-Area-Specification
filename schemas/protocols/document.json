@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/document.json",
+  "title": "Document Representation",
+  "description": "A browser navigation, redirect, or form post on an HTML-serving Interface.",
+  "type": "object",
+  "properties": {
+    "method": {
+      "type": "string",
+      "enum": [
+        "GET",
+        "POST"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "pattern": "^/"
+    },
+    "navigationKind": {
+      "type": "string",
+      "enum": [
+        "page",
+        "redirect",
+        "form-post",
+        "callback"
+      ],
+      "description": "page: top-level navigation. redirect: a response that sends the browser elsewhere. form-post: HTML form submission. callback: a redirect target that receives parameters (e.g. OAuth redirect_uri)."
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "$ref": "http-parameter.json"
+      }
+    },
+    "requestContentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "responseContentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "route": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Client-side route served by this navigation, when it is an SPA shell."
+    }
+  },
+  "required": [
+    "method",
+    "path",
+    "navigationKind"
+  ],
+  "additionalProperties": false
+}

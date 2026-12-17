@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/context.json",
+  "title": "Context",
+  "description": "A descriptive condition (tenant, MFA, feature flag, locale) observed alongside a State. Labels only in 0.6: a Context never changes the request.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/context.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/context"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "dimension": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: context-dimensions, e.g. tenant, mfa, feature-flag, locale, device."
+    },
+    "value": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "dimension",
+    "value"
+  ],
+  "unevaluatedProperties": false
+}

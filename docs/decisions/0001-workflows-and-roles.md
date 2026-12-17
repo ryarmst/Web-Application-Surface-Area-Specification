@@ -1,4 +1,4 @@
-# Proposal: Workflows and a first-class Role/Principal model
+# ADR 0001: Workflows and a first-class Role/Principal model
 
 Status: **accepted — implemented in 0.3.0**. This document is retained only for design rationale. The **normative** specifications are [roles-and-principals.md](../roles-and-principals.md) and [workflows.md](../workflows.md); prefer those for anything concrete (this page intentionally omits schema sketches so it cannot be copied as current).
 

@@ -21,3 +21,6 @@ dist/
 
 # Local validation artifacts
 .tmp/
+
+# Local agent settings
+.claude/settings.local.json

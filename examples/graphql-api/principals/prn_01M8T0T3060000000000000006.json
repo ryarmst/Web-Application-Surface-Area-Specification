@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8T0T3060000000000000006",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Rita (reader)",
+  "description": "Reader test account.",
+  "roleRefs": [
+    "rol_01M8T0T3040000000000000004"
+  ],
+  "credential": {
+    "type": "api-key",
+    "secretRef": "bookshelf/reader"
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

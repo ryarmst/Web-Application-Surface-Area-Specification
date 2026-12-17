@@ -1,0 +1,101 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8Z5KH0M000000000000000M",
+  "interfaceRef": "ifc_01M8Z5KH040000000000000004",
+  "name": "Submit login form",
+  "description": "Username and password, then an OTP for MFA-enrolled users.",
+  "protocol": "document",
+  "representation": {
+    "method": "POST",
+    "path": "/login",
+    "navigationKind": "form-post",
+    "requestContentType": "application/x-www-form-urlencoded",
+    "parameters": [
+      {
+        "name": "username",
+        "in": "body",
+        "bodyPath": "username",
+        "shape": {
+          "kind": "string",
+          "semantic": "username"
+        }
+      },
+      {
+        "name": "password",
+        "in": "body",
+        "bodyPath": "password",
+        "shape": {
+          "kind": "string",
+          "semantic": "credential",
+          "tracking": "secret"
+        }
+      },
+      {
+        "name": "otp",
+        "in": "body",
+        "bodyPath": "otp",
+        "presence": "optional",
+        "shape": {
+          "kind": "string",
+          "pattern": "^[0-9]{6}$",
+          "semantic": "credential",
+          "tracking": "secret"
+        }
+      }
+    ]
+  },
+  "safety": "state-changing",
+  "group": "Sign-in",
+  "observations": [
+    {
+      "id": "obs_01M8Z5KH0W000000000000000W",
+      "name": "Carol with TOTP",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "contextRefs": [
+        "ctx_01M8Z5KH0D000000000000000D"
+      ],
+      "inputs": [
+        {
+          "parameter": "username",
+          "literal": "carol"
+        },
+        {
+          "parameter": "password",
+          "expression": "$secrets.acme-id/carol"
+        },
+        {
+          "parameter": "otp",
+          "external": {
+            "prompt": "Current TOTP code for carol"
+          }
+        }
+      ],
+      "response": {
+        "status": 302
+      },
+      "outputs": [
+        {
+          "name": "code",
+          "from": {
+            "location": "header",
+            "name": "Location",
+            "regex": "[?&]code=([^&]+)"
+          },
+          "shapeRef": "shp_01M8Z5KH0E000000000000000E"
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "authenticate"
+        }
+      ],
+      "disposition": "redirected"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

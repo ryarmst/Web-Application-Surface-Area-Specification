@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/document.json",
+  "title": "Document Base",
+  "description": "Properties shared by every top-level WASMS document. Schemas check structure only; completeness is reported by the linter's readiness levels (docs/lint-rules.md).",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name."
+    },
+    "slug": {
+      "$ref": "../primitives/slug.json"
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional. The linter reports missing descriptions at the mapped readiness level."
+    },
+    "provenance": {
+      "$ref": "provenance.json"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Free-form labels."
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Tool-specific data. Keys SHOULD be x- prefixed.",
+      "propertyNames": {
+        "pattern": "^x-"
+      },
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "provenance"
+  ]
+}

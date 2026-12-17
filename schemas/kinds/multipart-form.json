@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/multipart-form.json",
+  "title": "Multipart Form Shape",
+  "description": "multipart/form-data parts.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "multipart-form"
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "shape-base.json#/$defs/childEntry"
+          }
+        ]
+      }
+    },
+    "partContentTypes": {
+      "type": "object",
+      "description": "Map of part key to its content type.",
+      "additionalProperties": {
+        "$ref": "../primitives/mime-type.json"
+      }
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "parts"
+  ]
+}

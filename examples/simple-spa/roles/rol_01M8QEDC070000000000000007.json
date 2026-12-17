@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/role.json",
+  "id": "rol_01M8QEDC070000000000000007",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Administrator",
+  "description": "Store staff; manages users and all orders.",
+  "entitlements": [
+    "orders:read:any",
+    "users:delete"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

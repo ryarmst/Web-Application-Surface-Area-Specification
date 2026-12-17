@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+  "title": "Auth Scheme",
+  "description": "How the application authenticates and carries sessions. Used by States and by importers to attribute traffic to Principals.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/authScheme"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "type": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: auth-scheme-types, e.g. session-cookie, bearer-token, oauth2, oidc, api-key, basic, saml."
+    },
+    "sessionIdentifiers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "enum": [
+              "header",
+              "cookie",
+              "query",
+              "body"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "valuePrefix": {
+            "type": "string",
+            "description": "e.g. 'Bearer '."
+          },
+          "valuePattern": {
+            "$ref": "../primitives/regex.json"
+          }
+        },
+        "required": [
+          "location",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Where the actor-identifying session value travels. Importers hash observed values to map them to Principals; raw values are never stored in the graph."
+    },
+    "loginWorkflowRef": {
+      "$ref": "../meta/ids.json#/$defs/workflow"
+    },
+    "oauth2": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "$ref": "../primitives/url.json"
+        },
+        "authorizationEndpoint": {
+          "$ref": "../primitives/url.json"
+        },
+        "tokenEndpoint": {
+          "$ref": "../primitives/url.json"
+        },
+        "userinfoEndpoint": {
+          "$ref": "../primitives/url.json"
+        },
+        "jwksUri": {
+          "$ref": "../primitives/url.json"
+        },
+        "endSessionEndpoint": {
+          "$ref": "../primitives/url.json"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientType": {
+          "type": "string",
+          "enum": [
+            "public",
+            "confidential"
+          ]
+        },
+        "grantTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "authorization_code",
+              "client_credentials",
+              "refresh_token",
+              "implicit",
+              "password",
+              "device_code",
+              "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              "urn:ietf:params:oauth:grant-type:token-exchange"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "responseTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "pkce": {
+          "type": "boolean"
+        },
+        "pkceMethods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "S256",
+              "plain"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "redirectUris": {
+          "type": "array",
+          "items": {
+            "$ref": "../primitives/url.json"
+          }
+        },
+        "stateParameterUsed": {
+          "type": "boolean"
+        },
+        "nonceUsed": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "type"
+  ],
+  "unevaluatedProperties": false
+}

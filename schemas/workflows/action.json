@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/workflows/action.json",
+  "title": "Action",
+  "description": "Control flow after a step (adapted from Arazzo). The first Action whose criteria all hold fires.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "end",
+        "goto",
+        "retry"
+      ]
+    },
+    "stepId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Target step for goto or retry."
+    },
+    "workflowRef": {
+      "$ref": "../meta/ids.json#/$defs/workflow",
+      "description": "Target workflow for goto."
+    },
+    "retryAfter": {
+      "type": "number",
+      "minimum": 0
+    },
+    "retryLimit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "$ref": "criterion.json"
+      }
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "goto"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "oneOf": [
+          {
+            "required": [
+              "stepId"
+            ],
+            "not": {
+              "required": [
+                "workflowRef"
+              ]
+            }
+          },
+          {
+            "required": [
+              "workflowRef"
+            ],
+            "not": {
+              "required": [
+                "stepId"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/control.json",
+  "id": "ctl_01M8QEDC140000000000000014",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Login rate limit",
+  "description": "express-rate-limit on the login route.",
+  "type": "rate-limiter",
+  "technology": "express",
+  "appliesTo": {
+    "interactionRefs": [
+      "int_01M8QEDC0S000000000000000S"
+    ]
+  },
+  "rateLimits": [
+    {
+      "limit": 5,
+      "windowSeconds": 60,
+      "key": "ip",
+      "enforcementSignature": [
+        {
+          "condition": "$statusCode == 429"
+        }
+      ],
+      "evidence": [
+        "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12"
+      ]
+    }
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12"
+    ]
+  }
+}

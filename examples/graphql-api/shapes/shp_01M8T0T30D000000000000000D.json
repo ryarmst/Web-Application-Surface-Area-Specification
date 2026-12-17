@@ -1,0 +1,41 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8T0T30D000000000000000D",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Book",
+  "description": "Book object as selected by the client. internalNotes is visible to librarians only.",
+  "kind": "json-object",
+  "properties": [
+    {
+      "key": "id",
+      "shapeRef": "shp_01M8T0T30C000000000000000C"
+    },
+    {
+      "key": "title",
+      "shape": {
+        "kind": "string"
+      }
+    },
+    {
+      "key": "isbn",
+      "shape": {
+        "kind": "string",
+        "pattern": "^[0-9-]{10,17}$"
+      },
+      "presence": "nullable"
+    },
+    {
+      "key": "internalNotes",
+      "shape": {
+        "kind": "string"
+      },
+      "presence": "optional"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0T000000000000000T",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Get my profile",
+  "description": "Returns the signed-in user's profile.",
+  "protocol": "rest",
+  "representation": {
+    "method": "GET",
+    "path": "/me",
+    "responseContentType": "application/json"
+  },
+  "safety": "safe",
+  "group": "Account",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC180000000000000018",
+      "name": "Customer A reads own profile",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "contextRefs": [
+        "ctx_01M8QEDC0F000000000000000F"
+      ],
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "shapeRef": "shp_01M8QEDC0R000000000000000R"
+        }
+      },
+      "fieldAccess": {
+        "response": [
+          {
+            "path": "/email",
+            "observed": "present"
+          },
+          {
+            "path": "/passwordHash",
+            "observed": "absent"
+          },
+          {
+            "path": "/internalNotes",
+            "observed": "absent",
+            "description": "Present in the admin view only."
+          }
+        ]
+      },
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8QEDC190000000000000019",
+      "name": "Anonymous",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "response": {
+        "status": 401,
+        "signature": [
+          {
+            "condition": "$statusCode == 401"
+          }
+        ]
+      },
+      "disposition": "denied"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

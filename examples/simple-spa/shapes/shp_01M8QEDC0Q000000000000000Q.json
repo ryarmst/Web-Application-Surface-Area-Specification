@@ -1,0 +1,76 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0Q000000000000000Q",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Order",
+  "description": "Order as returned by the API.",
+  "kind": "json-object",
+  "properties": [
+    {
+      "key": "id",
+      "shapeRef": "shp_01M8QEDC0N000000000000000N"
+    },
+    {
+      "key": "userId",
+      "shapeRef": "shp_01M8QEDC0P000000000000000P"
+    },
+    {
+      "key": "status",
+      "shape": {
+        "kind": "enum",
+        "values": [
+          {
+            "value": "pending"
+          },
+          {
+            "value": "paid"
+          },
+          {
+            "value": "shipped"
+          }
+        ]
+      }
+    },
+    {
+      "key": "total",
+      "shape": {
+        "kind": "number",
+        "semantic": "money"
+      }
+    },
+    {
+      "key": "items",
+      "shape": {
+        "kind": "json-array",
+        "items": {
+          "shape": {
+            "kind": "json-object",
+            "properties": [
+              {
+                "key": "sku",
+                "shape": {
+                  "kind": "string"
+                }
+              },
+              {
+                "key": "quantity",
+                "shape": {
+                  "kind": "integer",
+                  "minimum": 1,
+                  "semantic": "quantity"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "openapi.yaml#/components/schemas/Order"
+  }
+}

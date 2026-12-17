@@ -1,0 +1,53 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8Z5KH0H000000000000000H",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Token response",
+  "description": "RFC 6749 section 5.1 token response.",
+  "kind": "json-object",
+  "properties": [
+    {
+      "key": "access_token",
+      "shapeRef": "shp_01M8Z5KH0J000000000000000J"
+    },
+    {
+      "key": "refresh_token",
+      "shape": {
+        "kind": "string",
+        "semantic": "credential",
+        "tracking": "secret"
+      }
+    },
+    {
+      "key": "id_token",
+      "shape": {
+        "kind": "jwt",
+        "tracking": "secret"
+      }
+    },
+    {
+      "key": "token_type",
+      "shape": {
+        "kind": "enum",
+        "values": [
+          {
+            "value": "Bearer"
+          }
+        ]
+      }
+    },
+    {
+      "key": "expires_in",
+      "shape": {
+        "kind": "integer"
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "RFC 6749 5.1"
+  }
+}

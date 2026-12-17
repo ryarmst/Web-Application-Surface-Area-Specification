@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/workflows/criterion.json",
+  "title": "Criterion",
+  "description": "An assertion (adapted from Arazzo). Used for response signatures, step success criteria, Action guards, Control block signatures, and session rules. All criteria in a list must hold.",
+  "type": "object",
+  "properties": {
+    "context": {
+      "$ref": "../primitives/expression.json",
+      "description": "Expression selecting the value to test, e.g. $response.body. Required for regex, jsonpath, xpath."
+    },
+    "condition": {
+      "type": "string",
+      "minLength": 1,
+      "description": "simple: comparison over expressions and literals (==, !=, <, >, <=, >=, &&, ||). regex: pattern. jsonpath/xpath: path expression, optionally with a comparison."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "simple",
+        "regex",
+        "jsonpath",
+        "xpath"
+      ],
+      "default": "simple"
+    },
+    "description": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "condition"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "regex",
+              "jsonpath",
+              "xpath"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "context"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

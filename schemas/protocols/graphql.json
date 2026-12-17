@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/graphql.json",
+  "title": "GraphQL Representation",
+  "description": "One GraphQL operation as observed on the wire.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "pattern": "^/"
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "POST",
+        "GET"
+      ],
+      "default": "POST"
+    },
+    "transport": {
+      "type": "string",
+      "enum": [
+        "http",
+        "websocket"
+      ],
+      "default": "http"
+    },
+    "operationType": {
+      "type": "string",
+      "enum": [
+        "query",
+        "mutation",
+        "subscription"
+      ]
+    },
+    "operationName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "document": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Operation document text as observed."
+    },
+    "documentHash": {
+      "$ref": "../primitives/evidence-ref.json",
+      "description": "sha256 of the normalised document; identifies anonymous operations."
+    },
+    "persistedQuery": {
+      "type": "boolean",
+      "description": "The client sends a persisted-query hash instead of the document."
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "JSON Pointer inside variables, default /<name>."
+          },
+          "presence": {
+            "$ref": "../primitives/presence.json"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          },
+          "semantic": {
+            "$ref": "../primitives/vocabulary-term.json"
+          },
+          "entityRef": {
+            "$ref": "../meta/ids.json#/$defs/entity"
+          },
+          "hints": {
+            "$ref": "../meta/insertion-hints.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "shapeRef"
+            ]
+          },
+          {
+            "required": [
+              "shape"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "headers": {
+      "type": "array",
+      "items": {
+        "$ref": "http-parameter.json"
+      },
+      "description": "Operation-specific HTTP headers (in must be header or cookie)."
+    },
+    "requestContentType": {
+      "$ref": "../primitives/mime-type.json"
+    }
+  },
+  "required": [
+    "path",
+    "operationType"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "operationName"
+      ]
+    },
+    {
+      "required": [
+        "documentHash"
+      ]
+    }
+  ],
+  "additionalProperties": false
+}

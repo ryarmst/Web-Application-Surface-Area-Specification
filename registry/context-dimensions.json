@@ -1,0 +1,58 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "context-dimensions",
+  "description": "Context dimensions.",
+  "entries": [
+    {
+      "term": "tenant",
+      "description": "Tenant or organisation.",
+      "aliases": [
+        "org"
+      ]
+    },
+    {
+      "term": "mfa",
+      "description": "Whether a second factor has been completed.",
+      "aliases": [
+        "2fa"
+      ]
+    },
+    {
+      "term": "feature-flag",
+      "description": "A feature flag or experiment.",
+      "aliases": [
+        "experiment"
+      ]
+    },
+    {
+      "term": "locale",
+      "description": "Language or region.",
+      "aliases": [
+        "language",
+        "region"
+      ]
+    },
+    {
+      "term": "device",
+      "description": "Device or client type.",
+      "aliases": [
+        "platform"
+      ]
+    },
+    {
+      "term": "subscription",
+      "description": "Plan or subscription tier.",
+      "aliases": [
+        "plan",
+        "tier"
+      ]
+    },
+    {
+      "term": "environment",
+      "description": "Deployment environment.",
+      "aliases": [
+        "env"
+      ]
+    }
+  ]
+}

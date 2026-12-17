@@ -1,0 +1,63 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "GET",
+      "url": "https://api.acme-store.test/products?q=%27%20OR%201%3D1--",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "api.acme-store.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [
+        {
+          "name": "q",
+          "value": "' OR 1=1--"
+        }
+      ],
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "response": {
+      "status": 403,
+      "statusText": "Forbidden",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/html"
+        },
+        {
+          "name": "Server",
+          "value": "cloudflare"
+        },
+        {
+          "name": "CF-RAY",
+          "value": "8f1c2a3b4c5d6e7f-YYZ"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 99,
+        "mimeType": "text/html",
+        "text": "<!DOCTYPE html><title>Attention Required! | Cloudflare</title><h1>Sorry, you have been blocked</h1>"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 99
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "source": "burp-import"
+}

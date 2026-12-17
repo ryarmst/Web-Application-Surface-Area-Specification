@@ -1,0 +1,13 @@
+{
+  "id": "acme:store:principal:admin",
+  "name": "store-admin",
+  "description": "Administrative test identity.",
+  "username": "admin@example.test",
+  "roleRefs": [
+    "acme:store:role:admin"
+  ],
+  "credential": {
+    "type": "bearer-token",
+    "secretRef": "secret:acme-store/admin"
+  }
+}

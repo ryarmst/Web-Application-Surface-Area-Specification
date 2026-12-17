@@ -1,0 +1,28 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8QEDC090000000000000009",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Bob (customer B)",
+  "description": "Second test customer; owns the order used as the other-owner value.",
+  "username": "bob@acme-store.test",
+  "roleRefs": [
+    "rol_01M8QEDC060000000000000006"
+  ],
+  "credential": {
+    "type": "password",
+    "secretRef": "acme-store/customer-b"
+  },
+  "owns": [
+    {
+      "entityRef": "ent_01M8QEDC0H000000000000000H",
+      "shapeRef": "shp_01M8QEDC0N000000000000000N",
+      "literal": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

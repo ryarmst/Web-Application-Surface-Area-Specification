@@ -1,0 +1,24 @@
+{
+  "id": "acme:store:shape:user-profile",
+  "name": "User profile",
+  "description": "User record returned by profile and administration endpoints.",
+  "kind": "https://wasms.dev/schemas/kinds/json-object.json",
+  "tracking": "ignore",
+  "properties": [
+    {
+      "key": "id",
+      "shapeRef": "acme:store:shape:user-id",
+      "presence": "required"
+    },
+    {
+      "key": "email",
+      "shapeRef": "acme:store:shape:email",
+      "presence": "required"
+    },
+    {
+      "key": "displayName",
+      "shapeRef": "acme:store:shape:display-name",
+      "presence": "required"
+    }
+  ]
+}

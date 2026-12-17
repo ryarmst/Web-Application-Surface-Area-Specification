@@ -1,6 +1,6 @@
 {
   "name": "@wasms/explorer",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@wasms/core": "*",
     "@wasms/rest-transformer": "*",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/ip-address.json",
+  "title": "IP Address",
+  "description": "IPv4 or IPv6 address.",
+  "anyOf": [
+    {
+      "type": "string",
+      "format": "ipv4"
+    },
+    {
+      "type": "string",
+      "format": "ipv6"
+    }
+  ]
+}

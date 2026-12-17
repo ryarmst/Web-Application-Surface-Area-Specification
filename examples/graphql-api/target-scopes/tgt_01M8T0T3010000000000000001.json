@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8T0T3010000000000000001",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "GraphQL host",
+  "description": "Single endpoint.",
+  "urlRegex": "^https://graphql\\.bookshelf\\.test/",
+  "baseUrl": "https://graphql.bookshelf.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,108 +1,23 @@
-import type {
-  Interaction,
-  Observation,
-  State,
-  TargetScope,
-} from "@wasms/rest-transformer";
+import {
+  Graph,
+  lintGraph,
+  type GraphqlRepresentation,
+  type Interaction,
+  type LintFinding,
+  type SoapRepresentation,
+  type WebsocketRepresentation,
+} from "@wasms/core";
 
-export interface Reference {
-  id: string;
-  uri?: string;
-  description?: string;
-}
-
-export interface Role {
-  id: string;
-  name: string;
-  description: string;
-  entitlements?: string[];
-}
-
-export interface Principal {
-  id: string;
-  name: string;
-  description: string;
-  username?: string;
-  roleRefs?: string[];
-  credential?: {
-    type?: string;
-    secretRef?: string;
-  };
-}
-
-export interface Shape {
-  id: string;
-  name?: string;
-  description: string;
-  kind: string;
-  semantic?: string;
-  tracking?: "essential" | "secret" | "ignore";
-}
-
-export interface WasmsInteraction extends Interaction {
-  observations?: Observation[];
-  preconditions?: Record<string, unknown>;
-}
-
-export interface WasmsInterface {
-  id: string;
-  name: string;
-  description: string;
-  targetScopeRef: string;
-  formType: string;
-  formConfig?: Record<string, unknown>;
-  stateRefs?: Reference[];
-  interactionRefs?: Reference[];
-  interactions?: WasmsInteraction[];
-}
-
-export interface WasmsApplicationDocument {
-  id: string;
-  name: string;
-  description: string;
-  targetScopeRefs: Reference[];
-  interfaceRefs: Reference[];
-  dataModelRef?: Reference;
-  shapeRefs?: Reference[];
-  stateRefs?: Reference[];
-  roleRefs?: Reference[];
-  principalRefs?: Reference[];
-  workflowRefs?: Reference[];
-  findingRefs?: Reference[];
-  technologies?: Reference[];
-}
-
-/** Resolved in-memory view used by the explorer UI. */
-export interface WasmsApplication {
-  id: string;
-  name: string;
-  description: string;
-  targetScopes: TargetScope[];
-  interfaces: WasmsInterface[];
-  states: State[];
-  roles: Role[];
-  principals: Principal[];
-  shapes: Shape[];
-  dataModel?: {
-    id: string;
-    description: string;
-    entities?: Array<{
-      id: string;
-      name: string;
-      description: string;
-      fields?: Array<{
-        name: string;
-        description?: string;
-        shapeRef: string;
-      }>;
-    }>;
-  };
+export interface LoadedModel {
+  label: string;
+  graph: Graph;
+  lint: LintFinding[];
 }
 
 export interface GraphNode {
   id: string;
   label: string;
-  kind: "application" | "target" | "interface" | "interaction" | "state";
+  kind: "application" | "target" | "interface" | "interaction" | "state" | "control";
   subtitle: string;
   x: number;
   y: number;
@@ -114,216 +29,79 @@ export interface GraphEdge {
   to: string;
 }
 
-type JsonObject = Record<string, unknown> & { id?: string };
+export class GraphLoadError extends Error {}
 
-export class GraphResolveError extends Error {}
-
-function asObject(value: unknown, label: string): JsonObject {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new GraphResolveError(`${label} is not a JSON object.`);
-  }
-  return value as JsonObject;
+/** Build a model from parsed JSON files. Evidence exchanges and non-WASMS files are skipped. */
+export function modelFrom(label: string, documents: unknown[]): LoadedModel {
+  const docs = documents.filter((d): d is { id: string } => !!d && typeof d === "object" && typeof (d as { id?: unknown }).id === "string");
+  const graph = new Graph(docs as never);
+  if (!graph.application) throw new GraphLoadError("No Application document (app_…) among the loaded files.");
+  return { label, graph, lint: lintGraph(graph) };
 }
 
-function requireId(obj: JsonObject, label: string): string {
-  if (typeof obj.id !== "string" || !obj.id) {
-    throw new GraphResolveError(`${label} is missing an id.`);
-  }
-  return obj.id;
-}
-
-export function indexDocuments(documents: unknown[]): Map<string, JsonObject> {
-  const byId = new Map<string, JsonObject>();
-  for (const document of documents) {
-    const obj = asObject(document, "Graph document");
-    const id = requireId(obj, "Graph document");
-    if (byId.has(id)) {
-      throw new GraphResolveError(`Duplicate object id ${id}.`);
+/** One-line summary of what an Interaction is, per protocol. */
+export function interactionSummary(interaction: Interaction): string {
+  const rep = interaction.representation as unknown as Record<string, unknown>;
+  switch (interaction.protocol) {
+    case "rest":
+    case "document":
+      return `${rep.method} ${rep.path}`;
+    case "graphql": {
+      const g = rep as unknown as GraphqlRepresentation;
+      return `${g.operationType} ${g.operationName ?? "(persisted)"}`;
     }
-    byId.set(id, obj);
+    case "soap":
+      return `SOAP ${(rep as unknown as SoapRepresentation).operation}`;
+    case "websocket": {
+      const w = rep as unknown as WebsocketRepresentation;
+      return `WS ${w.direction} ${w.messageName}`;
+    }
+    default:
+      return interaction.protocol;
   }
-  return byId;
 }
 
-function resolveRef<T extends JsonObject>(
-  byId: Map<string, JsonObject>,
-  ref: Reference | undefined,
-  label: string,
-): T {
-  if (!ref?.id) throw new GraphResolveError(`${label} is missing a Reference id.`);
-  const obj = byId.get(ref.id);
-  if (!obj) throw new GraphResolveError(`Unresolved reference ${ref.id} (${label}).`);
-  return obj as T;
-}
-
-function resolveRefs<T extends JsonObject>(
-  byId: Map<string, JsonObject>,
-  refs: Reference[] | undefined,
-  label: string,
-): T[] {
-  return (refs ?? []).map((ref, index) => resolveRef<T>(byId, ref, `${label}[${index}]`));
-}
-
-export function resolveApplicationGraph(documents: unknown[]): WasmsApplication {
-  const byId = indexDocuments(documents);
-  const applications = [...byId.values()].filter((doc) =>
-    Array.isArray(doc.targetScopeRefs) && Array.isArray(doc.interfaceRefs),
-  );
-  if (applications.length !== 1) {
-    throw new GraphResolveError(
-      `Expected exactly one Application document with targetScopeRefs and interfaceRefs; found ${applications.length}.`,
-    );
-  }
-  const app = applications[0]! as unknown as WasmsApplicationDocument;
-
-  const targetScopes = resolveRefs<TargetScope & JsonObject>(byId, app.targetScopeRefs, "targetScopeRefs");
-  const states = resolveRefs<State & JsonObject>(byId, app.stateRefs, "stateRefs");
-  const roles = resolveRefs<Role & JsonObject>(byId, app.roleRefs, "roleRefs");
-  const principals = resolveRefs<Principal & JsonObject>(byId, app.principalRefs, "principalRefs");
-  const shapes = resolveRefs<Shape & JsonObject>(byId, app.shapeRefs, "shapeRefs");
-
-  let dataModel: WasmsApplication["dataModel"];
-  if (app.dataModelRef) {
-    const model = resolveRef<JsonObject>(byId, app.dataModelRef, "dataModelRef");
-    const entityRefs = (model.entityRefs as Reference[] | undefined) ?? [];
-    dataModel = {
-      id: requireId(model, "Data Model"),
-      description: String(model.description ?? ""),
-      entities: resolveRefs(byId, entityRefs, "entityRefs").map((entity) => ({
-        id: requireId(entity, "Entity"),
-        name: String(entity.name ?? ""),
-        description: String(entity.description ?? ""),
-        fields: Array.isArray(entity.fields)
-          ? (entity.fields as Array<{ name: string; description?: string; shapeRef: string }>)
-          : [],
-      })),
-    };
-  }
-
-  const interfaces = resolveRefs<JsonObject>(byId, app.interfaceRefs, "interfaceRefs").map((iface) => {
-    const interactions = resolveRefs<WasmsInteraction & JsonObject>(
-      byId,
-      iface.interactionRefs as Reference[] | undefined,
-      `interactionRefs for ${iface.id}`,
-    );
-    return {
-      id: requireId(iface, "Interface"),
-      name: String(iface.name ?? ""),
-      description: String(iface.description ?? ""),
-      targetScopeRef: String(iface.targetScopeRef ?? ""),
-      formType: String(iface.formType ?? ""),
-      formConfig: (iface.formConfig as Record<string, unknown> | undefined),
-      stateRefs: (iface.stateRefs as Reference[] | undefined) ?? [],
-      interactionRefs: (iface.interactionRefs as Reference[] | undefined) ?? [],
-      interactions,
-    } satisfies WasmsInterface;
-  });
-
-  return {
-    id: app.id,
-    name: app.name,
-    description: app.description,
-    targetScopes,
-    interfaces,
-    states,
-    roles,
-    principals,
-    shapes,
-    dataModel,
-  };
-}
-
-export function buildGraph(application: WasmsApplication): {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-} {
-  const nodes: GraphNode[] = [
-    {
-      id: application.id,
-      label: application.name,
-      kind: "application",
-      subtitle: "Application",
-      x: 40,
-      y: 220,
-      data: application,
-    },
-  ];
+export function buildDiagram(graph: Graph): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const app = graph.application!;
+  const nodes: GraphNode[] = [{ id: app.id, label: app.name, kind: "application", subtitle: "Application", x: 40, y: 220, data: app }];
   const edges: GraphEdge[] = [];
-
-  application.targetScopes.forEach((target, index) => {
-    nodes.push({
-      id: target.id,
-      label: target.id.split(":").at(-1) ?? target.id,
-      kind: "target",
-      subtitle: target.baseUrl ?? "Scope only",
-      x: 300,
-      y: 45 + index * 105,
-      data: target,
-    });
-    edges.push({ from: application.id, to: target.id });
-  });
-
-  application.interfaces.forEach((iface, index) => {
-    nodes.push({
-      id: iface.id,
-      label: iface.name,
-      kind: "interface",
-      subtitle: iface.formType.toUpperCase(),
-      x: 300,
-      y: 220 + index * 120,
-      data: iface,
-    });
-    edges.push({ from: application.id, to: iface.id });
-    edges.push({ from: iface.id, to: iface.targetScopeRef });
-
-    iface.interactions?.forEach((interaction, interactionIndex) => {
-      nodes.push({
-        id: interaction.id,
-        label: interaction.name ?? interaction.id.split(":").at(-1) ?? interaction.id,
-        kind: "interaction",
-        subtitle: `${interaction.representation.method} ${interaction.representation.path}`,
-        x: 620,
-        y: 30 + interactionIndex * 96,
-        data: interaction,
-      });
+  let left = 0;
+  for (const scope of graph.targetScopes) {
+    nodes.push({ id: scope.id, label: scope.name, kind: "target", subtitle: scope.baseUrl ?? scope.urlRegex, x: 300, y: 30 + left++ * 96, data: scope });
+    edges.push({ from: app.id, to: scope.id });
+  }
+  for (const control of graph.controls) {
+    nodes.push({ id: control.id, label: control.name, kind: "control", subtitle: `${control.type}${control.technology ? ` · ${control.technology}` : ""}`, x: 300, y: 30 + left++ * 96, data: control });
+    edges.push({ from: app.id, to: control.id });
+  }
+  let row = 0;
+  graph.interfaces.forEach((iface, index) => {
+    nodes.push({ id: iface.id, label: iface.name, kind: "interface", subtitle: iface.protocol.toUpperCase(), x: 620, y: 30 + index * 110, data: iface });
+    edges.push({ from: iface.targetScopeRef, to: iface.id });
+    for (const interaction of graph.interactionsOf(iface.id)) {
+      nodes.push({ id: interaction.id, label: interaction.name, kind: "interaction", subtitle: interactionSummary(interaction), x: 900, y: 30 + row++ * 84, data: interaction });
       edges.push({ from: iface.id, to: interaction.id });
-    });
+    }
   });
-
-  application.states.forEach((state, index) => {
-    nodes.push({
-      id: state.id,
-      label: state.name ?? state.id.split(":").at(-1) ?? state.id,
-      kind: "state",
-      subtitle: state.principalRef ? "Principal State" : "Abstract State",
-      x: 940,
-      y: 30 + index * 96,
-      data: state,
-    });
-    edges.push({ from: application.id, to: state.id });
+  graph.states.forEach((state, index) => {
+    nodes.push({ id: state.id, label: state.name, kind: "state", subtitle: state.principalRef ? "Signed-in State" : "No Principal", x: 1180, y: 30 + index * 96, data: state });
   });
-
   return { nodes, edges };
 }
 
-export function findInteraction(application: WasmsApplication, id: string) {
-  return application.interfaces.flatMap(({ interactions = [] }) => interactions).find((item) => item.id === id);
-}
+export type Cell = { kind: "observed"; dispositions: string[]; observationIds: string[] } | { kind: "untested" } | { kind: "not-applicable" };
 
-export function findState(application: WasmsApplication, id: string) {
-  return application.states.find((state) => state.id === id);
-}
-
-export function findTarget(application: WasmsApplication, id: string) {
-  return application.targetScopes.find((target) => target.id === id);
-}
-
-export function findShape(application: WasmsApplication, id: string | undefined) {
-  return id ? application.shapes.find((shape) => shape.id === id) : undefined;
-}
-
-export function findInterfaceForInteraction(application: WasmsApplication, interactionId: string) {
-  return application.interfaces.find(({ interactions = [] }) =>
-    interactions.some(({ id }) => id === interactionId),
-  );
+/** Authorization matrix: Interaction rows x State columns. */
+export function authzMatrix(graph: Graph): Array<{ interaction: Interaction; cells: Map<string, Cell> }> {
+  return graph.interactions.map((interaction) => {
+    const iface = graph.interfaceOf(interaction);
+    const applicable = new Set(iface ? graph.applicableStates(iface).map((s) => s.id) : []);
+    const cells = new Map<string, Cell>();
+    for (const state of graph.states) {
+      const obs = (interaction.observations ?? []).filter((o) => o.stateRef === state.id);
+      if (obs.length) cells.set(state.id, { kind: "observed", dispositions: obs.map((o) => o.disposition ?? "?"), observationIds: obs.map((o) => o.id) });
+      else cells.set(state.id, applicable.has(state.id) ? { kind: "untested" } : { kind: "not-applicable" });
+    }
+    return { interaction, cells };
+  });
 }

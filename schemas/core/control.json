@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/control.json",
+  "title": "Control",
+  "description": "A WAF, rate limiter, bot defence, CDN, gateway, or auth proxy in front of part of the application. Controls apply to everything their selector matches and stack; only an explicit exemption removes one.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/control.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/control"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "type": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: control-types."
+    },
+    "technology": {
+      "$ref": "../primitives/vocabulary-term.json"
+    },
+    "appliesTo": {
+      "type": "object",
+      "properties": {
+        "targetScopeRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/targetScope"
+          },
+          "uniqueItems": true,
+          "description": "Everything on these Target Scopes."
+        },
+        "interfaceRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interface"
+          },
+          "uniqueItems": true,
+          "description": "Every Interaction on these Interfaces."
+        },
+        "interactionRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "uniqueItems": true
+        },
+        "pathPattern": {
+          "$ref": "../primitives/regex.json",
+          "description": "Matches representation paths; combined (AND) with the refs when both are given."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "../primitives/http-method.json"
+          },
+          "uniqueItems": true
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "exemptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "interactionRef": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "interactionRef"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "bypasses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "interactionRef": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Observed ways around the Control."
+    },
+    "blockSignature": {
+      "type": "array",
+      "items": {
+        "$ref": "../workflows/criterion.json"
+      },
+      "description": "Recognises responses produced by this Control."
+    },
+    "rateLimits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "A measured limit (observed only).",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "windowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "principal",
+              "session",
+              "parameter",
+              "global",
+              "other"
+            ]
+          },
+          "keyName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Parameter or header name when key is parameter/other."
+          },
+          "scopeDescription": {
+            "type": "string"
+          },
+          "enforcementSignature": {
+            "type": "array",
+            "items": {
+              "$ref": "../workflows/criterion.json"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "limit",
+          "windowSeconds",
+          "key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "requiredClientTraits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Something a client must present to pass (recorded descriptively; how to satisfy it is decided by the orchestrator).",
+        "properties": {
+          "type": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "Registry: client-trait-types, e.g. js-challenge, tls-fingerprint, http2-fingerprint, header-order, cookie, captcha."
+          },
+          "description": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Payload classes observed to trigger the Control.",
+        "properties": {
+          "class": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "e.g. sqli, xss, path-traversal."
+          },
+          "description": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "class"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "type",
+    "appliesTo"
+  ],
+  "unevaluatedProperties": false
+}

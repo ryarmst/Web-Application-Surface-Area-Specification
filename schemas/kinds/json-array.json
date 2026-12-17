@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/json-array.json",
+  "title": "JSON Array Shape",
+  "description": "A JSON array.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "json-array"
+    },
+    "items": {
+      "$ref": "shape-base.json#/$defs/shapeRefOrInline"
+    },
+    "minItems": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxItems": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "items"
+  ]
+}

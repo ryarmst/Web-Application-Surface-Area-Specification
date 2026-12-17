@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0P000000000000000P",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "User id",
+  "description": "Sequential user identifier.",
+  "kind": "string",
+  "pattern": "^usr_[0-9]+$",
+  "semantic": "identifier",
+  "tracking": "essential",
+  "examples": [
+    "usr_1001"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

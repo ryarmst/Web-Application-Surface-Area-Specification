@@ -1,0 +1,60 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+  "id": "wf_01M8QEDC110000000000000011",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Log in",
+  "description": "Obtains an access token. Establishes the signed-in States.",
+  "standardFlow": "authentication",
+  "inputs": [
+    {
+      "name": "username",
+      "required": true,
+      "shapeRef": "shp_01M8QEDC0J000000000000000J"
+    },
+    {
+      "name": "password",
+      "required": true,
+      "shapeRef": "shp_01M8QEDC0K000000000000000K"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "login",
+      "interactionRef": "int_01M8QEDC0S000000000000000S",
+      "observationRef": "obs_01M8QEDC150000000000000015",
+      "bindings": [
+        {
+          "target": "username",
+          "expression": "$inputs.username"
+        },
+        {
+          "target": "password",
+          "expression": "$inputs.password"
+        }
+      ],
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 200"
+        }
+      ],
+      "outputs": {
+        "accessToken": "$response.body#/accessToken"
+      }
+    }
+  ],
+  "outputs": {
+    "accessToken": "$steps.login.outputs.accessToken"
+  },
+  "producesStates": [
+    "st_01M8QEDC0C000000000000000C",
+    "st_01M8QEDC0D000000000000000D",
+    "st_01M8QEDC0E000000000000000E"
+  ],
+  "group": "Authentication",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

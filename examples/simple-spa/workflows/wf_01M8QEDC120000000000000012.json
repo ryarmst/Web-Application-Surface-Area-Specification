@@ -1,0 +1,60 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+  "id": "wf_01M8QEDC120000000000000012",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Place and view an order",
+  "description": "Creates an order and reads it back.",
+  "standardFlow": "checkout",
+  "steps": [
+    {
+      "stepId": "create",
+      "interactionRef": "int_01M8QEDC0X000000000000000X",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "bindings": [
+        {
+          "target": "items",
+          "literal": [
+            {
+              "sku": "MUG-01",
+              "quantity": 1
+            }
+          ]
+        }
+      ],
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 201"
+        }
+      ],
+      "outputs": {
+        "orderId": "$response.body#/id"
+      }
+    },
+    {
+      "stepId": "view",
+      "interactionRef": "int_01M8QEDC0W000000000000000W",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "bindings": [
+        {
+          "target": "orderId",
+          "expression": "$steps.create.outputs.orderId"
+        }
+      ],
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 200"
+        }
+      ]
+    }
+  ],
+  "outputs": {
+    "orderId": "$steps.create.outputs.orderId"
+  },
+  "group": "Orders",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "id": "acme:store:iface:rest-api:get-profile",
+  "name": "Get profile",
+  "description": "Read a user profile by id; includes an ownership-control observation.",
+  "interfaceRef": "acme:store:iface:rest-api",
+  "formType": "rest",
+  "representation": {
+    "method": "GET",
+    "path": "/users/{userId}",
+    "parameters": [
+      {
+        "name": "userId",
+        "in": "path",
+        "presence": "required",
+        "shapeRef": "acme:store:shape:user-id",
+        "semantic": "identifier"
+      }
+    ],
+    "responseContentType": "application/json",
+    "operationId": "getProfile"
+  },
+  "preconditions": {
+    "description": "A customer session must be active.",
+    "statesAnyOf": [
+      "acme:store:state:customer-a",
+      "acme:store:state:customer-b"
+    ]
+  },
+  "observations": [
+    {
+      "id": "acme:store:iface:rest-api:get-profile:obs:self",
+      "description": "A customer reads their own profile.",
+      "stateRef": "acme:store:state:customer-a",
+      "inputs": [
+        {
+          "name": "userId",
+          "description": "The acting customer's User id.",
+          "parameter": "userId",
+          "value": "usr_1001"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "profile",
+          "description": "The customer's User record.",
+          "location": "body",
+          "shapeRef": "acme:store:shape:user-profile",
+          "entityRef": "acme:store:data:User"
+        }
+      ],
+      "outcomes": [
+        {
+          "description": "The customer's User record is read.",
+          "effect": "read",
+          "entityRef": "acme:store:data:User"
+        }
+      ],
+      "disposition": "allowed",
+      "when": {
+        "ownership": "self"
+      }
+    },
+    {
+      "id": "acme:store:iface:rest-api:get-profile:obs:other",
+      "description": "A customer attempts to read another customer's profile.",
+      "stateRef": "acme:store:state:customer-b",
+      "variables": [
+        {
+          "name": "victimUserId",
+          "description": "A User id owned by a different customer.",
+          "provider": "role-relative",
+          "ownership": "other",
+          "shapeRef": "acme:store:shape:user-id",
+          "example": "usr_1001"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "userId",
+          "description": "The other customer's User id.",
+          "parameter": "userId",
+          "value": "${victimUserId}"
+        }
+      ],
+      "disposition": "denied",
+      "when": {
+        "ownership": "other"
+      }
+    }
+  ]
+}

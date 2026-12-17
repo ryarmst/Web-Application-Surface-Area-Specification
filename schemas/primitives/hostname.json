@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/hostname.json",
+  "title": "Hostname",
+  "description": "DNS hostname without scheme or port.",
+  "type": "string",
+  "format": "hostname",
+  "minLength": 1,
+  "maxLength": 253
+}

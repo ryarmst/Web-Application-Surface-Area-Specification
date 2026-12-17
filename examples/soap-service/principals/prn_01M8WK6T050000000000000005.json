@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8WK6T050000000000000005",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "svc-finance-test",
+  "description": "Service account issued for the assessment.",
+  "username": "svc-finance-test",
+  "roleRefs": [
+    "rol_01M8WK6T040000000000000004"
+  ],
+  "credential": {
+    "type": "password",
+    "secretRef": "billing/svc-finance-test"
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

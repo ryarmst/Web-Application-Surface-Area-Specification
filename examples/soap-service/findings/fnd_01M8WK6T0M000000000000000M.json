@@ -1,0 +1,27 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8WK6T0M000000000000000M",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Plain-text UsernameToken",
+  "description": "The policy uses PasswordText, so the service account password travels in every request body (inside TLS) and lands in any request log.",
+  "kind": "vulnerability",
+  "code": "authentication",
+  "targetRefs": [
+    "auth_01M8WK6T030000000000000003"
+  ],
+  "severity": "low",
+  "status": "open",
+  "classifications": {
+    "cwe": [
+      "CWE-522"
+    ]
+  },
+  "remediation": "Use PasswordDigest with nonce and timestamp, or move to certificate-based signing.",
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl#policy"
+  }
+}

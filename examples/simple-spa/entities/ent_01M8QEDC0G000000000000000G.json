@@ -1,0 +1,30 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/entity.json",
+  "id": "ent_01M8QEDC0G000000000000000G",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "User",
+  "description": "A customer or staff account.",
+  "fields": [
+    {
+      "name": "id",
+      "shapeRef": "shp_01M8QEDC0P000000000000000P"
+    },
+    {
+      "name": "email",
+      "shapeRef": "shp_01M8QEDC0J000000000000000J"
+    }
+  ],
+  "relationships": [
+    {
+      "name": "orders",
+      "entityRef": "ent_01M8QEDC0H000000000000000H",
+      "cardinality": "zero-or-many"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

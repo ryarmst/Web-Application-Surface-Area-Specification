@@ -1,145 +1,127 @@
+import { join } from "node:path";
+import { type Interaction, type Principal, type State, type TargetScope } from "@wasms/core";
+import { loadFolder } from "@wasms/core/node";
 import { describe, expect, it } from "vitest";
-import { transformRestRequest, type TransformRequest } from "./index.js";
+import { transformHttpRequest, type TransformRequest } from "./index.js";
 
-const base: TransformRequest = {
-  targetScope: {
-    id: "acme:store:target:production",
-    baseUrl: "https://api.example.test/v1/",
-    protocol: "HTTP/1.1",
-  },
-  interaction: {
-    id: "acme:store:iface:rest:get-user",
-    formType: "rest",
-    representation: {
-      method: "PATCH",
-      path: "/users/{userId}",
-      requestContentType: "application/json",
-      parameters: [
-        { name: "userId", in: "path", presence: "required", shapeRef: "acme:store:shape:user-id" },
-        { name: "expand", in: "query", shapeRef: "acme:store:shape:expand" },
-        { name: "displayName", in: "body", bodyPath: "/profile/displayName", presence: "required", shapeRef: "acme:store:shape:display-name" },
-      ],
-    },
-  },
-  state: {
-    id: "acme:store:state:customer",
-    request: {
-      inputs: [
-        {
-          name: "Authorization",
-          location: "header",
-          from: "$principal.credential.secretRef",
-          shapeRef: "acme:store:shape:authorization",
-        },
-      ],
-    },
-  },
-  observation: {
-    id: "acme:store:iface:rest:get-user:obs:self",
-    stateRef: "acme:store:state:customer",
-    inputs: [
-      { name: "userId", parameter: "userId", value: "${userId}" },
-      { name: "expand", parameter: "expand", value: "orders" },
-      { name: "displayName", parameter: "displayName", value: "Alice" },
+const prov = { origin: "manual", verified: true, confidence: 1 } as const;
+const targetScope = { id: "tgt_01KC0000000000000000000001", baseUrl: "https://api.example.test/v1/", urlRegex: "^https://api" } as TargetScope;
+
+const patchUser = {
+  id: "int_01KC0000000000000000000001",
+  interfaceRef: "ifc_01KC0000000000000000000001",
+  name: "Update user",
+  protocol: "rest",
+  representation: {
+    method: "PATCH",
+    path: "/users/{userId}",
+    requestContentType: "application/json",
+    parameters: [
+      { name: "userId", in: "path", presence: "required", shapeRef: "shp_01KC0000000000000000000001" },
+      { name: "expand", in: "query", shape: { kind: "string" } },
+      { name: "displayName", in: "body", bodyPath: "/profile/displayName", presence: "required", shape: { kind: "string" } },
     ],
   },
+  provenance: prov,
+} as unknown as Interaction;
+
+const customer = {
+  id: "st_01KC0000000000000000000001",
+  name: "Customer",
+  principalRef: "prn_01KC0000000000000000000001",
+  request: { inputs: [{ location: "header", name: "Authorization", expression: "Bearer {$session.accessToken}" }] },
+  provenance: prov,
+} as unknown as State;
+
+const base: TransformRequest = {
+  targetScope,
+  interaction: patchUser,
+  state: customer,
+  observation: {
+    id: "obs_01KC0000000000000000000001",
+    stateRef: customer.id,
+    inputs: [
+      { parameter: "userId", roleRelative: { ownership: "self" } },
+      { parameter: "expand", literal: "orders" },
+      { parameter: "displayName", literal: "Alice {$not.an.expression}" },
+    ],
+  },
+  principals: [
+    { id: "prn_01KC0000000000000000000001", name: "Alice", owns: [{ entityRef: "ent_01KC0000000000000000000001", shapeRef: "shp_01KC0000000000000000000001", literal: "user/123" }] },
+    { id: "prn_01KC0000000000000000000002", name: "Bob", owns: [{ entityRef: "ent_01KC0000000000000000000001", shapeRef: "shp_01KC0000000000000000000001", literal: "usr_2" }] },
+  ] as unknown as Principal[],
 };
 
-describe("transformRestRequest", () => {
-  it("builds a raw REST request from target, state, representation, and observation", () => {
-    const result = transformRestRequest({
-      ...base,
-      values: { userId: "user/123" },
-      runtimeValues: {
-        "$principal.credential.secretRef": "Bearer test-token",
-      },
-    });
-
+describe("transformHttpRequest", () => {
+  it("builds a request from target, State, representation and Observation", () => {
+    const result = transformHttpRequest({ ...base, scope: { session: { accessToken: "t0k" } } });
     expect(result.unresolved).toEqual([]);
     expect(result.request.url).toBe("https://api.example.test/v1/users/user%2F123?expand=orders");
     expect(result.request.raw).toContain("PATCH /v1/users/user%2F123?expand=orders HTTP/1.1");
-    expect(result.request.raw).toContain("Authorization: Bearer test-token");
-    expect(JSON.parse(result.request.body ?? "")).toEqual({
-      profile: { displayName: "Alice" },
-    });
+    expect(result.request.raw).toContain("Authorization: Bearer t0k");
+    // literal values are never interpolated
+    expect(JSON.parse(result.request.body ?? "")).toEqual({ profile: { displayName: "Alice {$not.an.expression}" } });
   });
 
-  it("preserves unresolved placeholders and returns structured diagnostics", () => {
-    const result = transformRestRequest(base);
+  it("resolves roleRelative 'other' from another Principal's ownership", () => {
+    const result = transformHttpRequest({
+      ...base,
+      scope: { session: { accessToken: "t" } },
+      observation: { ...base.observation!, inputs: [{ parameter: "userId", roleRelative: { ownership: "other" } }] },
+      values: { displayName: "x" },
+    });
+    expect(result.request.url).toBe("https://api.example.test/v1/users/usr_2");
+  });
 
+  it("keeps placeholders and reports what is unresolved", () => {
+    const result = transformHttpRequest({ ...base, principals: [] });
     expect(result.request.raw).toContain("/v1/users/${userId}");
-    expect(result.unresolved.map(({ code }) => code)).toEqual(
-      expect.arrayContaining(["unresolved-variable", "unresolved-expression"]),
-    );
+    expect(result.request.raw).toContain("Authorization: Bearer {$session.accessToken}");
+    expect(result.unresolved.map((u) => u.code).sort()).toEqual(["unresolved-expression", "unresolved-role-relative"]);
   });
 
-  it("uses caller-provided values without an Observation", () => {
-    const result = transformRestRequest({
-      targetScope: base.targetScope,
-      interaction: {
-        id: "acme:store:iface:rest:list-products",
-        formType: "rest",
-        representation: {
-          method: "GET",
-          path: "/products",
-          parameters: [{ name: "category", in: "query", shapeRef: "acme:store:shape:category" }],
-        },
-      },
-      values: { category: "security tools" },
+  it("keeps placeholders readable in query strings", () => {
+    const result = transformHttpRequest({
+      targetScope,
+      interaction: { ...patchUser, representation: { method: "GET", path: "/cb", parameters: [{ name: "state", in: "query", presence: "required", shape: { kind: "string" } }, { name: "t", in: "query", shape: { kind: "string" } }] } } as Interaction,
+      observation: { id: "obs_01KC0000000000000000000003", stateRef: customer.id, inputs: [{ parameter: "state", generated: {} }, { parameter: "t", expression: "{$session.token}" }] },
     });
-
-    expect(result.request.url).toBe("https://api.example.test/v1/products?category=security+tools");
-    expect(result.unresolved).toEqual([]);
+    expect(result.request.url).toBe("https://api.example.test/v1/cb?state=${state}&t={$session.token}");
   });
 
-  it("creates arrays while applying JSON Pointer body paths", () => {
-    const result = transformRestRequest({
-      targetScope: base.targetScope,
-      interaction: {
-        id: "acme:store:iface:rest:create-order",
-        formType: "rest",
-        representation: {
-          method: "POST",
-          path: "/orders",
-          requestContentType: "application/json",
-          parameters: [
-            { name: "sku", in: "body", bodyPath: "/items/0/sku", presence: "required", shapeRef: "acme:store:shape:sku" },
-          ],
-        },
-      },
+  it("marks fuzz inputs as insertion points", () => {
+    const result = transformHttpRequest({
+      targetScope,
+      interaction: { ...patchUser, representation: { method: "GET", path: "/search", parameters: [{ name: "q", in: "query", shape: { kind: "string" } }] } } as Interaction,
+      observation: { id: "obs_01KC0000000000000000000002", stateRef: customer.id, inputs: [{ parameter: "q", fuzz: { payloadSet: "sqli" } }] },
+    });
+    expect(result.request.url).toBe("https://api.example.test/v1/search?q=§q§");
+    expect(result.unresolved[0]?.code).toBe("fuzz-insertion-point");
+  });
+
+  it("creates arrays for JSON Pointer body paths", () => {
+    const result = transformHttpRequest({
+      targetScope,
+      interaction: { ...patchUser, representation: { method: "POST", path: "/orders", requestContentType: "application/json", parameters: [{ name: "sku", in: "body", bodyPath: "/items/0/sku", presence: "required", shape: { kind: "string" } }] } } as Interaction,
       values: { sku: "SKU-1" },
     });
-
-    expect(JSON.parse(result.request.body ?? "")).toEqual({
-      items: [{ sku: "SKU-1" }],
-    });
+    expect(JSON.parse(result.request.body ?? "")).toEqual({ items: [{ sku: "SKU-1" }] });
   });
 
-  it("resolves runtime values by Shape id", () => {
-    const result = transformRestRequest({
-      targetScope: base.targetScope,
-      interaction: {
-        id: "acme:store:iface:rest:get-user",
-        formType: "rest",
-        representation: {
-          method: "GET",
-          path: "/users/{userId}",
-          parameters: [
-            {
-              name: "userId",
-              in: "path",
-              presence: "required",
-              shapeRef: "acme:store:shape:user-id",
-            },
-          ],
-        },
-      },
-      shapeValues: {
-        "acme:store:shape:user-id": "usr_1001",
-      },
+  it("builds the Acme Store IDOR probe from the example graph", async () => {
+    const { graph } = await loadFolder(join(__dirname, "../../../examples/simple-spa"));
+    const getOrder = graph.interactions.find((i) => i.name === "Get order")!;
+    const other = getOrder.observations!.find((o) => o.name === "Another customer's order")!;
+    const state = graph.get(other.stateRef) as State;
+    const result = transformHttpRequest({
+      targetScope: graph.targetScopeOf(graph.interfaceOf(getOrder)!)!,
+      interaction: getOrder,
+      observation: other,
+      state,
+      principals: graph.principals,
+      scope: { session: { accessToken: "eyJ…" } },
     });
-
     expect(result.unresolved).toEqual([]);
-    expect(result.request.url).toBe("https://api.example.test/v1/users/usr_1001");
+    expect(result.request.raw.split("\r\n")[0]).toBe("GET /orders/7c9e6679-7425-40de-944b-e07fc1f90ae7 HTTP/1.1");
   });
 });

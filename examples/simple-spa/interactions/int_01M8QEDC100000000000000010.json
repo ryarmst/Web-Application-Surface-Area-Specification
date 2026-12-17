@@ -1,0 +1,35 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC100000000000000010",
+  "interfaceRef": "ifc_01M8QEDC030000000000000003",
+  "name": "Home page",
+  "description": "Serves the SPA shell.",
+  "protocol": "document",
+  "representation": {
+    "method": "GET",
+    "path": "/",
+    "navigationKind": "page",
+    "responseContentType": "text/html",
+    "route": "/"
+  },
+  "safety": "safe",
+  "group": "Storefront",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1M000000000000001M",
+      "name": "Anonymous visitor",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "response": {
+        "status": 200,
+        "contentType": "text/html"
+      },
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "title": "Principal",
+  "description": "A concrete test identity.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/principal.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/principal"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "username": {
+      "type": "string",
+      "minLength": 1
+    },
+    "roleRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/role"
+      },
+      "uniqueItems": true
+    },
+    "credential": {
+      "type": "object",
+      "description": "How this Principal authenticates. The secret itself never appears in the graph.",
+      "properties": {
+        "type": {
+          "$ref": "../primitives/vocabulary-term.json",
+          "description": "Registry: credential-types."
+        },
+        "secretRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Handle in an external secret store, e.g. acme-store/customer-a. Resolve with $secrets.<handle>."
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "owns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entityRef": {
+            "$ref": "../meta/ids.json#/$defs/entity"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape"
+          },
+          "literal": {
+            "$ref": "../primitives/json-value.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entityRef"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Entity instances owned by this Principal (IDOR tests)."
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef"
+  ],
+  "unevaluatedProperties": false
+}

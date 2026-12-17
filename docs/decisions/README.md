@@ -1,0 +1,27 @@
+# Decision records
+
+Accepted architecture decisions. Each record names the review findings it resolves; the full discussion is in [notes/plan-0.6.md](../../notes/plan-0.6.md).
+
+| ADR | Decision |
+| --- | --- |
+| [0001](0001-workflows-and-roles.md) | Workflows and roles |
+| [0002](0002-storage-and-interchange.md) | Storage and interchange format |
+| [0003](0003-identifiers.md) | Identifiers |
+| [0004](0004-versioning.md) | Versioning and compatibility |
+| [0005](0005-references.md) | References point from child to parent |
+| [0006](0006-evidence.md) | Evidence exchanges and retention |
+| [0007](0007-responses-and-dispositions.md) | Responses, outputs and dispositions |
+| [0008](0008-interaction-signatures.md) | Interaction identity |
+| [0009](0009-sessions-states-contexts-auth.md) | Sessions, States, Contexts and authentication |
+| [0010](0010-expressions-and-value-sources.md) | Expressions and Input value sources |
+| [0011](0011-provenance-and-verification.md) | Provenance and automatic verification |
+| [0012](0012-schema-validity-and-lint-tiers.md) | Structural schemas and tiered lint |
+| [0013](0013-shapes.md) | Shapes: short Kind names, dispatcher, inline by default |
+| [0014](0014-vocabularies.md) | Vocabulary registries |
+| [0015](0015-controls.md) | Controls: WAF, rate limiters and middleware |
+| [0016](0016-protocols.md) | Protocols |
+| [0017](0017-scanner-safety.md) | Scanner safety |
+| [0018](0018-findings.md) | Findings |
+| [0019](0019-testing-boundary.md) | Testing and orchestration live outside WASMS |
+| [0020](0020-tooling.md) | Tooling |
+| [0021](0021-navigation.md) | Navigation fields |

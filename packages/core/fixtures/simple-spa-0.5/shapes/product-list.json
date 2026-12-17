@@ -1,0 +1,10 @@
+{
+  "id": "acme:store:shape:product-list",
+  "name": "Product list",
+  "description": "List of products returned by a catalog search.",
+  "kind": "https://wasms.dev/schemas/kinds/json-array.json",
+  "tracking": "ignore",
+  "items": {
+    "shapeRef": "acme:store:shape:product"
+  }
+}

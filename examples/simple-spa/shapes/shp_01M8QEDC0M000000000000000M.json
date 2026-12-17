@@ -1,0 +1,45 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0M000000000000000M",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Access token",
+  "description": "RS256 JWT returned by login and sent as a bearer token.",
+  "kind": "jwt",
+  "algorithms": [
+    "RS256"
+  ],
+  "claims": [
+    {
+      "name": "sub",
+      "shapeRef": "shp_01M8QEDC0P000000000000000P"
+    },
+    {
+      "name": "role",
+      "shape": {
+        "kind": "enum",
+        "values": [
+          {
+            "value": "customer"
+          },
+          {
+            "value": "admin"
+          }
+        ]
+      }
+    },
+    {
+      "name": "exp",
+      "shape": {
+        "kind": "integer"
+      }
+    }
+  ],
+  "semantic": "credential",
+  "tracking": "secret",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

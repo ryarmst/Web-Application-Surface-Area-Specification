@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8Z5KH0E000000000000000E",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Authorization code",
+  "description": "Single-use code from the authorize redirect.",
+  "kind": "string",
+  "semantic": "credential",
+  "tracking": "secret",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

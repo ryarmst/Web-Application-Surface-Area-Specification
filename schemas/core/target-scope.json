@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "title": "Target Scope",
+  "description": "A network origin where the Application is reachable.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/targetScope"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "urlRegex": {
+      "$ref": "../primitives/regex.json",
+      "description": "URLs in scope."
+    },
+    "excludes": {
+      "type": "array",
+      "items": {
+        "$ref": "../primitives/regex.json"
+      },
+      "description": "URLs that must never be requested by automated tooling, even inside urlRegex (logout, account deletion, payment)."
+    },
+    "baseUrl": {
+      "$ref": "../primitives/url.json",
+      "description": "Base for request construction; representation paths are relative to it."
+    },
+    "hostname": {
+      "$ref": "../primitives/hostname.json"
+    },
+    "ipAddress": {
+      "$ref": "../primitives/ip-address.json"
+    },
+    "port": {
+      "$ref": "../primitives/port.json"
+    },
+    "scheme": {
+      "$ref": "../primitives/http-scheme.json"
+    },
+    "tls": {
+      "type": "boolean"
+    },
+    "protocol": {
+      "$ref": "../primitives/http-protocol.json"
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "urlRegex"
+  ],
+  "unevaluatedProperties": false
+}

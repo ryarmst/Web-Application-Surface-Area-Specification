@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/enum.json",
+  "title": "Enum Shape",
+  "description": "One of a fixed set of values.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "enum"
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "$ref": "../primitives/json-value.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "values"
+  ]
+}

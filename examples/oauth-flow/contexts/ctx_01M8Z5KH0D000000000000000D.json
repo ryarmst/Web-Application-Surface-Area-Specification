@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/context.json",
+  "id": "ctx_01M8Z5KH0D000000000000000D",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "MFA enrolled",
+  "description": "The account has TOTP; login adds an OTP step.",
+  "dimension": "mfa",
+  "value": "totp",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

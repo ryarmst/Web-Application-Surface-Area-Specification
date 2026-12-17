@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+  "title": "Workflow",
+  "description": "An executable sequence of Interactions or nested Workflows (Arazzo-inspired). A Workflow may establish States and must clean up after itself through teardown when it changes data.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    },
+    {
+      "$ref": "../meta/navigation.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/workflow"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "standardFlow": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Recognisable flow category (registry: standard-flows), e.g. authentication, oauth2-authorization-code, password-reset."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "../primitives/variable-name.json"
+          },
+          "description": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/workflow"
+      },
+      "uniqueItems": true
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "workflow-step.json"
+      },
+      "minItems": 1
+    },
+    "teardown": {
+      "type": "array",
+      "items": {
+        "$ref": "workflow-step.json"
+      },
+      "description": "Steps that always run after the main steps (success or failure) to undo changes, e.g. delete created records."
+    },
+    "producesStates": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/state"
+      },
+      "uniqueItems": true
+    },
+    "outputs": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "../primitives/expression.json"
+      }
+    },
+    "onSuccess": {
+      "type": "array",
+      "items": {
+        "$ref": "action.json"
+      }
+    },
+    "onFailure": {
+      "type": "array",
+      "items": {
+        "$ref": "action.json"
+      }
+    },
+    "externalTests": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/external-test.json"
+      }
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "steps"
+  ],
+  "unevaluatedProperties": false
+}

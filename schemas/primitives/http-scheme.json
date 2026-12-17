@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/http-scheme.json",
+  "title": "HTTP Scheme",
+  "description": "URI scheme of an HTTP-family target.",
+  "type": "string",
+  "enum": [
+    "http",
+    "https",
+    "ws",
+    "wss"
+  ]
+}

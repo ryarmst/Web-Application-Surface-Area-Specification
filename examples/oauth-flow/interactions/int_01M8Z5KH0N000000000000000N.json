@@ -1,0 +1,58 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8Z5KH0N000000000000000N",
+  "interfaceRef": "ifc_01M8Z5KH060000000000000006",
+  "name": "OAuth callback",
+  "description": "Client receives the code, checks state, and redeems it server-side.",
+  "protocol": "document",
+  "representation": {
+    "method": "GET",
+    "path": "/callback",
+    "navigationKind": "callback",
+    "parameters": [
+      {
+        "name": "code",
+        "in": "query",
+        "presence": "required",
+        "shapeRef": "shp_01M8Z5KH0E000000000000000E"
+      },
+      {
+        "name": "state",
+        "in": "query",
+        "presence": "required",
+        "shapeRef": "shp_01M8Z5KH0G000000000000000G"
+      }
+    ],
+    "route": "/callback"
+  },
+  "safety": "state-changing",
+  "group": "Sign-in",
+  "observations": [
+    {
+      "id": "obs_01M8Z5KH110000000000000011",
+      "name": "Valid code and state",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "code",
+          "expression": "$steps.login.outputs.code"
+        },
+        {
+          "parameter": "state",
+          "expression": "$steps.authorize.outputs.state"
+        }
+      ],
+      "response": {
+        "status": 302,
+        "redirectLocation": "https://app.acme.test/"
+      },
+      "disposition": "redirected"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

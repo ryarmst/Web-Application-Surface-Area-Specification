@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/http-protocol.json",
+  "title": "HTTP Protocol",
+  "description": "HTTP protocol version.",
+  "type": "string",
+  "enum": [
+    "HTTP/1.0",
+    "HTTP/1.1",
+    "HTTP/2",
+    "HTTP/3"
+  ]
+}

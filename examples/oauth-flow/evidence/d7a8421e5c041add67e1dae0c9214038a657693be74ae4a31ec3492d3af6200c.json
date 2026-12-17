@@ -1,0 +1,84 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:d7a8421e5c041add67e1dae0c9214038a657693be74ae4a31ec3492d3af6200c",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "GET",
+      "url": "https://id.acme.test/oauth2/authorize?response_type=code&client_id=acme-web&redirect_uri=https%3A%2F%2Fapp.acme.test%2Fcallback%2F..%2Fpreview&scope=openid%20profile&state=xyz&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "id.acme.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [
+        {
+          "name": "response_type",
+          "value": "code"
+        },
+        {
+          "name": "client_id",
+          "value": "acme-web"
+        },
+        {
+          "name": "redirect_uri",
+          "value": "https://app.acme.test/callback/../preview"
+        },
+        {
+          "name": "scope",
+          "value": "openid profile"
+        },
+        {
+          "name": "state",
+          "value": "xyz"
+        },
+        {
+          "name": "code_challenge",
+          "value": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        },
+        {
+          "name": "code_challenge_method",
+          "value": "S256"
+        }
+      ],
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "response": {
+      "status": 302,
+      "statusText": "Found",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/html"
+        },
+        {
+          "name": "Location",
+          "value": "https://id.acme.test/login?return=%2Foauth2%2Fauthorize%3F..."
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 0,
+        "mimeType": "text/html",
+        "text": ""
+      },
+      "redirectURL": "https://id.acme.test/login?return=%2Foauth2%2Fauthorize%3F...",
+      "headersSize": -1,
+      "bodySize": 0
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "pinned": true,
+  "source": "burp-import"
+}

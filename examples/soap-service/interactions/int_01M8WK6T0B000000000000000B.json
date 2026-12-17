@@ -1,0 +1,128 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8WK6T0B000000000000000B",
+  "interfaceRef": "ifc_01M8WK6T020000000000000002",
+  "name": "GetInvoice",
+  "description": "Fetch an invoice by number.",
+  "protocol": "soap",
+  "representation": {
+    "path": "/ws/BillingService",
+    "soapVersion": "1.1",
+    "soapAction": "urn:acme:billing:v2#GetInvoice",
+    "operation": "GetInvoice",
+    "namespace": "urn:acme:billing:v2",
+    "style": "document",
+    "parameters": [
+      {
+        "name": "invoiceNumber",
+        "in": "soap-body",
+        "elementPath": "invoiceNumber",
+        "shapeRef": "shp_01M8WK6T090000000000000009",
+        "entityRef": "ent_01M8WK6T080000000000000008"
+      }
+    ]
+  },
+  "safety": "safe",
+  "observations": [
+    {
+      "id": "obs_01M8WK6T0E000000000000000E",
+      "name": "Clerk",
+      "stateRef": "st_01M8WK6T070000000000000007",
+      "inputs": [
+        {
+          "parameter": "invoiceNumber",
+          "literal": "INV-00012345"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "contentType": "text/xml",
+        "body": {
+          "shapeRef": "shp_01M8WK6T0A000000000000000A"
+        }
+      },
+      "outputs": [
+        {
+          "name": "amount",
+          "from": {
+            "location": "body",
+            "path": "//*[local-name()='invoice']/*[local-name()='amount']"
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "read",
+          "entityRef": "ent_01M8WK6T080000000000000008"
+        }
+      ],
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8WK6T0F000000000000000F",
+      "name": "No Security header",
+      "stateRef": "st_01M8WK6T060000000000000006",
+      "inputs": [
+        {
+          "parameter": "invoiceNumber",
+          "literal": "INV-00012345"
+        }
+      ],
+      "response": {
+        "status": 500,
+        "signature": [
+          {
+            "condition": "$statusCode == 500"
+          },
+          {
+            "context": "$response.body",
+            "condition": "//*[local-name()='faultcode'] = 'wsse:FailedAuthentication'",
+            "type": "xpath"
+          }
+        ]
+      },
+      "disposition": "denied"
+    },
+    {
+      "id": "obs_01M8WK6T0G000000000000000G",
+      "name": "DOCTYPE in request",
+      "stateRef": "st_01M8WK6T070000000000000007",
+      "inputs": [
+        {
+          "parameter": "invoiceNumber",
+          "fuzz": {
+            "payloadSet": "xxe"
+          }
+        }
+      ],
+      "response": {
+        "status": 500,
+        "signature": [
+          {
+            "condition": "$statusCode == 500"
+          },
+          {
+            "context": "$response.body",
+            "condition": "//*[local-name()='faultcode'] = 'soap:Client'",
+            "type": "xpath"
+          }
+        ]
+      },
+      "disposition": "invalid",
+      "evidence": [
+        {
+          "ref": "sha256:015b0d33391e18e87ccbcf81ccf61796e7895328551cd0bdc2cb83f45545e992",
+          "role": "representative",
+          "pinned": true
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl#GetInvoice"
+  }
+}

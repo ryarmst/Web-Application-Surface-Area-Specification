@@ -1,0 +1,57 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "control-types",
+  "description": "Control types.",
+  "entries": [
+    {
+      "term": "waf",
+      "description": "Web application firewall.",
+      "aliases": [
+        "firewall"
+      ]
+    },
+    {
+      "term": "rate-limiter",
+      "description": "Rate limiting.",
+      "aliases": [
+        "throttling"
+      ]
+    },
+    {
+      "term": "bot-detection",
+      "description": "Bot or automation detection.",
+      "aliases": [
+        "bot-defense",
+        "anti-bot"
+      ]
+    },
+    {
+      "term": "cdn",
+      "description": "Content delivery network or caching proxy.",
+      "aliases": [
+        "cache"
+      ]
+    },
+    {
+      "term": "api-gateway",
+      "description": "API gateway.",
+      "aliases": [
+        "gateway"
+      ]
+    },
+    {
+      "term": "auth-proxy",
+      "description": "Authenticating reverse proxy.",
+      "aliases": [
+        "sso-proxy"
+      ]
+    },
+    {
+      "term": "load-balancer",
+      "description": "Load balancer.",
+      "aliases": [
+        "lb"
+      ]
+    }
+  ]
+}

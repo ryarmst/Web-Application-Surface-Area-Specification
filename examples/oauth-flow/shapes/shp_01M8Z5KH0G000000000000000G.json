@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8Z5KH0G000000000000000G",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "OAuth state",
+  "description": "CSRF protection value echoed on the callback.",
+  "kind": "string",
+  "semantic": "csrf-token",
+  "tracking": "ignore",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "title": "Shape Document",
+  "description": "A standalone, reusable Shape. Inline Shapes use kinds/inline-shape.json.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../kinds/shape.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/shape.json",
+      "description": "Versioned schema URL this document conforms to."
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "name",
+    "provenance"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8Z5KH010000000000000001",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Identity provider",
+  "description": "Keycloak realm acme.",
+  "urlRegex": "^https://id\\.acme\\.test/",
+  "baseUrl": "https://id.acme.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

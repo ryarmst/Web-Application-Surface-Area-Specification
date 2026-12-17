@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "title": "Exchange",
+  "description": "A stored exchange: one HAR 1.2 entry after redaction and truncation, addressed by its hash. Stored outside the graph documents (evidence/ folder or the store). See docs/evidence.md.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/evidence/exchange.json"
+    },
+    "hash": {
+      "$ref": "../primitives/evidence-ref.json"
+    },
+    "entry": {
+      "type": "object",
+      "description": "HAR 1.2 entry (http://www.softwareishard.com/blog/har-12-spec/#entries). startedDateTime and time are excluded from the hash.",
+      "properties": {
+        "startedDateTime": {
+          "type": "string"
+        },
+        "time": {
+          "type": "number"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "minLength": 1
+            },
+            "url": {
+              "type": "string",
+              "minLength": 1
+            },
+            "httpVersion": {
+              "type": "string"
+            },
+            "headers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "value"
+                ]
+              }
+            }
+          },
+          "required": [
+            "method",
+            "url",
+            "headers"
+          ]
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "headers": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "content": {
+              "type": "object",
+              "properties": {
+                "size": {
+                  "type": "integer"
+                },
+                "mimeType": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "encoding": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "required": [
+            "status",
+            "headers"
+          ]
+        }
+      },
+      "required": [
+        "request"
+      ]
+    },
+    "redactions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "enum": [
+              "request-header",
+              "request-cookie",
+              "request-query",
+              "request-body",
+              "response-header",
+              "response-cookie",
+              "response-body"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "location",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "truncated": {
+      "type": "object",
+      "properties": {
+        "part": {
+          "type": "string",
+          "enum": [
+            "request-body",
+            "response-body"
+          ]
+        },
+        "originalSize": {
+          "type": "integer"
+        },
+        "originalHash": {
+          "$ref": "../primitives/evidence-ref.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "bodyOmitted": {
+      "type": "boolean",
+      "description": "Body not stored by retention policy (static or binary content); metadata kept."
+    },
+    "pinned": {
+      "type": "boolean"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g. burp-import, har-import, scanner."
+    }
+  },
+  "required": [
+    "$schema",
+    "hash",
+    "entry"
+  ],
+  "additionalProperties": false
+}

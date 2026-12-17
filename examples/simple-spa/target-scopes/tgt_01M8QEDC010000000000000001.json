@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8QEDC010000000000000001",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Storefront",
+  "description": "Static SPA host.",
+  "urlRegex": "^https://shop\\.acme-store\\.test/",
+  "baseUrl": "https://shop.acme-store.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

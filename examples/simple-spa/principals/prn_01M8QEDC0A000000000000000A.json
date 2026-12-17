@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8QEDC0A000000000000000A",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Store admin",
+  "description": "Staff test account.",
+  "username": "admin@acme-store.test",
+  "roleRefs": [
+    "rol_01M8QEDC070000000000000007"
+  ],
+  "credential": {
+    "type": "password",
+    "secretRef": "acme-store/admin"
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/observation.json",
+  "title": "Observation",
+  "description": "One observed behavioural variant of an Interaction: who acted (State, Contexts), what was sent (Inputs), what came back (response, outputs, field access), what changed (outcomes), and the disposition.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/observation"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "provenance": {
+      "$ref": "../meta/provenance.json",
+      "description": "Overrides the Interaction's provenance."
+    },
+    "stateRef": {
+      "$ref": "../meta/ids.json#/$defs/state"
+    },
+    "contextRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/context"
+      },
+      "uniqueItems": true,
+      "description": "Descriptive conditions (labels only)."
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "$ref": "variable.json"
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "input.json"
+      }
+    },
+    "response": {
+      "$ref": "response.json"
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "output.json"
+      }
+    },
+    "outcomes": {
+      "type": "array",
+      "items": {
+        "$ref": "outcome.json"
+      }
+    },
+    "fieldAccess": {
+      "$ref": "field-access.json"
+    },
+    "disposition": {
+      "$ref": "../primitives/disposition.json"
+    },
+    "controlRef": {
+      "$ref": "../meta/ids.json#/$defs/control",
+      "description": "Control responsible for a blocked or rate-limited disposition."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "$ref": "../primitives/evidence-ref.json"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "first",
+              "latest",
+              "representative",
+              "disposition-change"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "stateRef"
+  ],
+  "additionalProperties": false
+}

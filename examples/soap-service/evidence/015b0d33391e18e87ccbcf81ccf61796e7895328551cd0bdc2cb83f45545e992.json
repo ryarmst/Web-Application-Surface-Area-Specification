@@ -1,0 +1,59 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:015b0d33391e18e87ccbcf81ccf61796e7895328551cd0bdc2cb83f45545e992",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://billing.acme-corp.test/ws/BillingService",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "billing.acme-corp.test"
+        },
+        {
+          "name": "SOAPAction",
+          "value": "\"urn:acme:billing:v2#GetInvoice\""
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "text/xml; charset=utf-8",
+        "text": "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/hostname\">]><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><b:GetInvoice xmlns:b=\"urn:acme:billing:v2\"><b:invoiceNumber>&e;</b:invoiceNumber></b:GetInvoice></soap:Body></soap:Envelope>"
+      },
+      "headersSize": -1,
+      "bodySize": 283
+    },
+    "response": {
+      "status": 500,
+      "statusText": "Internal Server Error",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/xml"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 216,
+        "mimeType": "text/xml",
+        "text": "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>DOCTYPE is disallowed</faultstring></soap:Fault></soap:Body></soap:Envelope>"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 216
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "pinned": true,
+  "source": "burp-import"
+}

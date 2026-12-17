@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "title": "Interface",
+  "description": "One protocol surface at one Target Scope.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/interface.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/interface"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "targetScopeRef": {
+      "$ref": "../meta/ids.json#/$defs/targetScope"
+    },
+    "protocol": {
+      "$ref": "../protocols/protocol.json"
+    },
+    "protocolConfig": {
+      "type": "object",
+      "description": "Protocol defaults, e.g. default content types.",
+      "additionalProperties": true
+    },
+    "authSchemeRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/authScheme"
+      },
+      "uniqueItems": true
+    },
+    "applicableStateRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/state"
+      },
+      "uniqueItems": true,
+      "description": "States expected as authorization-matrix columns for this Interface. Default: all States of the Application. Not containment."
+    },
+    "defaultSignatures": {
+      "type": "object",
+      "description": "Default response signatures by disposition for Interactions on this Interface, e.g. what denied looks like.",
+      "propertyNames": {
+        "enum": [
+          "allowed",
+          "denied",
+          "not-found",
+          "invalid",
+          "error",
+          "rate-limited",
+          "redirected",
+          "blocked",
+          "partial",
+          "other"
+        ]
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "../workflows/criterion.json"
+        },
+        "minItems": 1
+      }
+    },
+    "technologies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "Registry: technologies."
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "client": {
+      "$ref": "../protocols/client.json",
+      "description": "Only for protocol document."
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "targetScopeRef",
+    "protocol"
+  ],
+  "unevaluatedProperties": false,
+  "if": {
+    "properties": {
+      "protocol": {
+        "not": {
+          "const": "document"
+        }
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "required": [
+        "client"
+      ]
+    }
+  }
+}

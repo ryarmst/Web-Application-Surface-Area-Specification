@@ -1,0 +1,37 @@
+# Derived from list-products / anonymous observation
+GET /v1/products?category=books HTTP/1.1
+Host: api.acme-store.example
+
+###
+
+# Derived from login / valid observation.
+# The unresolved password remains visible rather than being silently invented.
+POST /v1/sessions HTTP/1.1
+Host: api.acme-store.example
+Content-Type: application/json
+
+{
+  "email": "alice@example.test",
+  "password": "${password}"
+}
+
+###
+
+# Derived from get-profile / self observation and customer-a State.
+# The browser explorer never resolves secret references by itself.
+GET /v1/users/usr_1001 HTTP/1.1
+Authorization: ${$principal.credential.secretRef}
+Host: api.acme-store.example
+
+###
+
+# Derived from add-cart-item / self observation.
+POST /v1/users/usr_1001/cart/items HTTP/1.1
+Authorization: ${$principal.credential.secretRef}
+Host: api.acme-store.example
+Content-Type: application/json
+
+{
+  "productId": "prd_2001",
+  "quantity": 2
+}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:5afb8001ba8cb0712c1f75a6560bb78e889b93b0738fd0c07a86e869fe68ec6a",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://graphql.bookshelf.test/graphql",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "graphql.bookshelf.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "application/json",
+        "text": "{\"query\":\"{ __schema { types { name } } }\"}"
+      },
+      "headersSize": -1,
+      "bodySize": 43
+    },
+    "response": {
+      "status": 400,
+      "statusText": "Bad Request",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 113,
+        "mimeType": "application/json",
+        "text": "{\"errors\":[{\"message\":\"GraphQL introspection is not allowed\",\"extensions\":{\"code\":\"GRAPHQL_VALIDATION_FAILED\"}}]}"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 113
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "source": "burp-import"
+}

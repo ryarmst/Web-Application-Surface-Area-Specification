@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/provenance.json",
+  "title": "Provenance",
+  "description": "Epistemic status of an assertion: where it came from, whether it is verified, and how confident we are. Required on every top-level document; nested objects inherit it unless they carry their own. Audit history (who changed what, when) lives in the store, not here.",
+  "type": "object",
+  "properties": {
+    "origin": {
+      "type": "string",
+      "enum": [
+        "observed",
+        "documented",
+        "inferred",
+        "manual"
+      ],
+      "description": "observed: seen in traffic or testing. documented: from documentation such as OpenAPI. inferred: deduced by a tool or language model. manual: asserted by a person without captured evidence."
+    },
+    "verified": {
+      "type": "boolean",
+      "description": "True once replayed evidence matched the expected response signature, or an independent source corroborated the assertion. Language-model inferences never verify themselves."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Confidence in the assertion, 0 to 1."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tool or person that produced the assertion, e.g. burp-import, har-import, openapi-import, llm, scanner, or a tester handle."
+    },
+    "sourceRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identifier of the import, scan run, or session that produced it."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "../primitives/evidence-ref.json"
+      },
+      "description": "Exchanges supporting the assertion.",
+      "uniqueItems": true
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "origin",
+    "verified",
+    "confidence"
+  ],
+  "additionalProperties": false
+}

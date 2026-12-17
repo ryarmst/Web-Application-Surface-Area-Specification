@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/entity.json",
+  "id": "ent_01M8WK6T080000000000000008",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Invoice",
+  "description": "A customer invoice.",
+  "fields": [
+    {
+      "name": "number",
+      "shapeRef": "shp_01M8WK6T090000000000000009"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8Z5KH060000000000000006",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Web client",
+  "description": "Receives the authorization code and stores tokens server-side in a session cookie.",
+  "targetScopeRef": "tgt_01M8Z5KH020000000000000002",
+  "protocol": "document",
+  "applicableStateRefs": [
+    "st_01M8Z5KH0B000000000000000B"
+  ],
+  "client": {
+    "framework": "server-rendered",
+    "routes": [
+      {
+        "path": "/callback",
+        "description": "OAuth redirect URI."
+      }
+    ],
+    "storage": [
+      {
+        "area": "sessionStorage",
+        "key": "pkce_verifier",
+        "shapeRef": "shp_01M8Z5KH0F000000000000000F",
+        "semantic": "nonce",
+        "description": "Generated before the authorize redirect."
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

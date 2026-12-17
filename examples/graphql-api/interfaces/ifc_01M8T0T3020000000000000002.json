@@ -1,0 +1,52 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8T0T3020000000000000002",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "GraphQL API",
+  "description": "POST /graphql; errors come back with HTTP 200 and an errors array.",
+  "targetScopeRef": "tgt_01M8T0T3010000000000000001",
+  "protocol": "graphql",
+  "protocolConfig": {
+    "introspection": false,
+    "batching": true,
+    "maxDepth": 8
+  },
+  "authSchemeRefs": [
+    "auth_01M8T0T3030000000000000003"
+  ],
+  "applicableStateRefs": [
+    "st_01M8T0T3080000000000000008",
+    "st_01M8T0T3090000000000000009",
+    "st_01M8T0T30A000000000000000A"
+  ],
+  "defaultSignatures": {
+    "denied": [
+      {
+        "condition": "$statusCode == 200"
+      },
+      {
+        "context": "$response.body",
+        "condition": "$.errors[0].extensions.code == 'FORBIDDEN'",
+        "type": "jsonpath"
+      }
+    ],
+    "invalid": [
+      {
+        "context": "$response.body",
+        "condition": "$.errors[0].extensions.code == 'GRAPHQL_VALIDATION_FAILED'",
+        "type": "jsonpath"
+      }
+    ]
+  },
+  "technologies": [
+    {
+      "name": "graphql-apollo"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "acme:store:principal:customer-a",
+  "name": "customer-a",
+  "description": "Primary customer test identity.",
+  "username": "alice@example.test",
+  "roleRefs": [
+    "acme:store:role:customer"
+  ],
+  "credential": {
+    "type": "bearer-token",
+    "secretRef": "secret:acme-store/customer-a",
+    "description": "Resolved outside the WASMS graph."
+  },
+  "owns": [
+    {
+      "entityRef": "acme:store:data:User",
+      "shapeRef": "acme:store:shape:user-id",
+      "value": "usr_1001",
+      "description": "Alice's user record."
+    }
+  ]
+}

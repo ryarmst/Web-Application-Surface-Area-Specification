@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/inline-shape.json",
+  "title": "Inline Shape",
+  "description": "A Shape nested inside another object. It has no identity of its own.",
+  "allOf": [
+    {
+      "$ref": "shape.json"
+    }
+  ],
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "id"
+        ]
+      },
+      {
+        "required": [
+          "$schema"
+        ]
+      },
+      {
+        "required": [
+          "applicationRef"
+        ]
+      }
+    ]
+  }
+}

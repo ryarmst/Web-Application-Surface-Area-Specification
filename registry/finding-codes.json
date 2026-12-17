@@ -1,0 +1,129 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "finding-codes",
+  "description": "Finding categories (Finding.code).",
+  "entries": [
+    {
+      "term": "cors",
+      "description": "Cross-origin resource sharing behaviour."
+    },
+    {
+      "term": "csrf-protection",
+      "description": "CSRF protection posture.",
+      "aliases": [
+        "csrf"
+      ]
+    },
+    {
+      "term": "cache-control",
+      "description": "Caching of sensitive responses.",
+      "aliases": [
+        "caching"
+      ]
+    },
+    {
+      "term": "security-headers",
+      "description": "Presence of security headers.",
+      "aliases": [
+        "headers"
+      ]
+    },
+    {
+      "term": "cookie-attributes",
+      "description": "Session cookie flags (Secure, HttpOnly, SameSite).",
+      "aliases": [
+        "cookie-flags"
+      ]
+    },
+    {
+      "term": "tls",
+      "description": "TLS configuration.",
+      "aliases": [
+        "ssl"
+      ]
+    },
+    {
+      "term": "idor",
+      "description": "Insecure direct object reference / broken object-level authorization.",
+      "aliases": [
+        "bola"
+      ]
+    },
+    {
+      "term": "bfla",
+      "description": "Broken function-level authorization.",
+      "aliases": [
+        "missing-authorization"
+      ]
+    },
+    {
+      "term": "bopla",
+      "description": "Broken object property-level authorization (excessive data exposure, mass assignment).",
+      "aliases": [
+        "mass-assignment",
+        "excessive-data-exposure"
+      ]
+    },
+    {
+      "term": "authentication",
+      "description": "Authentication weakness."
+    },
+    {
+      "term": "session-management",
+      "description": "Session handling weakness.",
+      "aliases": [
+        "session"
+      ]
+    },
+    {
+      "term": "injection",
+      "description": "Injection (SQL, command, template, etc.).",
+      "aliases": [
+        "sqli",
+        "command-injection",
+        "ssti"
+      ]
+    },
+    {
+      "term": "xss",
+      "description": "Cross-site scripting."
+    },
+    {
+      "term": "ssrf",
+      "description": "Server-side request forgery."
+    },
+    {
+      "term": "open-redirect",
+      "description": "Unvalidated redirect."
+    },
+    {
+      "term": "rate-limiting",
+      "description": "Missing or weak rate limiting.",
+      "aliases": [
+        "brute-force"
+      ]
+    },
+    {
+      "term": "information-disclosure",
+      "description": "Sensitive information exposed.",
+      "aliases": [
+        "info-leak"
+      ]
+    },
+    {
+      "term": "business-logic",
+      "description": "Business logic flaw."
+    },
+    {
+      "term": "graphql-introspection",
+      "description": "GraphQL introspection enabled.",
+      "aliases": [
+        "introspection"
+      ]
+    },
+    {
+      "term": "xxe",
+      "description": "XML external entity processing."
+    }
+  ]
+}

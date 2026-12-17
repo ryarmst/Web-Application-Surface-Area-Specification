@@ -1,0 +1,26 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/entity.json",
+  "id": "ent_01M8QEDC0H000000000000000H",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Order",
+  "description": "A customer's order.",
+  "fields": [
+    {
+      "name": "id",
+      "shapeRef": "shp_01M8QEDC0N000000000000000N"
+    }
+  ],
+  "relationships": [
+    {
+      "name": "owner",
+      "entityRef": "ent_01M8QEDC0G000000000000000G",
+      "cardinality": "one"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

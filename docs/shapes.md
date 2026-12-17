@@ -1,79 +1,91 @@
-# Shapes, Kinds, and Encodings
+# Shapes, Kinds and Encodings
 
-A Shape describes one value. It can describe a scalar, such as an id, or a container, such as a JSON object.
+A Shape describes one value: a scalar such as an order id, or a container such as a JSON body. Shapes give values a stable identity across Interactions, which is what data-flow and IDOR analysis join on.
 
-## Shape
+## Inline or standalone
 
-Every Shape has:
+Shapes are **inline by default**. A parameter that only appears once (`page`, `sort`, a single-use body) carries its Shape in place:
 
-- `description`
-- `kind`, containing the `$id` URL of its Kind schema
+```json
+{ "name": "displayName", "in": "body", "bodyPath": "/displayName", "shape": { "kind": "string", "maxLength": 80, "semantic": "display-name" } }
+```
 
-A standalone Shape also has an `id`. An inline Shape does not.
+Make a **standalone** Shape document (`shp_…`) when the value is reused or matters across the graph: domain types, values that flow between endpoints (`userId`, `accessToken`), Entity fields, and anything with `tracking: essential` or `secret`. References use `shapeRef`:
 
 ```json
 {
-  "id": "acme:shop:shape:order-id",
-  "description": "Stable order identifier.",
-  "kind": "https://wasms.dev/schemas/kinds/uuid.json",
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0N000000000000000N",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Order id",
+  "kind": "uuid",
+  "version": 4,
   "semantic": "identifier",
-  "tracking": "essential"
+  "tracking": "essential",
+  "provenance": { "origin": "manual", "verified": true, "confidence": 1 }
 }
 ```
 
-`semantic` is an open label for what the value means. Examples include `identifier`, `credential`, `filter`, and `quantity`.
+Wherever a Shape is expected, give exactly one of `shapeRef` and `shape`. The linter reports standalone Shapes nothing uses (`WASMS-L105`).
 
-`tracking` controls observed-value storage:
+## Common properties
 
-- `essential`: record observed values
-- `secret`: never record values
-- `ignore`: do not record values; this is the default
+| Property | Meaning |
+| --- | --- |
+| `kind` | Required. One of the Kinds below. |
+| `semantic` | What the value means: `identifier`, `credential`, `csrf-token`, `email`, `money`… (`registry/semantics.json`). |
+| `tracking` | `essential`: record observed values. `secret`: never record or export values. `ignore` (default): do not record. |
+| `encodings` | Wire transforms, outermost first. |
+| `examples` | Sample values (never for secret Shapes). |
+| `hints` | Insertion hints for scanners. |
+| `group`, `reviewStatus`, `tags` | Navigation. |
 
-## Kind
+## Kinds
 
-A Kind is a JSON Schema file in `schemas/kinds/`. A validator reads a Shape's `kind` URL and validates the Shape against that schema.
+`kind` is a short name. Each Kind's own properties are checked by `schemas/kinds/<kind>.json`.
 
-There is no central Kind dispatcher. Adding a Kind means adding one schema file.
+| Kind | Properties |
+| --- | --- |
+| `string` | `pattern`, `minLength`, `maxLength`, `format` |
+| `integer`, `number` | `minimum`, `maximum` |
+| `boolean`, `null` | none |
+| `uuid` | `version` |
+| `datetime` | `precision`: `date`, `seconds`, `milliseconds` |
+| `enum` | `values`: `[{value, description?}]` |
+| `jwt` | `algorithms`, `claims`: `[{name, shapeRef or shape}]` |
+| `binary` | `contentType`, `maxBytes` |
+| `json-object` | `properties` (children), `additionalMembers` |
+| `json-array` | `items` (one child Shape), `minItems`, `maxItems` |
+| `urlencoded-form` | `fields` (children), `keyStyle`: `flat`, `bracket`, `bracket-indexed`, `bracket-empty`, `dot`, `slash`, `colon` |
+| `multipart-form` | `parts` (children), `partContentTypes` |
+| `delimited-list` | `separator`, `pairSeparator`, `items` |
+| `xml-element` | `elementName`, `namespace`, `attributes`, `children`, `textContent` |
+| `opaque` | none: not analysed yet (`WASMS-L107` reminds you) |
 
-Container Kinds use `shapeRef` for shared child Shapes and `shape` for inline children:
+Container children are entries with a `key`, a `shapeRef` or `shape`, and optional `presence`, `repeatable` and `description`:
 
 ```json
 {
-  "id": "acme:shop:shape:order",
-  "description": "Order response object.",
-  "kind": "https://wasms.dev/schemas/kinds/json-object.json",
+  "kind": "json-object",
   "properties": [
-    {
-      "key": "id",
-      "shapeRef": "acme:shop:shape:order-id",
-      "presence": "required"
-    }
+    { "key": "id", "shapeRef": "shp_01M8QEDC0N000000000000000N" },
+    { "key": "total", "shape": { "kind": "number", "semantic": "money" } }
   ]
 }
 ```
 
-Exactly one of `shapeRef` and `shape` is allowed.
+`schemas/kinds/shape.json` is a generated dispatcher: it selects the Kind schema from `kind`, so any Draft 2020-12 validator can check inline and standalone Shapes. Run `npm run generate` after adding a Kind.
 
-## Encoding
+## Encodings
 
-An Encoding describes a named wire transform. Shared Encoding documents live in `registry/encodings/`.
-
-A Shape lists encodings from the wire inward. Base64 wrapping URL-encoded text is:
+`encodings` lists transforms from the wire inward, using names from `registry/encodings.json` (`base64`, `base64url`, `url-encode`, `hex`, `gzip`, `deflate`, `json-string`, `html-entities`). Base64 wrapping URL-encoded text is:
 
 ```json
-"encodings": [
-  "wasms:encoding:base64",
-  "wasms:encoding:url-encode"
-]
+"encodings": ["base64", "url-encode"]
 ```
 
-Use the object form only when an Encoding needs settings:
+Use the object form when an encoding needs settings:
 
 ```json
-{
-  "encodingRef": "wasms:encoding:example",
-  "settings": {
-    "mode": "strict"
-  }
-}
+"encodings": [{ "encoding": "base64", "settings": { "padding": false } }]
 ```

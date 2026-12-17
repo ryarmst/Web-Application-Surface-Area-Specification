@@ -1,0 +1,52 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+  "id": "auth_01M8Z5KH080000000000000008",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Acme ID OAuth 2.0",
+  "description": "Authorization code with PKCE (S256) for the web client; access tokens are bearer JWTs at the API.",
+  "type": "oauth2",
+  "sessionIdentifiers": [
+    {
+      "location": "header",
+      "name": "Authorization",
+      "valuePrefix": "Bearer "
+    }
+  ],
+  "loginWorkflowRef": "wf_01M8Z5KH0S000000000000000S",
+  "oauth2": {
+    "issuer": "https://id.acme.test/realms/acme",
+    "authorizationEndpoint": "https://id.acme.test/oauth2/authorize",
+    "tokenEndpoint": "https://id.acme.test/oauth2/token",
+    "jwksUri": "https://id.acme.test/realms/acme/protocol/openid-connect/certs",
+    "endSessionEndpoint": "https://id.acme.test/oauth2/logout",
+    "clientId": "acme-web",
+    "clientType": "public",
+    "grantTypes": [
+      "authorization_code",
+      "refresh_token"
+    ],
+    "responseTypes": [
+      "code"
+    ],
+    "scopes": [
+      "openid",
+      "profile"
+    ],
+    "pkce": true,
+    "pkceMethods": [
+      "S256"
+    ],
+    "redirectUris": [
+      "https://app.acme.test/callback"
+    ],
+    "stateParameterUsed": true,
+    "nonceUsed": false
+  },
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "https://id.acme.test/realms/acme/.well-known/openid-configuration"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/vocabulary-term.json",
+  "title": "Vocabulary Term",
+  "description": "A term from a WASMS registry vocabulary, or an x- prefixed extension term. Unregistered terms are allowed; the linter warns.",
+  "type": "string",
+  "pattern": "^(x-)?[A-Za-z0-9]+([-._:][A-Za-z0-9]+)*$"
+}

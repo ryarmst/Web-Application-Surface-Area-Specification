@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/binary.json",
+  "title": "Binary Shape",
+  "description": "Raw bytes such as a file upload.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "binary"
+    },
+    "contentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "maxBytes": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "unevaluatedProperties": false
+}

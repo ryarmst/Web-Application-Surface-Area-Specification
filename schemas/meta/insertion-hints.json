@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/meta/insertion-hints.json",
+  "title": "Insertion-Point Hints",
+  "description": "Hints for scanners and testers about how a value can be attacked or must be protected.",
+  "type": "object",
+  "properties": {
+    "reflected": {
+      "type": "boolean",
+      "description": "The value is reflected in a response."
+    },
+    "injectable": {
+      "type": "boolean",
+      "description": "Suitable as an injection/fuzzing insertion point."
+    },
+    "doNotFuzz": {
+      "type": "boolean",
+      "description": "Never mutate this value (e.g. it triggers payments or account lockout)."
+    },
+    "sinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "Sink kind (registry: sink-types), e.g. sql, html, html-attribute, javascript, url-redirect, os-command, file-path, template, log, header."
+          },
+          "context": {
+            "type": "string",
+            "description": "Where the value lands, e.g. json_body, html_attribute."
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

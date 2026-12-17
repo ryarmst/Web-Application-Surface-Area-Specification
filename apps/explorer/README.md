@@ -1,40 +1,33 @@
 # WASMS Explorer
 
-Static React application for navigating a modeled Application and deriving raw HTTP requests from REST Interactions.
+A static React app for browsing a WASMS 0.6 model. It reads models; editing is milestone M7.
 
-## Features
+## Views
 
-- Interactive Application graph
-- Raw object inspection
-- REST request composer
-- State, Observation, and parameter selection
-- Shape and Kind resolution for input values
-- Structured unresolved-value diagnostics
-- Editable and copyable raw HTTP
-- Guided WASMS tutorial
-- Local loading of a multi-file Application graph (select all JSON files)
+- **Application graph**: Target Scopes, Controls, Interfaces, Interactions and States, with the raw document, active Controls and Findings for the selection.
+- **Authorization matrix**: Interactions against States, with observed dispositions, untested applicable cells and not-applicable cells. Click a cell to compose that request.
+- **Request composer**: builds raw HTTP for `rest` and `document` Interactions from a chosen Observation and State, using `@wasms/rest-transformer`. Values for `$session`, `$secrets` and other expressions can be typed in for the page; they are not stored.
+- **Lint**: findings from `@wasms/core` at every level.
+- **Guided tutorial**.
 
-The app generates requests but never sends them.
+The four bundled examples are selectable from the header. **Load graph JSON files** loads a local model: select every JSON file of an export folder (evidence files are skipped).
+
+The app never sends requests, resolves secrets or runs Workflows.
 
 ## Development
 
-From the repository root, install dependencies:
-```
+From the repository root:
+
+```bash
 npm install
 ```
 
-Start the development server:
-```
+```bash
 npm run dev
 ```
 
-Build the static site:
-```
+```bash
 npm run build
 ```
 
-The production output is written to `apps/explorer/dist`. Vite uses a relative asset base, so the output can be hosted under a GitHub Pages project path.
-
-## Current loading boundary
-
-The bundled Acme Store example is resolved from JSON documents under `examples/simple-spa`, including standalone Shapes. The file picker accepts multiple JSON files from one refs-only graph. Folder-drop and zip import are future work.
+The production build goes to `apps/explorer/dist` with a relative asset base, so it can be hosted under a GitHub Pages project path.

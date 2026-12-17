@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/rest.json",
+  "title": "REST Representation",
+  "description": "Executable REST wire representation.",
+  "type": "object",
+  "properties": {
+    "method": {
+      "$ref": "../primitives/http-method.json"
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "pattern": "^/"
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "$ref": "http-parameter.json"
+      }
+    },
+    "requestContentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "responseContentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "discriminator": {
+      "type": "object",
+      "description": "Extra signature component for RPC-over-HTTP endpoints that share method, path and content type, e.g. POST /api.php?action=deleteUser or X-Amz-Target.",
+      "properties": {
+        "in": {
+          "type": "string",
+          "enum": [
+            "query",
+            "header",
+            "body"
+          ]
+        },
+        "nameOrPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "in",
+        "nameOrPath",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "operationId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional local operation name."
+    }
+  },
+  "required": [
+    "method",
+    "path"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "parameters": {
+            "contains": {
+              "properties": {
+                "in": {
+                  "const": "body"
+                }
+              },
+              "required": [
+                "in"
+              ]
+            }
+          }
+        },
+        "required": [
+          "parameters"
+        ]
+      },
+      "then": {
+        "required": [
+          "requestContentType"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

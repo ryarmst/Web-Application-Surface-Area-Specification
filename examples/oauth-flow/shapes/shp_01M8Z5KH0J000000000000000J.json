@@ -1,0 +1,39 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8Z5KH0J000000000000000J",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Access token",
+  "description": "Keycloak RS256 JWT, 5 minute lifetime.",
+  "kind": "jwt",
+  "algorithms": [
+    "RS256"
+  ],
+  "claims": [
+    {
+      "name": "sub",
+      "shape": {
+        "kind": "uuid"
+      }
+    },
+    {
+      "name": "scope",
+      "shape": {
+        "kind": "delimited-list",
+        "separator": " ",
+        "items": {
+          "shape": {
+            "kind": "string"
+          }
+        }
+      }
+    }
+  ],
+  "semantic": "credential",
+  "tracking": "secret",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

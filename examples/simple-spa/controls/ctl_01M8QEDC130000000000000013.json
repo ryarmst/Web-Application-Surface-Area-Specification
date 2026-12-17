@@ -1,0 +1,53 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/control.json",
+  "id": "ctl_01M8QEDC130000000000000013",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Cloudflare WAF",
+  "description": "Managed rules in front of both hosts. The origin is not reachable directly.",
+  "type": "waf",
+  "technology": "cloudflare",
+  "appliesTo": {
+    "targetScopeRefs": [
+      "tgt_01M8QEDC010000000000000001",
+      "tgt_01M8QEDC020000000000000002"
+    ]
+  },
+  "blockSignature": [
+    {
+      "condition": "$statusCode == 403"
+    },
+    {
+      "context": "$response.body",
+      "condition": "Attention Required! \\| Cloudflare",
+      "type": "regex"
+    }
+  ],
+  "triggers": [
+    {
+      "class": "sqli",
+      "description": "' OR 1=1-- in query strings",
+      "evidence": [
+        "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda"
+      ]
+    },
+    {
+      "class": "xss",
+      "description": "<script> in JSON bodies"
+    }
+  ],
+  "requiredClientTraits": [
+    {
+      "type": "js-challenge",
+      "description": "Managed challenge on the storefront for new IPs."
+    }
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda"
+    ]
+  }
+}

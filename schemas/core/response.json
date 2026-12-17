@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/response.json",
+  "title": "Response",
+  "description": "The wire response observed for an Observation, and how to recognise it.",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 599
+    },
+    "contentType": {
+      "$ref": "../primitives/mime-type.json"
+    },
+    "headers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "../primitives/header-name.json"
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          },
+          "literal": {
+            "$ref": "../primitives/json-value.json"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "body": {
+      "$ref": "../kinds/shape-base.json#/$defs/shapeRefOrInline",
+      "description": "Shape of the response body."
+    },
+    "redirectLocation": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Location the response redirects to, for redirected dispositions."
+    },
+    "signature": {
+      "type": "array",
+      "items": {
+        "$ref": "../workflows/criterion.json"
+      },
+      "description": "Criteria that identify this response; used to classify replays and scan results."
+    }
+  },
+  "additionalProperties": false
+}

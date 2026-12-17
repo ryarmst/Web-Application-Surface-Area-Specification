@@ -1,0 +1,40 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8QEDC1Q000000000000001Q",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Login rate limit is keyed by IP only",
+  "description": "Five attempts per minute per client IP. An attacker spreading guesses across addresses is not slowed down, and there is no per-account lockout.",
+  "kind": "vulnerability",
+  "code": "rate-limiting",
+  "targetRefs": [
+    "int_01M8QEDC0S000000000000000S",
+    "ctl_01M8QEDC140000000000000014"
+  ],
+  "severity": "low",
+  "status": "open",
+  "classifications": {
+    "cwe": [
+      "CWE-307"
+    ],
+    "owasp": [
+      "A07:2021"
+    ],
+    "asvs": [
+      "V2.2.1"
+    ]
+  },
+  "remediation": "Add a per-account limit with progressive delay alongside the IP limit.",
+  "evidence": [
+    "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12"
+  ],
+  "externalKey": "ACME-142",
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12"
+    ]
+  }
+}

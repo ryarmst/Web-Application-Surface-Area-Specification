@@ -1,57 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  transformRestRequest,
-  type JsonValue,
-  type Observation,
-} from "@wasms/rest-transformer";
-import { loadBundledExample, loadGraphFromFiles } from "./loadGraph";
-import {
-  buildGraph,
-  findInteraction,
-  findInterfaceForInteraction,
-  findShape,
-  findState,
-  findTarget,
-  type GraphNode,
-  type WasmsApplication,
-} from "./model";
+  WASMS_VERSION,
+  expressionsIn,
+  type ExpressionScope,
+  type Graph,
+  type HttpParameter,
+  type Interaction,
+  type ParsedExpression,
+  type RestRepresentation,
+  type ShapeDocument,
+  type State,
+} from "@wasms/core";
+import { transformHttpRequest, type JsonValue } from "@wasms/rest-transformer";
+import { bundledExamples, loadBundledExample, loadGraphFromFiles } from "./loadGraph";
+import { authzMatrix, buildDiagram, interactionSummary, type GraphNode, type LoadedModel } from "./model";
 
-type View = "graph" | "request" | "tutorial";
+type View = "graph" | "matrix" | "request" | "lint" | "tutorial";
+
+const VIEWS: Record<View, string> = {
+  graph: "Application graph",
+  matrix: "Authorization matrix",
+  request: "Request composer",
+  lint: "Lint",
+  tutorial: "Guided tutorial",
+};
 
 const kindLabel: Record<GraphNode["kind"], string> = {
   application: "Application",
   target: "Target Scope",
+  control: "Control",
   interface: "Interface",
   interaction: "Interaction",
   state: "State",
 };
 
 function parseInputValue(value: string, kind?: string): JsonValue {
-  if (kind?.endsWith("/integer.json")) {
-    const parsed = Number.parseInt(value, 10);
-    return Number.isNaN(parsed) ? value : parsed;
-  }
-  if (kind?.endsWith("/number.json")) {
+  if (kind === "integer" || kind === "number") {
     const parsed = Number(value);
-    return Number.isNaN(parsed) ? value : parsed;
+    return value === "" || Number.isNaN(parsed) ? value : parsed;
   }
-  if (kind?.endsWith("/boolean.json")) return value === "true";
+  if (kind === "boolean") return value === "true";
   return value;
 }
 
-function GraphView({
-  application,
-  selectedId,
-  onSelect,
-}: {
-  application: WasmsApplication;
-  selectedId: string;
-  onSelect: (node: GraphNode) => void;
-}) {
-  const graph = useMemo(() => buildGraph(application), [application]);
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-  const selected = byId.get(selectedId) ?? graph.nodes[0];
-  const height = Math.max(540, ...graph.nodes.map(({ y }) => y + 90));
+function GraphView({ graph, selectedId, onSelect, onCompose }: { graph: Graph; selectedId: string; onSelect: (id: string) => void; onCompose: (id: string) => void }) {
+  const diagram = useMemo(() => buildDiagram(graph), [graph]);
+  const byId = new Map(diagram.nodes.map((node) => [node.id, node]));
+  const selected = byId.get(selectedId) ?? diagram.nodes[0];
+  const height = Math.max(540, ...diagram.nodes.map(({ y }) => y + 90));
+  const controls = selected?.kind === "interaction" ? graph.activeControls(selected.data as Interaction) : [];
+  const findings = selected ? graph.findingsFor(selected.id) : [];
 
   return (
     <div className="graph-layout">
@@ -63,30 +61,25 @@ function GraphView({
             </span>
           ))}
         </div>
-        <svg viewBox={`0 0 1180 ${height}`} role="img" aria-label={`${application.name} object graph`}>
+        <svg viewBox={`0 0 1400 ${height}`} role="img" aria-label={`${graph.application?.name} object graph`}>
           <g className="edges">
-            {graph.edges.map((edge) => {
+            {diagram.edges.map((edge) => {
               const from = byId.get(edge.from);
               const to = byId.get(edge.to);
               if (!from || !to) return null;
-              return (
-                <path
-                  key={`${edge.from}-${edge.to}`}
-                  d={`M ${from.x + 180} ${from.y + 34} C ${from.x + 225} ${from.y + 34}, ${to.x - 45} ${to.y + 34}, ${to.x} ${to.y + 34}`}
-                />
-              );
+              return <path key={`${edge.from}-${edge.to}`} d={`M ${from.x + 180} ${from.y + 34} C ${from.x + 225} ${from.y + 34}, ${to.x - 45} ${to.y + 34}, ${to.x} ${to.y + 34}`} />;
             })}
           </g>
-          {graph.nodes.map((node) => (
+          {diagram.nodes.map((node) => (
             <g
               key={node.id}
               className={`graph-node kind-${node.kind} ${node.id === selected?.id ? "selected" : ""}`}
               transform={`translate(${node.x} ${node.y})`}
-              onClick={() => onSelect(node)}
+              onClick={() => onSelect(node.id)}
               role="button"
               tabIndex={0}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") onSelect(node);
+                if (event.key === "Enter" || event.key === " ") onSelect(node.id);
               }}
             >
               <rect width="180" height="68" rx="8" />
@@ -101,11 +94,20 @@ function GraphView({
         <p className="eyebrow">{selected ? kindLabel[selected.kind] : "Selection"}</p>
         <h2>{selected?.label}</h2>
         <p>{selected?.subtitle}</p>
-        {selected?.kind === "interaction" &&
-          (selected.data as { formType?: string }).formType === "rest" && (
-          <button className="primary" onClick={() => window.dispatchEvent(new CustomEvent("compose", { detail: selected.id }))}>
+        {selected?.kind === "interaction" && ["rest", "document"].includes((selected.data as Interaction).protocol) && (
+          <button className="primary" onClick={() => onCompose(selected.id)}>
             Compose request
           </button>
+        )}
+        {controls.length > 0 && (
+          <p className="chips">
+            Active Controls: {controls.map((c) => <span key={c.id} className="chip">{c.name}</span>)}
+          </p>
+        )}
+        {findings.length > 0 && (
+          <p className="chips">
+            Findings: {findings.map((f) => <span key={f.id} className={`chip finding-${f.kind}`}>{f.name}</span>)}
+          </p>
         )}
         <details open>
           <summary>Raw object</summary>
@@ -116,71 +118,183 @@ function GraphView({
   );
 }
 
-function RequestComposer({
-  application,
-  initialInteractionId,
-}: {
-  application: WasmsApplication;
-  initialInteractionId?: string;
-}) {
-  const interactions = application.interfaces
-    .flatMap(({ interactions = [] }) => interactions)
-    .filter(({ formType }) => formType === "rest");
-  const [interactionId, setInteractionId] = useState(initialInteractionId ?? interactions[0]?.id ?? "");
-  const interaction = findInteraction(application, interactionId) ?? interactions[0];
+function MatrixView({ graph, onCompose }: { graph: Graph; onCompose: (interactionId: string, observationId?: string) => void }) {
+  const rows = useMemo(() => authzMatrix(graph), [graph]);
+  const states = graph.states;
+  const untested = rows.reduce((n, r) => n + [...r.cells.values()].filter((c) => c.kind === "untested").length, 0);
+  return (
+    <div className="matrix-view">
+      <header>
+        <p className="eyebrow">Authorization matrix</p>
+        <h2>Interactions × States</h2>
+        <p>
+          Each cell shows the dispositions observed for that State. <strong>{untested}</strong> applicable combination(s) are untested. Click a cell to compose the request.
+        </p>
+      </header>
+      <div className="table-scroll">
+        <table className="matrix">
+          <thead>
+            <tr>
+              <th>Interaction</th>
+              {states.map((s) => (
+                <th key={s.id}>{s.name}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ interaction, cells }) => (
+              <tr key={interaction.id}>
+                <th>
+                  {interaction.name}
+                  <small>{interactionSummary(interaction)}</small>
+                </th>
+                {states.map((s) => {
+                  const cell = cells.get(s.id)!;
+                  if (cell.kind === "not-applicable") return <td key={s.id} className="na">–</td>;
+                  if (cell.kind === "untested")
+                    return (
+                      <td key={s.id} className="untested">
+                        untested
+                      </td>
+                    );
+                  return (
+                    <td key={s.id} className="observed" onClick={() => onCompose(interaction.id, cell.observationIds[0])}>
+                      {cell.dispositions.map((d, i) => (
+                        <span key={i} className={`disposition d-${d}`}>{d}</span>
+                      ))}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function LintView({ model }: { model: LoadedModel }) {
+  const { graph, lint } = model;
+  const count = (level: string) => lint.filter((f) => f.level === level).length;
+  return (
+    <div className="lint-view">
+      <header>
+        <p className="eyebrow">Lint</p>
+        <h2>
+          {count("error")} errors · {count("mapped")} mapped · {count("scan-ready")} scan-ready
+        </h2>
+        <p>Errors mean the graph is broken; mapped and scan-ready findings show what is still incomplete (docs/lint-rules.md).</p>
+      </header>
+      {lint.length === 0 ? (
+        <p className="policy-note">No findings at any level.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="matrix lint">
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Rule</th>
+                <th>Object</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lint.map((f, i) => (
+                <tr key={i}>
+                  <td className={`level-${f.level}`}>{f.level}</td>
+                  <td>{f.rule}</td>
+                  <td>
+                    {f.id ? ((graph.get(f.id) as { name?: string } | undefined)?.name ?? f.id) : "—"}
+                    {f.path && <small>{f.path}</small>}
+                  </td>
+                  <td>
+                    {f.message}
+                    {f.suggestion && <small>{f.suggestion}</small>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const scopeKey = (e: ParsedExpression) => (e.root === "secrets" ? `$secrets.${e.path[0]}` : `$${[e.root, ...e.path].join(".")}`);
+
+function setScopeValue(scope: ExpressionScope, e: ParsedExpression, value: string) {
+  let cursor = ((scope as Record<string, unknown>)[e.root] ??= {}) as Record<string, unknown>;
+  const path = e.path.length ? e.path : ["value"];
+  path.slice(0, -1).forEach((seg) => (cursor = (cursor[seg] ??= {}) as Record<string, unknown>));
+  cursor[path.at(-1)!] = value;
+}
+
+function RequestComposer({ graph, initial }: { graph: Graph; initial?: { interactionId: string; observationId?: string } }) {
+  const interactions = graph.interactions.filter(({ protocol }) => protocol === "rest" || protocol === "document");
+  const [interactionId, setInteractionId] = useState(initial?.interactionId ?? interactions[0]?.id ?? "");
+  const interaction = interactions.find((i) => i.id === interactionId) ?? interactions[0];
   const observations = interaction?.observations ?? [];
-  const [observationId, setObservationId] = useState(observations[0]?.id ?? "");
-  const observation = observations.find(({ id }) => id === observationId) ?? observations[0];
-  const [stateId, setStateId] = useState(observation?.stateRef ?? application.states[0]?.id ?? "");
+  const [observationId, setObservationId] = useState(initial?.observationId ?? observations[0]?.id ?? "");
+  const observation = observations.find(({ id }) => id === observationId);
+  const [stateId, setStateId] = useState(observation?.stateRef ?? graph.states[0]?.id ?? "");
   const [values, setValues] = useState<Record<string, JsonValue>>({});
-  const [runtimeValues, setRuntimeValues] = useState<Record<string, JsonValue>>({});
+  const [scopeValues, setScopeValues] = useState<Record<string, string>>({});
   const [editedRaw, setEditedRaw] = useState("");
 
   useEffect(() => {
-    if (initialInteractionId && findInteraction(application, initialInteractionId)) {
-      setInteractionId(initialInteractionId);
+    if (initial) {
+      setInteractionId(initial.interactionId);
+      setObservationId(initial.observationId ?? "");
     }
-  }, [application, initialInteractionId]);
+  }, [initial]);
 
   useEffect(() => {
-    const next = findInteraction(application, interactionId)?.observations?.[0];
-    setObservationId(next?.id ?? "");
-    setStateId(next?.stateRef ?? application.states[0]?.id ?? "");
+    const first = interactions.find((i) => i.id === interactionId)?.observations?.[0];
+    if (!observations.some((o) => o.id === observationId)) setObservationId(first?.id ?? "");
     setValues({});
-    setRuntimeValues({});
-  }, [application, interactionId]);
+  }, [interactionId]);
 
   useEffect(() => {
     if (observation) setStateId(observation.stateRef);
   }, [observationId]);
 
-  const iface = interaction ? findInterfaceForInteraction(application, interaction.id) : undefined;
-  const target = iface ? findTarget(application, iface.targetScopeRef) : undefined;
-  const state = findState(application, stateId);
-  const variableDefinitions = (observation as Observation & {
-    variables?: Array<{ name: string; description?: string; example?: JsonValue; shapeRef: string }>;
-  } | undefined)?.variables ?? [];
-  const runtimeExpressions = state?.request?.inputs
-    ?.map(({ from }) => from)
-    .filter((value): value is string => Boolean(value)) ?? [];
+  const iface = interaction ? graph.interfaceOf(interaction) : undefined;
+  const target = iface ? graph.targetScopeOf(iface) : undefined;
+  const state = graph.get(stateId) as State | undefined;
+
+  // Every expression the request needs, so the tester can supply test values.
+  const expressions = useMemo(() => {
+    const out = new Map<string, ParsedExpression>();
+    const sources = [...(state?.request?.inputs ?? []), ...(observation?.inputs ?? []), ...(observation?.variables ?? [])];
+    for (const s of sources) {
+      if (!s.expression) continue;
+      try {
+        for (const e of expressionsIn(s.expression)) out.set(scopeKey(e), e);
+      } catch {
+        /* reported by lint */
+      }
+    }
+    return [...out.entries()];
+  }, [state, observation]);
+
+  const scope = useMemo(() => {
+    const s: ExpressionScope = {};
+    for (const [key, e] of expressions) if (scopeValues[key]) setScopeValue(s, e, scopeValues[key]!);
+    return s;
+  }, [expressions, scopeValues]);
 
   const result = useMemo(() => {
     if (!interaction || !target) return undefined;
-    return transformRestRequest({
-      targetScope: target,
-      interaction,
-      observation,
-      state,
-      values,
-      runtimeValues,
-    });
-  }, [interaction, observation, state, target, values, runtimeValues]);
+    return transformHttpRequest({ targetScope: target, interaction, observation, state, principals: graph.principals, values, scope });
+  }, [interaction, observation, state, target, values, scope, graph]);
 
-  useEffect(() => {
-    setEditedRaw(result?.request.raw ?? "");
-  }, [result?.request.raw]);
+  useEffect(() => setEditedRaw(result?.request.raw ?? ""), [result?.request.raw]);
 
-  if (!interaction || !target) return <p>No executable REST Interaction is available.</p>;
+  if (!interaction || !target) return <p className="empty">This graph has no REST or document Interactions to compose.</p>;
+  const parameters = ((interaction.representation as RestRepresentation).parameters ?? []) as HttpParameter[];
+  const kindOf = (p: HttpParameter) => p.shape?.kind ?? (p.shapeRef ? (graph.get(p.shapeRef) as ShapeDocument | undefined)?.kind : undefined);
 
   return (
     <div className="composer-layout">
@@ -191,7 +305,7 @@ function RequestComposer({
           <select value={interaction.id} onChange={(event) => setInteractionId(event.target.value)}>
             {interactions.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.representation.method} {item.representation.path} — {item.name}
+                {interactionSummary(item)} — {item.name}
               </option>
             ))}
           </select>
@@ -199,79 +313,68 @@ function RequestComposer({
         <label>
           Observation
           <select value={observation?.id ?? ""} onChange={(event) => setObservationId(event.target.value)}>
+            <option value="">(none: parameters only)</option>
             {observations.map((item) => (
-              <option key={item.id} value={item.id}>{item.description ?? item.id}</option>
+              <option key={item.id} value={item.id}>
+                {item.name ?? item.id} {item.disposition ? `· ${item.disposition}` : ""}
+              </option>
             ))}
           </select>
         </label>
         <label>
           State
           <select value={stateId} onChange={(event) => setStateId(event.target.value)}>
-            {application.states.map((item) => (
-              <option key={item.id} value={item.id}>{item.name ?? item.id}</option>
+            {graph.states.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
             ))}
           </select>
         </label>
 
+        {expressions.length > 0 && (
+          <>
+            <div className="section-heading">
+              <h3>Runtime values</h3>
+              <span>Not stored</span>
+            </div>
+            {expressions.map(([key]) => (
+              <label key={key}>
+                <code>{key}</code>
+                <input
+                  type={key.startsWith("$secrets") || key.startsWith("$session") ? "password" : "text"}
+                  value={scopeValues[key] ?? ""}
+                  placeholder="Leave unresolved or provide a test value"
+                  onChange={(event) => setScopeValues((current) => ({ ...current, [key]: event.target.value }))}
+                />
+              </label>
+            ))}
+          </>
+        )}
+
         <div className="section-heading">
-          <h3>Values</h3>
-          <span>Tester supplied</span>
+          <h3>Parameter overrides</h3>
+          <span>Optional</span>
         </div>
-        {variableDefinitions.map((variable) => (
-          <label key={variable.name}>
-            {variable.name}
-            <small>{variable.description}</small>
+        {parameters.map((parameter) => (
+          <label key={parameter.name}>
+            {parameter.name} <span className="location">{parameter.in}</span>
             <input
-              value={String(values[variable.name] ?? variable.example ?? "")}
-              placeholder={variable.example === undefined ? "Unresolved" : String(variable.example)}
+              value={String(values[parameter.name] ?? "")}
+              placeholder={parameter.presence === "required" ? "Required unless the Observation supplies it" : "Optional override"}
               onChange={(event) =>
-                setValues((current) => ({
-                  ...current,
-                  [variable.name]: parseInputValue(
-                    event.target.value,
-                    findShape(application, variable.shapeRef)?.kind,
-                  ),
-                }))
-              }
-            />
-          </label>
-        ))}
-        {interaction.representation.parameters
-          ?.filter((parameter) => !variableDefinitions.some(({ name }) => name === parameter.name))
-          .map((parameter) => (
-            <label key={parameter.name}>
-              {parameter.name} <span className="location">{parameter.in}</span>
-              <input
-                value={String(values[parameter.name] ?? "")}
-                placeholder={parameter.presence === "required" ? "Required if not supplied by observation" : "Optional override"}
-                onChange={(event) =>
-                  setValues((current) => ({
-                    ...current,
-                    [parameter.name]: parseInputValue(
-                      event.target.value,
-                      findShape(application, parameter.shapeRef)?.kind,
-                    ),
-                  }))
-                }
-              />
-            </label>
-          ))}
-        {runtimeExpressions.map((expression) => (
-          <label key={expression}>
-            Runtime value
-            <small>{expression}</small>
-            <input
-              type="password"
-              value={String(runtimeValues[expression] ?? "")}
-              placeholder="Leave unresolved or provide a test value"
-              onChange={(event) =>
-                setRuntimeValues((current) => ({ ...current, [expression]: event.target.value }))
+                setValues((current) => {
+                  const next = { ...current };
+                  if (event.target.value === "") delete next[parameter.name];
+                  else next[parameter.name] = parseInputValue(event.target.value, kindOf(parameter));
+                  return next;
+                })
               }
             />
           </label>
         ))}
         <div className="policy-note">
-          <strong>Safe by design.</strong> This browser tool generates requests only. It does not send traffic or resolve secret references.
+          <strong>Safe by design.</strong> This tool builds requests only. It does not send traffic or resolve secrets; values typed here stay in this page.
         </div>
       </section>
 
@@ -281,10 +384,7 @@ function RequestComposer({
             <p className="eyebrow">Derived request</p>
             <h2>{interaction.name}</h2>
           </div>
-          <button
-            className="secondary"
-            onClick={() => navigator.clipboard.writeText(editedRaw)}
-          >
+          <button className="secondary" onClick={() => navigator.clipboard.writeText(editedRaw)}>
             Copy raw HTTP
           </button>
         </div>
@@ -313,8 +413,8 @@ function RequestComposer({
           <textarea value={editedRaw} onChange={(event) => setEditedRaw(event.target.value)} spellCheck={false} />
         </label>
         <details>
-          <summary>Transformation inputs</summary>
-          <pre>{JSON.stringify({ target, state, observation, representation: interaction.representation }, null, 2)}</pre>
+          <summary>Observation</summary>
+          <pre>{JSON.stringify(observation ?? null, null, 2)}</pre>
         </details>
       </section>
     </div>
@@ -322,42 +422,12 @@ function RequestComposer({
 }
 
 const tutorialSteps = [
-  {
-    number: "01",
-    title: "Start at the Application",
-    body: "The Application is the graph root. It names the system and references independent Target Scopes, Interfaces, States, roles, principals, data model documents, and workflows.",
-    object: "acme:store",
-  },
-  {
-    number: "02",
-    title: "Separate reachability from behavior",
-    body: "Target Scope says where traffic can go. Interface describes one surface and its wire format. The REST Interface points to a concrete HTTPS base URL.",
-    object: "Target Scope → Interface → REST",
-  },
-  {
-    number: "03",
-    title: "Model capabilities as Interactions",
-    body: "An Interaction says what capability was observed. Its REST representation supplies method, path template, parameter locations, and content types.",
-    object: "GET /users/{userId}",
-  },
-  {
-    number: "04",
-    title: "Record behavior with Observations",
-    body: "Observations bind one State and specific inputs to outputs, outcomes, and a disposition. The profile Interaction has self-access and other-owner variants.",
-    object: "state + inputs → disposition",
-  },
-  {
-    number: "05",
-    title: "Use State for ambient request values",
-    body: "A State identifies the acting role/principal and request-shaping Inputs such as Authorization. The explorer never resolves the Principal secret automatically.",
-    object: "$principal.credential.secretRef",
-  },
-  {
-    number: "06",
-    title: "Derive, inspect, then automate",
-    body: "The transformer combines Target Scope, representation, selected Observation, State, and supplied values. Missing values remain explicit diagnostics rather than invented data.",
-    object: "WASMS objects → raw HTTP",
-  },
+  { number: "01", title: "Start at the Application", body: "The Application is the root. Everything else points at it with applicationRef; nothing points down, so collections are derived by indexing.", object: "app_01…" },
+  { number: "02", title: "Separate reachability from behaviour", body: "A Target Scope says where traffic may go (and what is excluded). An Interface is one surface on it with one protocol: rest, graphql, soap, websocket or document.", object: "Target Scope ← Interface" },
+  { number: "03", title: "Model capabilities as Interactions", body: "An Interaction is one capability, identified by a per-protocol signature such as method + path template. Safety levels tell scanners what must not be replayed.", object: "GET /orders/{orderId}" },
+  { number: "04", title: "Record behaviour with Observations", body: "An Observation pairs a State with Inputs and records the response, its signature, field-level access and a disposition. Inputs say where their values come from: literal, expression, roleRelative and so on.", object: "State + Inputs → disposition" },
+  { number: "05", title: "Sessions come from Workflows", body: "A State names the Workflow that establishes it. The Workflow's outputs feed the State's request inputs as $session values, so the model never stores tokens or passwords.", object: "Bearer {$session.accessToken}" },
+  { number: "06", title: "Read the matrix", body: "The authorization matrix shows every Interaction against every State. Untested cells are where to look next; lint shows what else is missing.", object: "Interactions × States" },
 ];
 
 function Tutorial() {
@@ -365,8 +435,8 @@ function Tutorial() {
     <div className="tutorial">
       <header>
         <p className="eyebrow">Guided tutorial</p>
-        <h2>From surface map to viable request</h2>
-        <p>Follow the object chain used by the Acme Store example.</p>
+        <h2>From surface map to request</h2>
+        <p>Follow the object chain in the Acme Store example.</p>
       </header>
       <div className="tutorial-grid">
         {tutorialSteps.map((step) => (
@@ -379,12 +449,11 @@ function Tutorial() {
         ))}
       </div>
       <section className="limits">
-        <h3>Proof-of-concept boundaries</h3>
+        <h3>Current limits</h3>
         <ul>
-          <li>REST request construction only; GraphQL and WebSocket representations remain schema stubs.</li>
-          <li>The caller selects an Observation. The specification does not yet define automatic sibling selection.</li>
-          <li>Runtime expressions are exact-value lookups, not a general expression evaluator.</li>
-          <li>The browser does not send requests, resolve secrets, or execute Workflows.</li>
+          <li>Requests are built for rest and document Interactions only; GraphQL and SOAP Interactions are browsable but not composed yet.</li>
+          <li>The explorer reads models; editing is milestone M7.</li>
+          <li>The browser never sends requests, resolves secrets or runs Workflows.</li>
         </ul>
       </section>
     </div>
@@ -392,34 +461,26 @@ function Tutorial() {
 }
 
 export default function App() {
-  const [application, setApplication] = useState<WasmsApplication>(() => loadBundledExample());
+  const [model, setModel] = useState<LoadedModel>(() => loadBundledExample());
   const [view, setView] = useState<View>("graph");
-  const [selectedId, setSelectedId] = useState(application.id);
-  const [composeInteractionId, setComposeInteractionId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(model.graph.application!.id);
+  const [compose, setCompose] = useState<{ interactionId: string; observationId?: string }>();
   const [loadError, setLoadError] = useState("");
+  const { graph } = model;
 
-  useEffect(() => {
-    const compose = (event: Event) => {
-      const interactionId = (event as CustomEvent<string>).detail;
-      if (interactionId) {
-        setComposeInteractionId(interactionId);
-        setView("request");
-      }
-    };
-    window.addEventListener("compose", compose);
-    return () => window.removeEventListener("compose", compose);
-  }, []);
-
-  const loadModel = async (files: FileList) => {
-    try {
-      const resolved = await loadGraphFromFiles(files);
-      setApplication(resolved);
-      setSelectedId(resolved.id);
-      setLoadError("");
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load this graph.");
-    }
+  const use = (next: LoadedModel) => {
+    setModel(next);
+    setSelectedId(next.graph.application!.id);
+    setCompose(undefined);
+    setLoadError("");
   };
+
+  const openComposer = (interactionId: string, observationId?: string) => {
+    setCompose({ interactionId, observationId });
+    setView("request");
+  };
+
+  const errors = model.lint.filter((f) => f.level === "error").length;
 
   return (
     <div className="app-shell">
@@ -428,16 +489,30 @@ export default function App() {
           <span className="brand-mark">W</span>
           <div>
             <strong>WASMS Explorer</strong>
-            <small>Specification 0.5.0 · REST proof of concept</small>
+            <small>Specification {WASMS_VERSION}</small>
           </div>
         </div>
         <nav aria-label="Primary">
-          {(["graph", "request", "tutorial"] as View[]).map((item) => (
+          {(Object.keys(VIEWS) as View[]).map((item) => (
             <button key={item} className={view === item ? "active" : ""} onClick={() => setView(item)}>
-              {item === "graph" ? "Application graph" : item === "request" ? "Request composer" : "Guided tutorial"}
+              {VIEWS[item]}
+              {item === "lint" && errors > 0 && <span className="badge">{errors}</span>}
             </button>
           ))}
         </nav>
+        <select
+          className="example-picker"
+          aria-label="Bundled example"
+          value={bundledExamples[model.label] ? model.label : ""}
+          onChange={(event) => event.target.value && use(loadBundledExample(event.target.value))}
+        >
+          {!bundledExamples[model.label] && <option value="">{model.label}</option>}
+          {Object.keys(bundledExamples).sort().map((name) => (
+            <option key={name} value={name}>
+              Example: {name}
+            </option>
+          ))}
+        </select>
         <label className="load-button">
           Load graph JSON files
           <input
@@ -446,28 +521,26 @@ export default function App() {
             multiple
             onChange={(event) => {
               const files = event.target.files;
-              if (files?.length) void loadModel(files);
+              if (files?.length)
+                loadGraphFromFiles(files).then(use, (error: unknown) => setLoadError(error instanceof Error ? error.message : "Unable to load this graph."));
             }}
           />
         </label>
       </header>
       <div className="model-strip">
         <span>Loaded model</span>
-        <strong>{application.name}</strong>
-        <code>{application.id}</code>
+        <strong>{graph.application?.name}</strong>
+        <code>{graph.application?.id}</code>
+        <span>
+          {graph.interactions.length} Interactions · {graph.states.length} States · {graph.findings.length} Findings
+        </span>
         {loadError && <em>{loadError}</em>}
       </div>
       <main>
-        {view === "graph" && (
-          <GraphView
-            application={application}
-            selectedId={selectedId}
-            onSelect={(node) => setSelectedId(node.id)}
-          />
-        )}
-        {view === "request" && (
-          <RequestComposer application={application} initialInteractionId={composeInteractionId} />
-        )}
+        {view === "graph" && <GraphView graph={graph} selectedId={selectedId} onSelect={setSelectedId} onCompose={(id) => openComposer(id)} />}
+        {view === "matrix" && <MatrixView graph={graph} onCompose={openComposer} />}
+        {view === "request" && <RequestComposer key={model.label} graph={graph} initial={compose} />}
+        {view === "lint" && <LintView model={model} />}
         {view === "tutorial" && <Tutorial />}
       </main>
     </div>

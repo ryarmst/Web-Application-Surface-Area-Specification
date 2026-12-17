@@ -1,0 +1,21 @@
+{
+  "name": "@wasms/core",
+  "version": "0.6.0",
+  "private": true,
+  "description": "WASMS 0.6 core: schemas, types, ids, validation, linting, graph loading, signatures, expressions, evidence hashing, and 0.5 migration.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./node": { "types": "./dist/node.d.ts", "import": "./dist/node.js" }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8Z5KH0R000000000000000R",
+  "interfaceRef": "ifc_01M8Z5KH070000000000000007",
+  "name": "Get my profile",
+  "description": "Resource API call with the access token.",
+  "protocol": "rest",
+  "representation": {
+    "method": "GET",
+    "path": "/v1/me",
+    "responseContentType": "application/json"
+  },
+  "safety": "safe",
+  "observations": [
+    {
+      "id": "obs_01M8Z5KH140000000000000014",
+      "name": "Signed in",
+      "stateRef": "st_01M8Z5KH0C000000000000000C",
+      "response": {
+        "status": 200
+      },
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8Z5KH150000000000000015",
+      "name": "Anonymous",
+      "stateRef": "st_01M8Z5KH0B000000000000000B",
+      "response": {
+        "status": 401,
+        "signature": [
+          {
+            "condition": "$statusCode == 401"
+          }
+        ]
+      },
+      "disposition": "denied"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

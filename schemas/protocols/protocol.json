@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/protocols/protocol.json",
+  "title": "Protocol",
+  "description": "Protocol of an Interface and its Interactions. Extensions use an x- prefix.",
+  "anyOf": [
+    {
+      "enum": [
+        "rest",
+        "graphql",
+        "soap",
+        "document",
+        "websocket"
+      ]
+    },
+    {
+      "type": "string",
+      "pattern": "^x-[a-z0-9-]+$"
+    }
+  ]
+}

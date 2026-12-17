@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/xml-element.json",
+  "title": "XML Element Shape",
+  "description": "An XML element with attributes and children.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "xml-element"
+    },
+    "elementName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "namespace": {
+      "type": "string"
+    },
+    "attributes": {
+      "type": "array",
+      "items": {
+        "$ref": "shape-base.json#/$defs/childEntry"
+      }
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "$ref": "shape-base.json#/$defs/childEntry"
+      }
+    },
+    "textContent": {
+      "$ref": "shape-base.json#/$defs/shapeRefOrInline"
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "elementName"
+  ]
+}

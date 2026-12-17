@@ -1,0 +1,72 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8QEDC030000000000000003",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Storefront SPA",
+  "description": "React app; all data comes from the API.",
+  "targetScopeRef": "tgt_01M8QEDC010000000000000001",
+  "protocol": "document",
+  "applicableStateRefs": [
+    "st_01M8QEDC0B000000000000000B"
+  ],
+  "client": {
+    "framework": "react",
+    "contentSecurityPolicy": "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src https://api.acme-store.test",
+    "routes": [
+      {
+        "path": "/",
+        "description": "Catalogue."
+      },
+      {
+        "path": "/orders/:orderId",
+        "requiresStateRefs": [
+          "st_01M8QEDC0C000000000000000C",
+          "st_01M8QEDC0D000000000000000D",
+          "st_01M8QEDC0E000000000000000E"
+        ]
+      },
+      {
+        "path": "/admin",
+        "requiresStateRefs": [
+          "st_01M8QEDC0E000000000000000E"
+        ],
+        "description": "Hidden in the menu for customers but the route bundle loads for everyone."
+      }
+    ],
+    "storage": [
+      {
+        "area": "localStorage",
+        "key": "accessToken",
+        "shapeRef": "shp_01M8QEDC0M000000000000000M",
+        "semantic": "credential",
+        "description": "Readable by any script on the origin."
+      }
+    ],
+    "messageListeners": [
+      {
+        "originCheck": "wildcard",
+        "location": "main.4f1c.js: window.addEventListener('message', onEmbedMessage)",
+        "description": "Accepts resize messages from any origin."
+      }
+    ],
+    "sinks": [
+      {
+        "type": "innerHTML",
+        "source": "location.hash",
+        "route": "/",
+        "description": "Search term echoed into the results header."
+      }
+    ],
+    "calls": [
+      {
+        "interfaceRef": "ifc_01M8QEDC040000000000000004"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -48,7 +48,7 @@ button {
   min-height: 72px;
   padding: 12px 24px;
   display: grid;
-  grid-template-columns: minmax(230px, 1fr) auto minmax(180px, 1fr);
+  grid-template-columns: minmax(230px, 1fr) auto auto auto;
   align-items: center;
   gap: 24px;
   color: #f9fffc;
@@ -546,7 +546,7 @@ textarea:focus {
 
 @media (max-width: 960px) {
   .topbar {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
   }
 
   nav {
@@ -599,4 +599,143 @@ textarea:focus {
   .tutorial-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---- 0.6 additions: controls, matrix, lint ---- */
+:root {
+  --control: #4f6b2a;
+  --allowed: #1d6b47;
+  --allowed-soft: #dcefe3;
+  --denied: #8a2f2f;
+  --denied-soft: #f6dede;
+}
+
+.legend-item.kind-control i { background: var(--control); }
+.graph-node.kind-control rect { stroke: var(--control); }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--surface-alt);
+}
+
+.chip.finding-vulnerability {
+  border-color: #e0a3a3;
+  background: var(--denied-soft);
+}
+
+.example-picker {
+  max-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: white;
+  background: var(--denied);
+  font-size: 0.7rem;
+}
+
+.matrix-view,
+.lint-view {
+  padding: 24px;
+}
+
+.matrix-view header p,
+.lint-view header p {
+  max-width: 70ch;
+  color: var(--muted);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+table.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+table.matrix th,
+table.matrix td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+table.matrix thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-alt);
+  white-space: nowrap;
+}
+
+table.matrix small {
+  display: block;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+}
+
+table.matrix td.na {
+  color: var(--line);
+  text-align: center;
+}
+
+table.matrix td.untested {
+  color: var(--warning);
+  background: var(--warning-soft);
+  font-weight: 600;
+}
+
+table.matrix td.observed {
+  cursor: pointer;
+}
+
+table.matrix td.observed:hover {
+  background: var(--accent-soft);
+}
+
+.disposition {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+}
+
+.disposition.d-allowed { color: var(--allowed); background: var(--allowed-soft); }
+.disposition.d-denied,
+.disposition.d-blocked { color: var(--denied); background: var(--denied-soft); }
+.disposition.d-rate-limited,
+.disposition.d-partial { color: var(--warning); background: var(--warning-soft); }
+
+table.lint td.level-error { color: var(--denied); font-weight: 700; }
+table.lint td.level-mapped { color: var(--warning); }
+table.lint td.level-scan-ready { color: var(--muted); }
+
+.empty {
+  padding: 24px;
+  color: var(--muted);
 }

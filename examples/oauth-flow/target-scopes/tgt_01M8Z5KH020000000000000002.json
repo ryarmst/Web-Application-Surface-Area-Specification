@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8Z5KH020000000000000002",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Web client",
+  "description": "Confidential-capable web app; uses PKCE anyway.",
+  "urlRegex": "^https://app\\.acme\\.test/",
+  "baseUrl": "https://app.acme.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

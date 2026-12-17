@@ -1,0 +1,119 @@
+import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
+import addFormatsModule from "ajv-formats";
+import { SCHEMA_BASE, schemas } from "./generated/schemas.js";
+import { OBJECT_TYPES, typeOfId } from "./ids.js";
+
+export interface SchemaError {
+  /** JSON Pointer to the failing value inside the document. */
+  path: string;
+  message: string;
+  keyword: string;
+  schemaPath: string;
+}
+
+export interface SchemaResult {
+  valid: boolean;
+  schema?: string;
+  errors: SchemaError[];
+}
+
+// ajv-formats is published as CommonJS; its default export shape differs by bundler.
+const addFormats = ((addFormatsModule as unknown as { default?: unknown }).default ?? addFormatsModule) as (
+  ajv: Ajv2020,
+) => Ajv2020;
+
+let ajv: Ajv2020 | undefined;
+const compiled = new Map<string, ValidateFunction>();
+
+function instance(): Ajv2020 {
+  if (!ajv) {
+    ajv = new Ajv2020({ allErrors: true, strict: false });
+    addFormats(ajv);
+    for (const schema of Object.values(schemas)) ajv.addSchema(schema);
+  }
+  return ajv;
+}
+
+export function schemaUrl(relative: string): string {
+  return SCHEMA_BASE + relative;
+}
+
+/** The schema URL a top-level document should declare, derived from its id prefix. */
+export function expectedSchemaFor(id: string): string | undefined {
+  const type = typeOfId(id);
+  const info = OBJECT_TYPES.find((t) => t.type === type);
+  return info?.schema ? schemaUrl(info.schema) : undefined;
+}
+
+function toErrors(errors: ErrorObject[] | null | undefined): SchemaError[] {
+  return (errors ?? [])
+    .filter((e) => !(e.keyword === "if" || (e.keyword === "oneOf" && e.params && "passingSchemas" in e.params && e.params.passingSchemas)))
+    .map((e) => ({
+      path: e.instancePath || "/",
+      message: describe(e),
+      keyword: e.keyword,
+      schemaPath: e.schemaPath,
+    }));
+}
+
+function describe(e: ErrorObject): string {
+  const p = e.params as Record<string, unknown>;
+  switch (e.keyword) {
+    case "unevaluatedProperties":
+    case "additionalProperties":
+      return `unknown property '${String(p.unevaluatedProperty ?? p.additionalProperty)}'`;
+    case "required":
+      return `missing required property '${String(p.missingProperty)}'`;
+    case "const":
+      return `must be ${JSON.stringify(p.allowedValue)}`;
+    case "enum":
+      return `must be one of ${JSON.stringify(p.allowedValues)}`;
+    default:
+      return e.message ?? e.keyword;
+  }
+}
+
+/** Validate against a schema by URL (or path relative to the schema base). */
+export function validateAgainst(schema: string, data: unknown): SchemaResult {
+  const url = schema.startsWith("http") ? schema : schemaUrl(schema);
+  if (!(url in schemas)) return { valid: false, schema: url, errors: [{ path: "/", message: `unknown schema ${url}`, keyword: "$schema", schemaPath: "" }] };
+  let fn = compiled.get(url);
+  if (!fn) {
+    fn = instance().getSchema(url);
+    if (!fn) throw new Error(`Schema did not compile: ${url}`);
+    compiled.set(url, fn);
+  }
+  const valid = fn(data) as boolean;
+  return { valid, schema: url, errors: valid ? [] : toErrors(fn.errors) };
+}
+
+/** Validate a top-level WASMS document using the schema named by its $schema. */
+export function validateDocument(doc: unknown): SchemaResult {
+  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+    return { valid: false, errors: [{ path: "/", message: "document must be a JSON object", keyword: "type", schemaPath: "" }] };
+  }
+  const d = doc as Record<string, unknown>;
+  const declared = typeof d.$schema === "string" ? d.$schema : undefined;
+  const expected = typeof d.id === "string" ? expectedSchemaFor(d.id) : undefined;
+  if (!declared) {
+    return { valid: false, schema: expected, errors: [{ path: "/$schema", message: `missing $schema${expected ? ` (expected ${expected})` : ""}`, keyword: "required", schemaPath: "" }] };
+  }
+  if (expected && declared !== expected) {
+    return { valid: false, schema: declared, errors: [{ path: "/$schema", message: `id prefix requires ${expected}`, keyword: "const", schemaPath: "" }] };
+  }
+  return validateAgainst(declared, doc);
+}
+
+/** Validate a stored evidence exchange. */
+export function validateExchange(doc: unknown): SchemaResult {
+  return validateAgainst("evidence/exchange.json", doc);
+}
+
+/** Compile every schema; throws if any is invalid. Used by tests and CI. */
+export function compileAllSchemas(): string[] {
+  const urls = Object.keys(schemas);
+  for (const url of urls) {
+    if (!instance().getSchema(url)) throw new Error(`Schema did not compile: ${url}`);
+  }
+  return urls;
+}

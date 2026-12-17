@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/presence.json",
+  "title": "Presence",
+  "description": "Whether a value must, may, or may be empty/null/valueless.",
+  "type": "string",
+  "enum": [
+    "required",
+    "optional",
+    "nullable",
+    "empty-allowed",
+    "valueless"
+  ]
+}

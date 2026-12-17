@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/precondition.json",
+  "title": "Precondition",
+  "description": "What must hold before an Interaction is attempted.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "statesAnyOf": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/state"
+      },
+      "uniqueItems": true
+    },
+    "statesAllOf": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/state"
+      },
+      "uniqueItems": true
+    },
+    "rolesAnyOf": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/role"
+      },
+      "uniqueItems": true
+    },
+    "contextsAllOf": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/context"
+      },
+      "uniqueItems": true
+    },
+    "priorInteractions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "interactionRef": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "interactionRef"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "priorWorkflows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "workflowRef": {
+            "$ref": "../meta/ids.json#/$defs/workflow"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflowRef"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "otherRequirements": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

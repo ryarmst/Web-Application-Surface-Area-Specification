@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/opaque.json",
+  "title": "Opaque Shape",
+  "description": "Data not analysed yet. A temporary marker.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "opaque"
+    }
+  },
+  "unevaluatedProperties": false
+}

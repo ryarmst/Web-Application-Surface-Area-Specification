@@ -6,13 +6,18 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "generate": "node scripts/generate.mjs",
+    "generate:check": "node scripts/generate.mjs --check",
+    "build": "npm run build -w @wasms/core && npm run build -w @wasms/rest-transformer && npm run build -w @wasms/cli && npm run build -w @wasms/explorer",
     "test": "npm run test --workspaces --if-present",
-    "dev": "npm run build --workspace @wasms/rest-transformer && npm run dev --workspace @wasms/explorer",
-    "preview": "npm run preview --workspace @wasms/explorer"
+    "validate": "node packages/cli/dist/cli.js validate examples/*/",
+    "lint": "node packages/cli/dist/cli.js lint examples/*/",
+    "dev": "npm run build -w @wasms/core && npm run build -w @wasms/rest-transformer && npm run dev -w @wasms/explorer",
+    "preview": "npm run preview -w @wasms/explorer"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@types/node": "^22.10.0"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/evidence-ref.json",
+  "title": "Evidence Reference",
+  "description": "Content address of a stored exchange: sha256 of its canonical form. See docs/evidence.md.",
+  "type": "string",
+  "pattern": "^sha256:[0-9a-f]{64}$"
+}

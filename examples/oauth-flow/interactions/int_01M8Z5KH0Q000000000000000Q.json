@@ -1,0 +1,100 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8Z5KH0Q000000000000000Q",
+  "interfaceRef": "ifc_01M8Z5KH050000000000000005",
+  "name": "Token (refresh_token)",
+  "description": "Exchanges a refresh token for a new access token. Same path as the code grant; told apart by grant_type.",
+  "protocol": "rest",
+  "representation": {
+    "method": "POST",
+    "path": "/oauth2/token",
+    "discriminator": {
+      "in": "body",
+      "nameOrPath": "grant_type",
+      "value": "refresh_token"
+    },
+    "requestContentType": "application/x-www-form-urlencoded",
+    "parameters": [
+      {
+        "name": "grant_type",
+        "in": "body",
+        "bodyPath": "grant_type",
+        "presence": "required",
+        "shape": {
+          "kind": "enum",
+          "values": [
+            {
+              "value": "refresh_token"
+            }
+          ]
+        }
+      },
+      {
+        "name": "refresh_token",
+        "in": "body",
+        "bodyPath": "refresh_token",
+        "presence": "required",
+        "shape": {
+          "kind": "string",
+          "semantic": "credential",
+          "tracking": "secret"
+        }
+      },
+      {
+        "name": "client_id",
+        "in": "body",
+        "bodyPath": "client_id",
+        "presence": "required",
+        "shape": {
+          "kind": "string"
+        }
+      }
+    ]
+  },
+  "safety": "state-changing",
+  "group": "Tokens",
+  "observations": [
+    {
+      "id": "obs_01M8Z5KH130000000000000013",
+      "name": "Refresh",
+      "stateRef": "st_01M8Z5KH0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "grant_type",
+          "literal": "refresh_token"
+        },
+        {
+          "parameter": "refresh_token",
+          "expression": "$session.refreshToken"
+        },
+        {
+          "parameter": "client_id",
+          "literal": "acme-web"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8Z5KH0H000000000000000H"
+        }
+      },
+      "outputs": [
+        {
+          "name": "accessToken",
+          "from": {
+            "location": "body",
+            "path": "/access_token"
+          }
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "RFC 6749 6"
+  }
+}

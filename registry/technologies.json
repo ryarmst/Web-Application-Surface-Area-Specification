@@ -1,0 +1,128 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "technologies",
+  "description": "Seed technology names (Application and Interface technologies). Extend freely.",
+  "entries": [
+    {
+      "term": "nginx",
+      "description": "nginx web server."
+    },
+    {
+      "term": "apache-httpd",
+      "description": "Apache HTTP Server.",
+      "aliases": [
+        "apache"
+      ]
+    },
+    {
+      "term": "iis",
+      "description": "Microsoft IIS."
+    },
+    {
+      "term": "cloudflare",
+      "description": "Cloudflare edge services."
+    },
+    {
+      "term": "akamai",
+      "description": "Akamai edge services."
+    },
+    {
+      "term": "aws-alb",
+      "description": "AWS Application Load Balancer."
+    },
+    {
+      "term": "node.js",
+      "description": "Node.js runtime.",
+      "aliases": [
+        "node"
+      ]
+    },
+    {
+      "term": "express",
+      "description": "Express (Node.js)."
+    },
+    {
+      "term": "spring-boot",
+      "description": "Spring Boot.",
+      "aliases": [
+        "spring"
+      ]
+    },
+    {
+      "term": "asp.net-core",
+      "description": "ASP.NET Core.",
+      "aliases": [
+        "aspnet"
+      ]
+    },
+    {
+      "term": "django",
+      "description": "Django."
+    },
+    {
+      "term": "rails",
+      "description": "Ruby on Rails."
+    },
+    {
+      "term": "laravel",
+      "description": "Laravel."
+    },
+    {
+      "term": "react",
+      "description": "React."
+    },
+    {
+      "term": "angular",
+      "description": "Angular."
+    },
+    {
+      "term": "vue",
+      "description": "Vue.js."
+    },
+    {
+      "term": "next.js",
+      "description": "Next.js.",
+      "aliases": [
+        "nextjs"
+      ]
+    },
+    {
+      "term": "graphql-apollo",
+      "description": "Apollo GraphQL server.",
+      "aliases": [
+        "apollo"
+      ]
+    },
+    {
+      "term": "hasura",
+      "description": "Hasura GraphQL."
+    },
+    {
+      "term": "salesforce",
+      "description": "Salesforce platform.",
+      "aliases": [
+        "aura",
+        "lightning"
+      ]
+    },
+    {
+      "term": "keycloak",
+      "description": "Keycloak identity provider."
+    },
+    {
+      "term": "okta",
+      "description": "Okta identity provider."
+    },
+    {
+      "term": "azure-ad",
+      "description": "Microsoft Entra ID.",
+      "aliases": [
+        "entra-id"
+      ]
+    },
+    {
+      "term": "auth0",
+      "description": "Auth0 identity provider."
+    }
+  ]
+}

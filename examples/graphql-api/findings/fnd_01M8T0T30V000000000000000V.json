@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8T0T30V000000000000000V",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "internalNotes enforced per field",
+  "description": "Readers receive null for internalNotes plus a FORBIDDEN error; the rest of the book is returned.",
+  "kind": "behavior",
+  "code": "bopla",
+  "targetRefs": [
+    "int_01M8T0T30F000000000000000F",
+    "shp_01M8T0T30D000000000000000D"
+  ],
+  "state": "Field-level authorization: internalNotes is absent for readers and anonymous users.",
+  "status": "observed",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

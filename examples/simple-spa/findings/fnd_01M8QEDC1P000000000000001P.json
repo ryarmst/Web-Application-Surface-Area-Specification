@@ -1,0 +1,26 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8QEDC1P000000000000001P",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Other customers' orders return 404",
+  "description": "Order lookups are scoped to the owner; another customer's order id gives the same response as a missing one.",
+  "kind": "behavior",
+  "code": "idor",
+  "targetRefs": [
+    "int_01M8QEDC0W000000000000000W"
+  ],
+  "state": "Requests for another customer's order return 404 Not Found with the same body as a non-existent order.",
+  "status": "confirmed",
+  "evidence": [
+    "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b"
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b"
+    ]
+  }
+}

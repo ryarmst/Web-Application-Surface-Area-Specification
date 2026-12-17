@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0N000000000000000N",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Order id",
+  "description": "Random UUID; not guessable, but leaked in shared receipts.",
+  "kind": "uuid",
+  "version": 4,
+  "semantic": "identifier",
+  "tracking": "essential",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

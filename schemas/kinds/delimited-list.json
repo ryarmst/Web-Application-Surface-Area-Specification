@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/delimited-list.json",
+  "title": "Delimited List Shape",
+  "description": "Values joined by a separator, such as a=1,b=2.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "delimited-list"
+    },
+    "separator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pairSeparator": {
+      "type": "string"
+    },
+    "items": {
+      "$ref": "shape-base.json#/$defs/shapeRefOrInline"
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "separator",
+    "items"
+  ]
+}

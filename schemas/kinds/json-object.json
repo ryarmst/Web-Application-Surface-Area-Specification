@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/json-object.json",
+  "title": "JSON Object Shape",
+  "description": "A JSON object with named members.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "json-object"
+    },
+    "properties": {
+      "type": "array",
+      "items": {
+        "$ref": "shape-base.json#/$defs/childEntry"
+      }
+    },
+    "additionalMembers": {
+      "type": "boolean",
+      "description": "Members beyond those listed were observed or accepted."
+    }
+  },
+  "unevaluatedProperties": false,
+  "required": [
+    "properties"
+  ]
+}

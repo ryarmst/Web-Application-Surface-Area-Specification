@@ -1,0 +1,46 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "client-trait-types",
+  "description": "Client traits a Control can require.",
+  "entries": [
+    {
+      "term": "js-challenge",
+      "description": "JavaScript challenge must be executed."
+    },
+    {
+      "term": "tls-fingerprint",
+      "description": "Specific TLS fingerprint (JA3/JA4).",
+      "aliases": [
+        "ja3",
+        "ja4"
+      ]
+    },
+    {
+      "term": "http2-fingerprint",
+      "description": "Specific HTTP/2 fingerprint."
+    },
+    {
+      "term": "header-order",
+      "description": "Browser-like header order."
+    },
+    {
+      "term": "cookie",
+      "description": "A cookie set by the Control must be returned."
+    },
+    {
+      "term": "captcha",
+      "description": "CAPTCHA must be solved."
+    },
+    {
+      "term": "user-agent",
+      "description": "Specific User-Agent values are required or blocked."
+    },
+    {
+      "term": "ip-reputation",
+      "description": "Source IP reputation or allow-listing.",
+      "aliases": [
+        "ip-allowlist"
+      ]
+    }
+  ]
+}

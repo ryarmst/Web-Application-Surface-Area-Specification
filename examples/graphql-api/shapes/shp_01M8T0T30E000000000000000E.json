@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8T0T30E000000000000000E",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "API key",
+  "description": "Per-user key sent in X-Api-Key.",
+  "kind": "string",
+  "pattern": "^rk_live_[A-Za-z0-9]+$",
+  "semantic": "credential",
+  "tracking": "secret",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

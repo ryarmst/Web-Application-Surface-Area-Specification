@@ -1,0 +1,48 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0R000000000000000R",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Profile",
+  "description": "The signed-in user's profile.",
+  "kind": "json-object",
+  "properties": [
+    {
+      "key": "id",
+      "shapeRef": "shp_01M8QEDC0P000000000000000P"
+    },
+    {
+      "key": "email",
+      "shapeRef": "shp_01M8QEDC0J000000000000000J"
+    },
+    {
+      "key": "displayName",
+      "shape": {
+        "kind": "string",
+        "maxLength": 80,
+        "semantic": "display-name"
+      }
+    },
+    {
+      "key": "role",
+      "shape": {
+        "kind": "enum",
+        "semantic": "role",
+        "values": [
+          {
+            "value": "customer"
+          },
+          {
+            "value": "admin"
+          }
+        ]
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "openapi.yaml#/components/schemas/Profile"
+  }
+}

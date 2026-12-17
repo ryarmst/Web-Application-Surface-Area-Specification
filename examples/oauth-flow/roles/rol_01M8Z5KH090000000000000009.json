@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/role.json",
+  "id": "rol_01M8Z5KH090000000000000009",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "User",
+  "description": "Any signed-in employee.",
+  "entitlements": [
+    "profile:read"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

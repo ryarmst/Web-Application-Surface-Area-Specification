@@ -1,0 +1,89 @@
+{
+  "id": "acme:store",
+  "name": "Acme Store",
+  "description": "A fictional single-page storefront used to demonstrate WASMS navigation, authorization states, data flow, and REST request generation.",
+  "metadata": {
+    "version": "1.0.0",
+    "tags": [
+      "example",
+      "spa",
+      "rest"
+    ]
+  },
+  "targetScopeRefs": [
+    {
+      "id": "acme:store:target:production-api",
+      "uri": "targets/production-api.json"
+    }
+  ],
+  "interfaceRefs": [
+    {
+      "id": "acme:store:iface:rest-api",
+      "uri": "interfaces/rest-api.json"
+    }
+  ],
+  "dataModelRef": {
+    "id": "acme:store:data",
+    "uri": "data-model/data-model.json"
+  },
+  "shapeRefs": [
+    { "id": "acme:store:shape:user-id", "uri": "shapes/user-id.json" },
+    { "id": "acme:store:shape:email", "uri": "shapes/email.json" },
+    { "id": "acme:store:shape:display-name", "uri": "shapes/display-name.json" },
+    { "id": "acme:store:shape:product-id", "uri": "shapes/product-id.json" },
+    { "id": "acme:store:shape:product-category", "uri": "shapes/product-category.json" },
+    { "id": "acme:store:shape:quantity", "uri": "shapes/quantity.json" },
+    { "id": "acme:store:shape:session-token", "uri": "shapes/session-token.json" },
+    { "id": "acme:store:shape:password", "uri": "shapes/password.json" },
+    { "id": "acme:store:shape:authorization-header", "uri": "shapes/authorization-header.json" },
+    { "id": "acme:store:shape:admin-console-marker", "uri": "shapes/admin-console-marker.json" },
+    { "id": "acme:store:shape:page", "uri": "shapes/page.json" },
+    { "id": "acme:store:shape:product", "uri": "shapes/product.json" },
+    { "id": "acme:store:shape:product-list", "uri": "shapes/product-list.json" },
+    { "id": "acme:store:shape:user-profile", "uri": "shapes/user-profile.json" },
+    { "id": "acme:store:shape:user-list", "uri": "shapes/user-list.json" },
+    { "id": "acme:store:shape:cart-item", "uri": "shapes/cart-item.json" }
+  ],
+  "roleRefs": [
+    {
+      "id": "acme:store:role:customer",
+      "uri": "roles/customer.json"
+    },
+    {
+      "id": "acme:store:role:admin",
+      "uri": "roles/admin.json"
+    }
+  ],
+  "principalRefs": [
+    {
+      "id": "acme:store:principal:customer-a",
+      "uri": "principals/customer-a.json"
+    },
+    {
+      "id": "acme:store:principal:customer-b",
+      "uri": "principals/customer-b.json"
+    },
+    {
+      "id": "acme:store:principal:admin",
+      "uri": "principals/store-admin.json"
+    }
+  ],
+  "stateRefs": [
+    {
+      "id": "acme:store:state:anonymous",
+      "uri": "states/anonymous.json"
+    },
+    {
+      "id": "acme:store:state:customer-a",
+      "uri": "states/customer-a.json"
+    },
+    {
+      "id": "acme:store:state:customer-b",
+      "uri": "states/customer-b.json"
+    },
+    {
+      "id": "acme:store:state:admin",
+      "uri": "states/admin.json"
+    }
+  ]
+}

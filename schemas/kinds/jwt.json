@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/kinds/jwt.json",
+  "title": "JWT Shape",
+  "description": "A JSON Web Token.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "shape-base.json"
+    }
+  ],
+  "properties": {
+    "kind": {
+      "const": "jwt"
+    },
+    "algorithms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Observed alg values."
+    },
+    "claims": {
+      "$ref": "#/$defs/claims"
+    }
+  },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shapeRef": {
+            "$ref": "../meta/ids.json#/$defs/shape",
+            "description": "Standalone Shape describing the value."
+          },
+          "shape": {
+            "$ref": "../kinds/inline-shape.json",
+            "description": "Inline Shape for a value used only here."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "shapeRef"
+            ]
+          },
+          {
+            "required": [
+              "shape"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      },
+      "description": "Observed claims and their Shapes."
+    }
+  }
+}

@@ -1,0 +1,169 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0S000000000000000S",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Log in",
+  "description": "Exchanges username and password for an access token.",
+  "protocol": "rest",
+  "representation": {
+    "method": "POST",
+    "path": "/auth/login",
+    "requestContentType": "application/json",
+    "responseContentType": "application/json",
+    "parameters": [
+      {
+        "name": "username",
+        "in": "body",
+        "bodyPath": "/username",
+        "presence": "required",
+        "shapeRef": "shp_01M8QEDC0J000000000000000J"
+      },
+      {
+        "name": "password",
+        "in": "body",
+        "bodyPath": "/password",
+        "presence": "required",
+        "shapeRef": "shp_01M8QEDC0K000000000000000K"
+      }
+    ],
+    "operationId": "login"
+  },
+  "safety": "state-changing",
+  "group": "Authentication",
+  "reviewStatus": "reviewed",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC150000000000000015",
+      "name": "Valid credentials",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "username",
+          "literal": "alice@acme-store.test"
+        },
+        {
+          "parameter": "password",
+          "expression": "$secrets.acme-store/customer-a"
+        }
+      ],
+      "response": {
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "shape": {
+            "kind": "json-object",
+            "properties": [
+              {
+                "key": "accessToken",
+                "shapeRef": "shp_01M8QEDC0M000000000000000M"
+              },
+              {
+                "key": "expiresIn",
+                "shape": {
+                  "kind": "integer"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "outputs": [
+        {
+          "name": "accessToken",
+          "from": {
+            "location": "body",
+            "path": "/accessToken"
+          },
+          "shapeRef": "shp_01M8QEDC0M000000000000000M"
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "authenticate",
+          "entityRef": "ent_01M8QEDC0G000000000000000G"
+        }
+      ],
+      "disposition": "allowed",
+      "evidence": [
+        {
+          "ref": "sha256:468af41e4e0f1663422493ee4165cc9cb9f6147ee9080bb13aa834d897c7ab76",
+          "role": "representative",
+          "pinned": true
+        }
+      ]
+    },
+    {
+      "id": "obs_01M8QEDC160000000000000016",
+      "name": "Wrong password",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "username",
+          "literal": "alice@acme-store.test"
+        },
+        {
+          "parameter": "password",
+          "generated": {
+            "strategy": "random"
+          }
+        }
+      ],
+      "response": {
+        "status": 401,
+        "signature": [
+          {
+            "condition": "$statusCode == 401"
+          },
+          {
+            "context": "$response.body",
+            "condition": "invalid_credentials",
+            "type": "regex"
+          }
+        ]
+      },
+      "disposition": "invalid"
+    },
+    {
+      "id": "obs_01M8QEDC170000000000000017",
+      "name": "Sixth attempt within a minute",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "username",
+          "literal": "alice@acme-store.test"
+        },
+        {
+          "parameter": "password",
+          "generated": {
+            "strategy": "random"
+          }
+        }
+      ],
+      "response": {
+        "status": 429,
+        "signature": [
+          {
+            "condition": "$statusCode == 429"
+          }
+        ]
+      },
+      "disposition": "rate-limited",
+      "controlRef": "ctl_01M8QEDC140000000000000014",
+      "evidence": [
+        {
+          "ref": "sha256:d9777e23887e2b86385ac7eb849700d36143cc93bd195e3487a1f183853e8b12",
+          "role": "first"
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:468af41e4e0f1663422493ee4165cc9cb9f6147ee9080bb13aa834d897c7ab76"
+    ]
+  }
+}

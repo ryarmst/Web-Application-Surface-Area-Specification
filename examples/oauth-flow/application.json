@@ -1,0 +1,22 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/application.json",
+  "id": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Acme ID",
+  "slug": "acme-id",
+  "description": "Single sign-on for Acme web apps: Keycloak identity provider, a server-rendered web client, and a resource API.",
+  "technologies": [
+    {
+      "name": "keycloak",
+      "version": "26"
+    },
+    {
+      "name": "spring-boot"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

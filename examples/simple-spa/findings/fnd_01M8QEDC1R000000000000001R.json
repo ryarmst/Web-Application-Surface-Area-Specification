@@ -1,0 +1,27 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8QEDC1R000000000000001R",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Access token kept in localStorage",
+  "description": "Any script running on the storefront origin can read the bearer token; with the innerHTML sink on the search page this turns XSS into account takeover.",
+  "kind": "vulnerability",
+  "code": "session-management",
+  "targetRefs": [
+    "ifc_01M8QEDC030000000000000003",
+    "auth_01M8QEDC050000000000000005"
+  ],
+  "severity": "medium",
+  "status": "open",
+  "classifications": {
+    "cwe": [
+      "CWE-922"
+    ]
+  },
+  "remediation": "Keep the token in an HttpOnly, Secure, SameSite cookie, or in memory with a refresh flow.",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

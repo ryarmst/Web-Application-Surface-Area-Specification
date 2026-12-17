@@ -1,0 +1,69 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8WK6T0A000000000000000A",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Invoice element",
+  "description": "GetInvoiceResponse/invoice.",
+  "kind": "xml-element",
+  "elementName": "invoice",
+  "namespace": "urn:acme:billing:v2",
+  "attributes": [
+    {
+      "key": "currency",
+      "shape": {
+        "kind": "string",
+        "pattern": "^[A-Z]{3}$"
+      }
+    }
+  ],
+  "children": [
+    {
+      "key": "number",
+      "shapeRef": "shp_01M8WK6T090000000000000009"
+    },
+    {
+      "key": "customer",
+      "shape": {
+        "kind": "string",
+        "semantic": "personal-data"
+      }
+    },
+    {
+      "key": "amount",
+      "shape": {
+        "kind": "number",
+        "semantic": "money"
+      }
+    },
+    {
+      "key": "line",
+      "repeatable": true,
+      "shape": {
+        "kind": "xml-element",
+        "elementName": "line",
+        "children": [
+          {
+            "key": "description",
+            "shape": {
+              "kind": "string"
+            }
+          },
+          {
+            "key": "amount",
+            "shape": {
+              "kind": "number",
+              "semantic": "money"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl#types"
+  }
+}

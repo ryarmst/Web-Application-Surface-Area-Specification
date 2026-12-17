@@ -1,0 +1,37 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0Z000000000000000Z",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Log out",
+  "description": "Revokes the current access token.",
+  "protocol": "rest",
+  "representation": {
+    "method": "POST",
+    "path": "/auth/logout"
+  },
+  "safety": "state-changing",
+  "group": "Authentication",
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1K000000000000001K",
+      "name": "Customer A",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "response": {
+        "status": 204
+      },
+      "outcomes": [
+        {
+          "effect": "deauthenticate",
+          "clearsState": "st_01M8QEDC0C000000000000000C"
+        }
+      ],
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

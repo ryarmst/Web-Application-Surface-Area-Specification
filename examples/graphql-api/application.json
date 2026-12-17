@@ -1,0 +1,22 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/application.json",
+  "id": "app_01M8T0T30J000000000000000J",
+  "name": "Bookshelf",
+  "slug": "bookshelf",
+  "description": "Library catalogue exposed as a single GraphQL endpoint (Apollo Server).",
+  "technologies": [
+    {
+      "name": "graphql-apollo",
+      "version": "4"
+    },
+    {
+      "name": "node.js"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

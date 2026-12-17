@@ -1,0 +1,25 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+  "id": "auth_01M8QEDC050000000000000005",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Bearer token",
+  "description": "Login returns a JWT that the SPA keeps in localStorage and sends as Authorization: Bearer.",
+  "type": "bearer-token",
+  "sessionIdentifiers": [
+    {
+      "location": "header",
+      "name": "Authorization",
+      "valuePrefix": "Bearer "
+    }
+  ],
+  "loginWorkflowRef": "wf_01M8QEDC110000000000000011",
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:468af41e4e0f1663422493ee4165cc9cb9f6147ee9080bb13aa834d897c7ab76"
+    ]
+  }
+}

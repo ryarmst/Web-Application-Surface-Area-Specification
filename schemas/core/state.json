@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/state.json",
+  "title": "State",
+  "description": "Who is acting and with which session: Roles, an optional Principal, how the session is established and kept, and ambient request Inputs. States are complete; they are never merged or inherited.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/state.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/state"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "roleRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/role"
+      },
+      "uniqueItems": true
+    },
+    "principalRef": {
+      "$ref": "../meta/ids.json#/$defs/principal"
+    },
+    "authSchemeRef": {
+      "$ref": "../meta/ids.json#/$defs/authScheme"
+    },
+    "establishedBy": {
+      "type": "object",
+      "description": "Workflow that establishes this State's session. Its outputs are available to the State's Inputs as $session.<output>.",
+      "properties": {
+        "workflowRef": {
+          "$ref": "../meta/ids.json#/$defs/workflow"
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "../workflows/binding.json"
+          }
+        }
+      },
+      "required": [
+        "workflowRef"
+      ],
+      "additionalProperties": false
+    },
+    "session": {
+      "type": "object",
+      "properties": {
+        "expiresAfterSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "refreshWorkflowRef": {
+          "$ref": "../meta/ids.json#/$defs/workflow"
+        },
+        "reauthenticateOn": {
+          "type": "array",
+          "items": {
+            "$ref": "../workflows/criterion.json"
+          },
+          "description": "Responses that mean the session is gone, e.g. $statusCode == 401."
+        },
+        "loggedOutSignature": {
+          "type": "array",
+          "items": {
+            "$ref": "../workflows/criterion.json"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "input.json"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/principal.json",
+  "id": "prn_01M8Z5KH0A000000000000000A",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Carol",
+  "description": "Employee test account with TOTP enrolled.",
+  "username": "carol",
+  "roleRefs": [
+    "rol_01M8Z5KH090000000000000009"
+  ],
+  "credential": {
+    "type": "password",
+    "secretRef": "acme-id/carol"
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -1,0 +1,189 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "semantics",
+  "description": "What a value means to the application (Shape.semantic, parameter semantic).",
+  "entries": [
+    {
+      "term": "identifier",
+      "description": "Identifies a record or object.",
+      "aliases": [
+        "id",
+        "object-id",
+        "key",
+        "primary-key"
+      ]
+    },
+    {
+      "term": "credential",
+      "description": "Authenticates the caller: password, token, API key, session cookie.",
+      "aliases": [
+        "secret",
+        "token",
+        "auth"
+      ]
+    },
+    {
+      "term": "csrf-token",
+      "description": "Anti-CSRF token.",
+      "aliases": [
+        "xsrf",
+        "anti-csrf"
+      ]
+    },
+    {
+      "term": "nonce",
+      "description": "Single-use value."
+    },
+    {
+      "term": "signature",
+      "description": "Cryptographic signature or MAC over request content.",
+      "aliases": [
+        "hmac",
+        "mac"
+      ]
+    },
+    {
+      "term": "email",
+      "description": "Email address."
+    },
+    {
+      "term": "username",
+      "description": "Login name or handle.",
+      "aliases": [
+        "login"
+      ]
+    },
+    {
+      "term": "display-name",
+      "description": "Human-readable name.",
+      "aliases": [
+        "name"
+      ]
+    },
+    {
+      "term": "phone",
+      "description": "Phone number."
+    },
+    {
+      "term": "personal-data",
+      "description": "Other personal data.",
+      "aliases": [
+        "pii"
+      ]
+    },
+    {
+      "term": "filter",
+      "description": "Filters or searches a collection.",
+      "aliases": [
+        "search",
+        "query"
+      ]
+    },
+    {
+      "term": "sort",
+      "description": "Sort order.",
+      "aliases": [
+        "order",
+        "order-by"
+      ]
+    },
+    {
+      "term": "pagination",
+      "description": "Page, offset, limit, or cursor.",
+      "aliases": [
+        "page",
+        "offset",
+        "limit",
+        "cursor"
+      ]
+    },
+    {
+      "term": "quantity",
+      "description": "Count or amount of items.",
+      "aliases": [
+        "count"
+      ]
+    },
+    {
+      "term": "money",
+      "description": "Monetary amount or price.",
+      "aliases": [
+        "price",
+        "amount"
+      ]
+    },
+    {
+      "term": "url",
+      "description": "A URL; candidate for open redirect or SSRF.",
+      "aliases": [
+        "redirect",
+        "callback",
+        "uri"
+      ]
+    },
+    {
+      "term": "file",
+      "description": "File content or upload.",
+      "aliases": [
+        "upload"
+      ]
+    },
+    {
+      "term": "file-path",
+      "description": "File system path or filename.",
+      "aliases": [
+        "path",
+        "filename"
+      ]
+    },
+    {
+      "term": "content",
+      "description": "Free text or rich content shown to others.",
+      "aliases": [
+        "text",
+        "comment",
+        "message"
+      ]
+    },
+    {
+      "term": "role",
+      "description": "Role or privilege name.",
+      "aliases": [
+        "privilege",
+        "permission"
+      ]
+    },
+    {
+      "term": "tenant",
+      "description": "Tenant or organisation identifier.",
+      "aliases": [
+        "org",
+        "organisation",
+        "organization"
+      ]
+    },
+    {
+      "term": "timestamp",
+      "description": "Date or time value.",
+      "aliases": [
+        "date",
+        "time"
+      ]
+    },
+    {
+      "term": "locale",
+      "description": "Language or locale.",
+      "aliases": [
+        "language"
+      ]
+    },
+    {
+      "term": "client-marker",
+      "description": "Fixed value identifying a client application or version.",
+      "aliases": [
+        "client-id",
+        "app-version"
+      ]
+    }
+  ]
+}

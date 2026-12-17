@@ -1,0 +1,20 @@
+{
+  "id": "acme:store:principal:customer-b",
+  "name": "customer-b",
+  "description": "Second same-role identity used for ownership tests.",
+  "username": "bob@example.test",
+  "roleRefs": [
+    "acme:store:role:customer"
+  ],
+  "credential": {
+    "type": "bearer-token",
+    "secretRef": "secret:acme-store/customer-b"
+  },
+  "owns": [
+    {
+      "entityRef": "acme:store:data:User",
+      "shapeRef": "acme:store:shape:user-id",
+      "value": "usr_1002"
+    }
+  ]
+}

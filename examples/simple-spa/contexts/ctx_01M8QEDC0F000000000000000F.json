@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/context.json",
+  "id": "ctx_01M8QEDC0F000000000000000F",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "EU tenant",
+  "description": "Requests routed to the EU data region (X-Region: eu).",
+  "dimension": "tenant",
+  "value": "acme-eu",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

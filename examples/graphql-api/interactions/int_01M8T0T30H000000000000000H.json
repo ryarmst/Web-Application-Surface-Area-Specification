@@ -1,0 +1,51 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8T0T30H000000000000000H",
+  "interfaceRef": "ifc_01M8T0T3020000000000000002",
+  "name": "Persisted catalogue search",
+  "description": "Automatic persisted query sent by the web client; identified by document hash because the operation has no name.",
+  "protocol": "graphql",
+  "representation": {
+    "path": "/graphql",
+    "method": "GET",
+    "operationType": "query",
+    "documentHash": "sha256:9a1b7c4f3e2d5a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+    "persistedQuery": true,
+    "variables": [
+      {
+        "name": "term",
+        "presence": "required",
+        "shape": {
+          "kind": "string",
+          "semantic": "filter"
+        }
+      }
+    ]
+  },
+  "safety": "safe",
+  "observations": [
+    {
+      "id": "obs_01M8T0T30S000000000000000S",
+      "name": "Anonymous search",
+      "stateRef": "st_01M8T0T3080000000000000008",
+      "inputs": [
+        {
+          "parameter": "term",
+          "fuzz": {
+            "payloadSet": "nosql"
+          }
+        }
+      ],
+      "response": {
+        "status": 200
+      },
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

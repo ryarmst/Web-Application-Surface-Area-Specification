@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/role.json",
+  "id": "rol_01M8WK6T040000000000000004",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "Billing clerk",
+  "description": "Reads and voids invoices.",
+  "entitlements": [
+    "invoice:read",
+    "invoice:void"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

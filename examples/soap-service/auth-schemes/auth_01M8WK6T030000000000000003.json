@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/auth-scheme.json",
+  "id": "auth_01M8WK6T030000000000000003",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "WS-Security UsernameToken",
+  "description": "PasswordText token in the SOAP header; no session.",
+  "type": "ws-security",
+  "sessionIdentifiers": [
+    {
+      "location": "body",
+      "name": "wsse:Username"
+    }
+  ],
+  "provenance": {
+    "origin": "documented",
+    "verified": true,
+    "confidence": 0.9,
+    "source": "spec-import",
+    "sourceRef": "BillingService.wsdl#policy"
+  }
+}

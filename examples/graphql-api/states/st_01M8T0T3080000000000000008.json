@@ -1,0 +1,13 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8T0T3080000000000000008",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Anonymous",
+  "description": "No API key; public queries only.",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

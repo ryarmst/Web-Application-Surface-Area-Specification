@@ -1,0 +1,17 @@
+{
+  "id": "acme:store:data:Product",
+  "name": "Product",
+  "description": "A product available in the catalog.",
+  "fields": [
+    {
+      "name": "id",
+      "description": "Stable product identifier.",
+      "shapeRef": "acme:store:shape:product-id"
+    },
+    {
+      "name": "category",
+      "description": "Catalog category.",
+      "shapeRef": "acme:store:shape:product-category"
+    }
+  ]
+}

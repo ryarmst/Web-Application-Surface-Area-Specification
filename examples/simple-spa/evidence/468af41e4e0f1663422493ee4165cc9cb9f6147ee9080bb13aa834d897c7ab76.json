@@ -1,0 +1,67 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:468af41e4e0f1663422493ee4165cc9cb9f6147ee9080bb13aa834d897c7ab76",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://api.acme-store.test/auth/login",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "api.acme-store.test"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "application/json",
+        "text": "{\"username\":\"alice@acme-store.test\",\"password\":\"[REDACTED]\"}"
+      },
+      "headersSize": -1,
+      "bodySize": 78
+    },
+    "response": {
+      "status": 200,
+      "statusText": "OK",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 85,
+        "mimeType": "application/json",
+        "text": "{\"accessToken\":\"[REDACTED]\",\"expiresIn\":3600}"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 85
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "redactions": [
+    {
+      "location": "request-body",
+      "name": "/password",
+      "reason": "secret value"
+    },
+    {
+      "location": "response-body",
+      "name": "/accessToken",
+      "reason": "secret value"
+    }
+  ],
+  "pinned": true,
+  "source": "burp-import"
+}

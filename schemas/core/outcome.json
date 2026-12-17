@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/outcome.json",
+  "title": "Outcome",
+  "description": "An effect of an Interaction under an Observation.",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "effect": {
+      "type": "string",
+      "enum": [
+        "create",
+        "read",
+        "update",
+        "delete",
+        "search",
+        "side-effect",
+        "authenticate",
+        "deauthenticate",
+        "authorize",
+        "state-change",
+        "other"
+      ]
+    },
+    "entityRef": {
+      "$ref": "../meta/ids.json#/$defs/entity"
+    },
+    "shapeRefs": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/shape"
+      },
+      "uniqueItems": true
+    },
+    "producesState": {
+      "$ref": "../meta/ids.json#/$defs/state"
+    },
+    "clearsState": {
+      "$ref": "../meta/ids.json#/$defs/state"
+    }
+  },
+  "required": [
+    "effect"
+  ],
+  "additionalProperties": false
+}

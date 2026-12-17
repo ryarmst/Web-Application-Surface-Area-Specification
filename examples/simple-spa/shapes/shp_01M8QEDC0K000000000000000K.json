@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/shape.json",
+  "id": "shp_01M8QEDC0K000000000000000K",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Password",
+  "description": "Account password. Never recorded.",
+  "kind": "string",
+  "minLength": 8,
+  "semantic": "credential",
+  "tracking": "secret",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

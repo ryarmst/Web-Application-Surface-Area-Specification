@@ -1,0 +1,26 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/finding.json",
+  "id": "fnd_01M8Z5KH170000000000000017",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "PKCE required",
+  "description": "Authorization requests without code_challenge are rejected.",
+  "kind": "behavior",
+  "code": "authentication",
+  "targetRefs": [
+    "int_01M8Z5KH0K000000000000000K"
+  ],
+  "state": "Missing code_challenge returns error=invalid_request to the redirect URI.",
+  "status": "confirmed",
+  "evidence": [
+    "sha256:bff2bb16e722330ef4e96294b699d9c5147c7573af69f3a42c2e375022ea3796"
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:bff2bb16e722330ef4e96294b699d9c5147c7573af69f3a42c2e375022ea3796"
+    ]
+  }
+}

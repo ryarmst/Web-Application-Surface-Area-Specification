@@ -1,0 +1,141 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8T0T30G000000000000000G",
+  "interfaceRef": "ifc_01M8T0T3020000000000000002",
+  "name": "AddBook",
+  "description": "Create a catalogue entry.",
+  "protocol": "graphql",
+  "representation": {
+    "path": "/graphql",
+    "method": "POST",
+    "operationType": "mutation",
+    "operationName": "AddBook",
+    "document": "mutation AddBook($input: BookInput!) { addBook(input: $input) { id } }",
+    "variables": [
+      {
+        "name": "input",
+        "presence": "required",
+        "shape": {
+          "kind": "json-object",
+          "properties": [
+            {
+              "key": "title",
+              "shape": {
+                "kind": "string"
+              }
+            },
+            {
+              "key": "isbn",
+              "shape": {
+                "kind": "string"
+              },
+              "presence": "optional"
+            }
+          ]
+        }
+      }
+    ],
+    "requestContentType": "application/json"
+  },
+  "safety": "state-changing",
+  "preconditions": {
+    "rolesAnyOf": [
+      "rol_01M8T0T3050000000000000005"
+    ]
+  },
+  "observations": [
+    {
+      "id": "obs_01M8T0T30P000000000000000P",
+      "name": "Reader is refused",
+      "stateRef": "st_01M8T0T3090000000000000009",
+      "inputs": [
+        {
+          "parameter": "input",
+          "literal": {
+            "title": "Dune"
+          }
+        }
+      ],
+      "response": {
+        "status": 200,
+        "signature": [
+          {
+            "condition": "$statusCode == 200"
+          },
+          {
+            "context": "$response.body",
+            "condition": "$.errors[0].extensions.code == 'FORBIDDEN'",
+            "type": "jsonpath"
+          }
+        ]
+      },
+      "disposition": "denied",
+      "evidence": [
+        {
+          "ref": "sha256:753941ff9d565d2207798a1bc34608d8aae65f73b33f6b572aa8100cc56dd937",
+          "role": "representative",
+          "pinned": true
+        }
+      ]
+    },
+    {
+      "id": "obs_01M8T0T30Q000000000000000Q",
+      "name": "Librarian adds a book",
+      "stateRef": "st_01M8T0T30A000000000000000A",
+      "inputs": [
+        {
+          "parameter": "input",
+          "literal": {
+            "title": "Dune"
+          }
+        }
+      ],
+      "response": {
+        "status": 200
+      },
+      "outputs": [
+        {
+          "name": "bookId",
+          "from": {
+            "location": "body",
+            "path": "/data/addBook/id"
+          },
+          "shapeRef": "shp_01M8T0T30C000000000000000C"
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "create",
+          "entityRef": "ent_01M8T0T30B000000000000000B"
+        }
+      ],
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8T0T30R000000000000000R",
+      "name": "Anonymous",
+      "stateRef": "st_01M8T0T3080000000000000008",
+      "inputs": [
+        {
+          "parameter": "input",
+          "literal": {
+            "title": "Dune"
+          }
+        }
+      ],
+      "response": {
+        "status": 200
+      },
+      "disposition": "denied"
+    }
+  ],
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import",
+    "evidence": [
+      "sha256:753941ff9d565d2207798a1bc34608d8aae65f73b33f6b572aa8100cc56dd937"
+    ]
+  }
+}

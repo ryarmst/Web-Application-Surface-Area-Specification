@@ -1,0 +1,28 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/state.json",
+  "id": "st_01M8T0T3090000000000000009",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Reader",
+  "description": "Requests carry reader's API key.",
+  "roleRefs": [
+    "rol_01M8T0T3040000000000000004"
+  ],
+  "principalRef": "prn_01M8T0T3060000000000000006",
+  "authSchemeRef": "auth_01M8T0T3030000000000000003",
+  "request": {
+    "inputs": [
+      {
+        "location": "header",
+        "name": "X-Api-Key",
+        "shapeRef": "shp_01M8T0T30E000000000000000E",
+        "expression": "$secrets.bookshelf/reader"
+      }
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

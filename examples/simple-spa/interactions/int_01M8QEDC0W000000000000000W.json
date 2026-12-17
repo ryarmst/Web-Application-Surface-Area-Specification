@@ -1,0 +1,174 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8QEDC0W000000000000000W",
+  "interfaceRef": "ifc_01M8QEDC040000000000000004",
+  "name": "Get order",
+  "description": "Returns one order. Customers may read their own orders; admins any.",
+  "protocol": "rest",
+  "representation": {
+    "method": "GET",
+    "path": "/orders/{orderId}",
+    "parameters": [
+      {
+        "name": "orderId",
+        "in": "path",
+        "presence": "required",
+        "shapeRef": "shp_01M8QEDC0N000000000000000N",
+        "entityRef": "ent_01M8QEDC0H000000000000000H"
+      }
+    ],
+    "responseContentType": "application/json"
+  },
+  "safety": "safe",
+  "group": "Orders",
+  "reviewStatus": "reviewed",
+  "externalTests": [
+    {
+      "system": "qa-e2e",
+      "id": "orders/get-order.spec.ts",
+      "description": "Happy-path order lookup."
+    }
+  ],
+  "observations": [
+    {
+      "id": "obs_01M8QEDC1B000000000000001B",
+      "name": "Owner",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "orderId",
+          "roleRelative": {
+            "ownership": "self",
+            "entityRef": "ent_01M8QEDC0H000000000000000H"
+          }
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8QEDC0Q000000000000000Q"
+        }
+      },
+      "outputs": [
+        {
+          "name": "total",
+          "from": {
+            "location": "body",
+            "path": "/total"
+          }
+        }
+      ],
+      "outcomes": [
+        {
+          "effect": "read",
+          "entityRef": "ent_01M8QEDC0H000000000000000H"
+        }
+      ],
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8QEDC1C000000000000001C",
+      "name": "Another customer's order",
+      "description": "Returns 404 instead of 403 so that order existence is not disclosed.",
+      "stateRef": "st_01M8QEDC0C000000000000000C",
+      "inputs": [
+        {
+          "parameter": "orderId",
+          "roleRelative": {
+            "ownership": "other",
+            "entityRef": "ent_01M8QEDC0H000000000000000H"
+          }
+        }
+      ],
+      "response": {
+        "status": 404,
+        "signature": [
+          {
+            "condition": "$statusCode == 404"
+          },
+          {
+            "context": "$response.body",
+            "condition": "not_found",
+            "type": "regex"
+          }
+        ]
+      },
+      "disposition": "denied",
+      "evidence": [
+        {
+          "ref": "sha256:094a2d410788423362a799884e06b289011ddfe9bd9c25eb5ebada7d703c9a4b",
+          "role": "representative",
+          "pinned": true
+        }
+      ]
+    },
+    {
+      "id": "obs_01M8QEDC1D000000000000001D",
+      "name": "Customer B reads Alice's order",
+      "stateRef": "st_01M8QEDC0D000000000000000D",
+      "inputs": [
+        {
+          "parameter": "orderId",
+          "roleRelative": {
+            "ownership": "other",
+            "entityRef": "ent_01M8QEDC0H000000000000000H"
+          }
+        }
+      ],
+      "response": {
+        "status": 404
+      },
+      "disposition": "denied"
+    },
+    {
+      "id": "obs_01M8QEDC1E000000000000001E",
+      "name": "Admin",
+      "stateRef": "st_01M8QEDC0E000000000000000E",
+      "inputs": [
+        {
+          "parameter": "orderId",
+          "roleRelative": {
+            "ownership": "any",
+            "entityRef": "ent_01M8QEDC0H000000000000000H"
+          }
+        }
+      ],
+      "response": {
+        "status": 200,
+        "body": {
+          "shapeRef": "shp_01M8QEDC0Q000000000000000Q"
+        }
+      },
+      "disposition": "allowed"
+    },
+    {
+      "id": "obs_01M8QEDC1F000000000000001F",
+      "name": "Anonymous",
+      "stateRef": "st_01M8QEDC0B000000000000000B",
+      "inputs": [
+        {
+          "parameter": "orderId",
+          "roleRelative": {
+            "ownership": "any",
+            "entityRef": "ent_01M8QEDC0H000000000000000H"
+          }
+        }
+      ],
+      "response": {
+        "status": 401,
+        "signature": [
+          {
+            "condition": "$statusCode == 401"
+          }
+        ]
+      },
+      "disposition": "denied"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

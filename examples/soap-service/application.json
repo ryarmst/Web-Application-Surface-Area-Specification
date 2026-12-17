@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/application.json",
+  "id": "app_01M8WK6T0D000000000000000D",
+  "name": "Acme Billing",
+  "slug": "acme-billing",
+  "description": "Internal invoicing service used by the finance back office (JAX-WS on IIS-fronted Tomcat).",
+  "technologies": [
+    {
+      "name": "iis"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

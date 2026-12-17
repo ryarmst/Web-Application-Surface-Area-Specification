@@ -1,0 +1,33 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/workflows/workflow.json",
+  "id": "wf_01M8Z5KH0T000000000000000T",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Refresh access token",
+  "description": "Keeps the signed-in State alive past the 5 minute token lifetime.",
+  "standardFlow": "token-refresh",
+  "steps": [
+    {
+      "stepId": "refresh",
+      "interactionRef": "int_01M8Z5KH0Q000000000000000Q",
+      "stateRef": "st_01M8Z5KH0C000000000000000C",
+      "successCriteria": [
+        {
+          "condition": "$statusCode == 200"
+        }
+      ],
+      "outputs": {
+        "accessToken": "$response.body#/access_token"
+      }
+    }
+  ],
+  "outputs": {
+    "accessToken": "$steps.refresh.outputs.accessToken"
+  },
+  "group": "Sign-in",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

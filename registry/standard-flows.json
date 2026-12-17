@@ -1,0 +1,91 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "standard-flows",
+  "description": "Recognisable Workflow categories (Workflow.standardFlow).",
+  "entries": [
+    {
+      "term": "authentication",
+      "description": "Log in and establish a session.",
+      "aliases": [
+        "login",
+        "sign-in"
+      ]
+    },
+    {
+      "term": "logout",
+      "description": "End a session.",
+      "aliases": [
+        "sign-out"
+      ]
+    },
+    {
+      "term": "registration",
+      "description": "Create an account.",
+      "aliases": [
+        "sign-up"
+      ]
+    },
+    {
+      "term": "password-reset",
+      "description": "Reset a forgotten password.",
+      "aliases": [
+        "forgot-password"
+      ]
+    },
+    {
+      "term": "password-change",
+      "description": "Change a known password."
+    },
+    {
+      "term": "mfa-enrollment",
+      "description": "Enrol a second factor."
+    },
+    {
+      "term": "mfa-challenge",
+      "description": "Complete a second-factor challenge.",
+      "aliases": [
+        "2fa",
+        "otp"
+      ]
+    },
+    {
+      "term": "oauth2-authorization-code",
+      "description": "OAuth 2.0 authorization code grant, with or without PKCE.",
+      "aliases": [
+        "oauth",
+        "oidc-login"
+      ]
+    },
+    {
+      "term": "oauth2-client-credentials",
+      "description": "OAuth 2.0 client credentials grant."
+    },
+    {
+      "term": "token-refresh",
+      "description": "Refresh an access token or session.",
+      "aliases": [
+        "refresh"
+      ]
+    },
+    {
+      "term": "checkout",
+      "description": "Purchase or payment flow.",
+      "aliases": [
+        "payment",
+        "purchase"
+      ]
+    },
+    {
+      "term": "invitation",
+      "description": "Invite a user or accept an invitation."
+    },
+    {
+      "term": "data-export",
+      "description": "Export or download user data."
+    },
+    {
+      "term": "crud-lifecycle",
+      "description": "Create, read, update and delete a record."
+    }
+  ]
+}

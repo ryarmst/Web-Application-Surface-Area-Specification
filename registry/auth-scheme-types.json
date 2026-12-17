@@ -1,0 +1,68 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "auth-scheme-types",
+  "description": "AuthScheme types.",
+  "entries": [
+    {
+      "term": "session-cookie",
+      "description": "Server session identified by a cookie.",
+      "aliases": [
+        "cookie"
+      ]
+    },
+    {
+      "term": "bearer-token",
+      "description": "Bearer token in the Authorization header.",
+      "aliases": [
+        "jwt",
+        "token"
+      ]
+    },
+    {
+      "term": "oauth2",
+      "description": "OAuth 2.0."
+    },
+    {
+      "term": "oidc",
+      "description": "OpenID Connect on top of OAuth 2.0.",
+      "aliases": [
+        "openid-connect"
+      ]
+    },
+    {
+      "term": "api-key",
+      "description": "API key in a header, query or cookie."
+    },
+    {
+      "term": "basic",
+      "description": "HTTP Basic."
+    },
+    {
+      "term": "digest",
+      "description": "HTTP Digest."
+    },
+    {
+      "term": "saml",
+      "description": "SAML 2.0 SSO."
+    },
+    {
+      "term": "ntlm",
+      "description": "NTLM or Negotiate.",
+      "aliases": [
+        "kerberos",
+        "negotiate"
+      ]
+    },
+    {
+      "term": "mtls",
+      "description": "Client certificate."
+    },
+    {
+      "term": "ws-security",
+      "description": "SOAP WS-Security header.",
+      "aliases": [
+        "wsse"
+      ]
+    }
+  ]
+}
