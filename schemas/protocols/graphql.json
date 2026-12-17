@@ -8,7 +8,7 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "description": "Endpoint path relative to the Target Scope baseUrl, e.g. /graphql.",
       "pattern": "^/"
     },
     "method": {
@@ -111,7 +111,21 @@
     "headers": {
       "type": "array",
       "items": {
-        "$ref": "http-parameter.json"
+        "allOf": [
+          {
+            "$ref": "http-parameter.json"
+          },
+          {
+            "properties": {
+              "in": {
+                "enum": [
+                  "header",
+                  "cookie"
+                ]
+              }
+            }
+          }
+        ]
       },
       "description": "Operation-specific HTTP headers (in must be header or cookie)."
     },

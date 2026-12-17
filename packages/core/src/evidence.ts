@@ -1,5 +1,5 @@
-// Evidence exchanges (docs/evidence.md): HAR 1.2 entries, redacted and
-// trimmed at ingest, addressed by sha256 of their canonical form.
+// Evidence exchanges (docs/evidence.md): HAR 1.2 entries, trimmed at ingest
+// (and redacted when the caller asks), addressed by sha256 of their canonical form.
 import { schemaUrl } from "./validate.js";
 import { canonicalJson } from "./signature.js";
 import type { Exchange, HarEntry, HarHeader } from "./types.js";
@@ -13,19 +13,25 @@ export interface RetentionPolicy {
 
 export const DEFAULT_RETENTION: RetentionPolicy = { maxBodyBytes: 256 * 1024, skipStaticBodies: true };
 
+/**
+ * What to replace with [REDACTED]. Nothing is redacted unless named here:
+ * evidence is stored as captured by default (ADR 0022).
+ */
 export interface RedactionRules {
-  /** Header names whose values are replaced (case-insensitive). */
+  /** Header names whose values are replaced (case-insensitive). CREDENTIAL_HEADERS is a ready-made list. */
   headers?: string[];
-  /** Cookie names whose values are replaced. */
+  /** Cookie names whose values are replaced, in requests and responses. */
   cookies?: string[];
+  /** Replace every cookie value, in requests and responses. */
+  allCookies?: boolean;
   /** Query parameter names whose values are replaced. */
   query?: string[];
   /** JSON Pointers into JSON request/response bodies whose values are replaced. */
   bodyPointers?: string[];
 }
 
-/** Headers redacted by default: credentials travel in them. */
-export const DEFAULT_REDACTED_HEADERS = ["authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token"];
+/** Headers that usually carry credentials, for callers that want to redact them. */
+export const CREDENTIAL_HEADERS = ["authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token"];
 
 export const REDACTED = "[REDACTED]";
 
@@ -59,7 +65,7 @@ export async function hashText(text: string): Promise<string> {
 function redactHeaders(headers: HarHeader[] | undefined, names: Set<string>, location: string, redactions: Exchange["redactions"] & object) {
   return (headers ?? []).map((h) => {
     if (!names.has(h.name.toLowerCase())) return h;
-    redactions.push({ location, name: h.name, reason: "credential header" });
+    redactions.push({ location, name: h.name, reason: "header" });
     return { ...h, value: REDACTED };
   });
 }
@@ -95,15 +101,20 @@ function redactJsonBody(text: string | undefined, pointers: string[], location: 
   }
 }
 
-/** Redact credentials and secret values. Returns a new entry; the input is not modified. */
+/** Replace the values the rules name. Returns a new entry; the input is not modified. */
 export function redactEntry(entry: HarEntry, rules: RedactionRules = {}): { entry: HarEntry; redactions: NonNullable<Exchange["redactions"]> } {
   const redactions: NonNullable<Exchange["redactions"]> = [];
-  const headerNames = new Set([...DEFAULT_REDACTED_HEADERS, ...(rules.headers ?? [])].map((h) => h.toLowerCase()));
+  const headerNames = new Set((rules.headers ?? []).map((h) => h.toLowerCase()));
   const cookieNames = new Set(rules.cookies ?? []);
   const queryNames = new Set(rules.query ?? []);
+  const redactCookie = (location: string) => (c: { name: string; value: string }) => {
+    if (!rules.allCookies && !cookieNames.has(c.name)) return c;
+    redactions.push({ location, name: c.name, reason: "cookie" });
+    return { ...c, value: REDACTED };
+  };
   const e: HarEntry = structuredClone(entry);
   e.request.headers = redactHeaders(e.request.headers, headerNames, "request-header", redactions);
-  e.request.cookies = (e.request.cookies ?? []).map((c) => (cookieNames.size === 0 || cookieNames.has(c.name) ? (redactions.push({ location: "request-cookie", name: c.name, reason: "session cookie" }), { ...c, value: REDACTED }) : c));
+  if (e.request.cookies) e.request.cookies = e.request.cookies.map(redactCookie("request-cookie"));
   if (queryNames.size) {
     e.request.queryString = (e.request.queryString ?? []).map((q) => (queryNames.has(q.name) ? (redactions.push({ location: "request-query", name: q.name, reason: "secret value" }), { ...q, value: REDACTED }) : q));
     try {
@@ -117,49 +128,55 @@ export function redactEntry(entry: HarEntry, rules: RedactionRules = {}): { entr
   if (e.request.postData?.text) e.request.postData.text = redactJsonBody(e.request.postData.text, rules.bodyPointers ?? [], "request-body", redactions);
   if (e.response) {
     e.response.headers = redactHeaders(e.response.headers, headerNames, "response-header", redactions);
-    e.response.cookies = (e.response.cookies ?? []).map((c) => (redactions.push({ location: "response-cookie", name: c.name, reason: "session cookie" }), { ...c, value: REDACTED }));
+    if (e.response.cookies) e.response.cookies = e.response.cookies.map(redactCookie("response-cookie"));
     if (e.response.content?.text) e.response.content.text = redactJsonBody(e.response.content.text, rules.bodyPointers ?? [], "response-body", redactions);
   }
   return { entry: e, redactions };
 }
 
-/** Apply the retention policy: drop static bodies, truncate large ones. */
+/** Cut text to at most maxBytes of UTF-8 without splitting a character. */
+export function truncateUtf8(text: string, maxBytes: number): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= maxBytes) return text;
+  let cut = maxBytes;
+  while (cut > 0 && (bytes[cut]! & 0xc0) === 0x80) cut--;
+  return new TextDecoder().decode(bytes.subarray(0, cut));
+}
+
+type Truncation = { part: "request-body" | "response-body"; originalSize: number; originalHash: string };
+
+/** Apply the retention policy to both bodies: drop static ones, truncate large ones. */
 export async function applyRetention(
   entry: HarEntry,
   policy: RetentionPolicy = DEFAULT_RETENTION,
-): Promise<{ entry: HarEntry; truncated?: Exchange["truncated"]; bodyOmitted?: boolean }> {
+): Promise<{ entry: HarEntry; truncated?: Truncation[]; bodyOmitted?: boolean }> {
   const e: HarEntry = structuredClone(entry);
-  const content = e.response?.content;
-  if (content?.text !== undefined) {
-    if (policy.skipStaticBodies && isStaticContentType(content.mimeType)) {
-      delete content.text;
-      return { entry: e, bodyOmitted: true };
+  const truncated: Truncation[] = [];
+  let bodyOmitted = false;
+  const trim = async (holder: { text?: string; mimeType?: string } | undefined, part: Truncation["part"]) => {
+    if (holder?.text === undefined) return;
+    if (policy.skipStaticBodies && isStaticContentType(holder.mimeType)) {
+      delete holder.text;
+      bodyOmitted = true;
+      return;
     }
-    const size = new TextEncoder().encode(content.text).length;
+    const size = new TextEncoder().encode(holder.text).length;
     if (size > policy.maxBodyBytes) {
-      const originalHash = await hashText(content.text);
-      content.text = content.text.slice(0, policy.maxBodyBytes);
-      return { entry: e, truncated: { part: "response-body", originalSize: size, originalHash } };
+      truncated.push({ part, originalSize: size, originalHash: await hashText(holder.text) });
+      holder.text = truncateUtf8(holder.text, policy.maxBodyBytes);
     }
-  }
-  const post = e.request.postData;
-  if (post?.text !== undefined) {
-    const size = new TextEncoder().encode(post.text).length;
-    if (size > policy.maxBodyBytes) {
-      const originalHash = await hashText(post.text);
-      post.text = post.text.slice(0, policy.maxBodyBytes);
-      return { entry: e, truncated: { part: "request-body", originalSize: size, originalHash } };
-    }
-  }
-  return { entry: e };
+  };
+  await trim(e.request.postData, "request-body");
+  await trim(e.response?.content, "response-body");
+  return { entry: e, ...(truncated.length ? { truncated } : {}), ...(bodyOmitted ? { bodyOmitted } : {}) };
 }
 
-/** Build a stored Exchange from a raw HAR entry: redact, apply retention, hash. */
+/** Build a stored Exchange from a raw HAR entry: redact (only when rules are given), apply retention, hash. */
 export async function toExchange(
   raw: HarEntry,
   options: { redaction?: RedactionRules; retention?: RetentionPolicy; source?: string; pinned?: boolean } = {},
 ): Promise<Exchange> {
-  const { entry: redacted, redactions } = redactEntry(raw, options.redaction);
+  const { entry: redacted, redactions } = options.redaction ? redactEntry(raw, options.redaction) : { entry: raw, redactions: [] };
   const { entry, truncated, bodyOmitted } = await applyRetention(redacted, options.retention);
   const exchange: Exchange = {
     $schema: schemaUrl("evidence/exchange.json"),

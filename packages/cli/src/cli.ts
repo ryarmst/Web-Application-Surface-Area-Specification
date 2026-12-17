@@ -41,8 +41,9 @@ function fail(message: string): never {
 }
 
 async function validate(dirs: string[]): Promise<number> {
-  let errors = 0;
+  let total = 0;
   for (const dir of dirs) {
+    let errors = 0;
     const { graph, problems, files } = await loadFolder(dir);
     for (const p of problems) {
       console.log(`${dir}: ${p.source ?? ""} ${p.message}`);
@@ -63,8 +64,9 @@ async function validate(dirs: string[]): Promise<number> {
       }
     }
     console.log(`${dir}: ${files.length} documents, ${evidence.size} exchanges, ${errors ? `${errors} problem(s)` : "valid"}`);
+    total += errors;
   }
-  return errors ? 1 : 0;
+  return total ? 1 : 0;
 }
 
 function formatFinding(dir: string, f: LintFinding): string {
@@ -85,7 +87,8 @@ async function lint(args: string[]): Promise<number> {
   for (const dir of dirs) {
     const { graph, problems } = await loadFolder(dir);
     for (const p of problems) graph.problems.push(p);
-    const findings = lintGraph(graph, { level });
+    const evidence = await loadEvidence(dir);
+    const findings = lintGraph(graph, { level, evidence: new Set(evidence.keys()) });
     if (worstLevel(findings) === "error") status = 1;
     if (json) all.push(...findings.map((f) => ({ ...f, graph: dir })));
     else {

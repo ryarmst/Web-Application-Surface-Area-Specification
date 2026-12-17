@@ -22,8 +22,14 @@ export function normalizePathTemplate(path: string): string {
   return clean.replace(/\{[^}]*\}/g, "{}");
 }
 
+const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+
 function restSignature(rep: RestRepresentation): string {
-  const hasBody = (rep.parameters ?? []).some((p) => p.in === "body");
+  // A request has a body when a body parameter is modelled, or when a content type
+  // is recorded for a method that can carry one (a draft imported before its body
+  // parameters are extracted keeps the same signature once they are added).
+  const hasBody =
+    (rep.parameters ?? []).some((p) => p.in === "body") || (!!rep.requestContentType && !BODYLESS_METHODS.has(rep.method.toUpperCase()));
   const parts = ["rest", rep.method.toUpperCase(), normalizePathTemplate(rep.path)];
   if (hasBody) parts.push(normalizeContentType(rep.requestContentType) ?? "");
   if (rep.discriminator) parts.push(`${rep.discriminator.in}:${rep.discriminator.nameOrPath}=${rep.discriminator.value}`);
@@ -81,8 +87,23 @@ const HEX = /^[0-9a-f]{16,}$/i;
 const INTEGER = /^\d+$/;
 const EMAIL = /^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/;
 
+/** decodeURIComponent that keeps malformed escapes (e.g. %ZZ, a bare %) as they are. */
+export function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment.replace(/%[0-9A-Fa-f]{2}/g, (m) => {
+      try {
+        return decodeURIComponent(m);
+      } catch {
+        return m;
+      }
+    });
+  }
+}
+
 function segmentKind(segment: string): InferredSegment["kind"] | undefined {
-  const s = decodeURIComponent(segment);
+  const s = safeDecode(segment);
   if (INTEGER.test(s)) return "integer";
   if (UUID.test(s)) return "uuid";
   if (ULID_RE.test(s)) return "ulid";
@@ -90,8 +111,9 @@ function segmentKind(segment: string): InferredSegment["kind"] | undefined {
   if (EMAIL.test(s)) return "email";
   // High-entropy mixed tokens: long, mixes letters and digits, no word-like structure.
   if (s.length >= 20 && /[0-9]/.test(s) && /[A-Za-z]/.test(s) && !/[-_.]{2,}/.test(s)) return "token";
-  // Short ids that mix a prefix and digits, e.g. usr_1001 or ord-42.
-  if (/^[A-Za-z]{1,6}[_-]?\d{2,}$/.test(s)) return "token";
+  // Short ids that join a prefix and digits with a separator, e.g. usr_1001 or ord-42.
+  // Without a separator (v10, sha256, base64, oauth20) the segment is a word, not an id.
+  if (/^[A-Za-z]{1,6}[_-]\d{2,}$/.test(s)) return "token";
   return undefined;
 }
 
@@ -123,7 +145,7 @@ export function inferPathTemplate(path: string): { template: string; parameters:
     let name = base;
     for (let n = 2; used.has(name); n++) name = `${base}${n}`;
     used.add(name);
-    parameters.push({ name, kind, value: decodeURIComponent(seg) });
+    parameters.push({ name, kind, value: safeDecode(seg) });
     return `{${name}}`;
   });
   return { template: out.join("/") || "/", parameters };

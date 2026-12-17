@@ -6,6 +6,74 @@
   "type": "object",
   "properties": {
     "literal": {
+      "$ref": "#/$defs/literal"
+    },
+    "expression": {
+      "$ref": "#/$defs/expression"
+    },
+    "computed": {
+      "$ref": "#/$defs/computed"
+    },
+    "roleRelative": {
+      "$ref": "#/$defs/roleRelative"
+    },
+    "generated": {
+      "$ref": "#/$defs/generated"
+    },
+    "fuzz": {
+      "$ref": "#/$defs/fuzz"
+    },
+    "external": {
+      "$ref": "#/$defs/external"
+    },
+    "variable": {
+      "$ref": "#/$defs/variable"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "literal"
+      ]
+    },
+    {
+      "required": [
+        "expression"
+      ]
+    },
+    {
+      "required": [
+        "computed"
+      ]
+    },
+    {
+      "required": [
+        "roleRelative"
+      ]
+    },
+    {
+      "required": [
+        "generated"
+      ]
+    },
+    {
+      "required": [
+        "fuzz"
+      ]
+    },
+    {
+      "required": [
+        "external"
+      ]
+    },
+    {
+      "required": [
+        "variable"
+      ]
+    }
+  ],
+  "$defs": {
+    "literal": {
       "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
       "$ref": "../primitives/json-value.json"
     },
@@ -124,47 +192,5 @@
       "$ref": "../primitives/variable-name.json",
       "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
     }
-  },
-  "oneOf": [
-    {
-      "required": [
-        "literal"
-      ]
-    },
-    {
-      "required": [
-        "expression"
-      ]
-    },
-    {
-      "required": [
-        "computed"
-      ]
-    },
-    {
-      "required": [
-        "roleRelative"
-      ]
-    },
-    {
-      "required": [
-        "generated"
-      ]
-    },
-    {
-      "required": [
-        "fuzz"
-      ]
-    },
-    {
-      "required": [
-        "external"
-      ]
-    },
-    {
-      "required": [
-        "variable"
-      ]
-    }
-  ]
+  }
 }

@@ -168,6 +168,7 @@ export class Graph {
   activeControls(interaction: Interaction): Control[] {
     const iface = this.interfaceOf(interaction);
     const rep = interaction.representation as { path?: string; method?: string };
+    const method = effectiveMethod(interaction);
     return this.controls.filter((c) => {
       if (c.exemptions?.some((e) => e.interactionRef === interaction.id)) return false;
       const a = c.appliesTo;
@@ -186,7 +187,7 @@ export class Graph {
           return false;
         }
       }
-      if (a.methods?.length && (!rep.method || !a.methods.includes(rep.method))) return false;
+      if (a.methods?.length && (!method || !a.methods.includes(method))) return false;
       return true;
     });
   }
@@ -225,5 +226,23 @@ export class Graph {
     };
     for (const [id, { doc }] of this.documents) if (id !== shapeId) visit(doc, id, "");
     return usages;
+  }
+}
+
+/**
+ * The HTTP method an Interaction is sent with. SOAP is always POST; GraphQL over
+ * HTTP defaults to POST; WebSocket messages have none.
+ */
+export function effectiveMethod(interaction: Pick<Interaction, "protocol" | "representation">): string | undefined {
+  const rep = interaction.representation as { method?: string; transport?: string };
+  switch (interaction.protocol) {
+    case "soap":
+      return "POST";
+    case "graphql":
+      return rep.transport === "websocket" ? undefined : (rep.method ?? "POST");
+    case "websocket":
+      return undefined;
+    default:
+      return rep.method;
   }
 }

@@ -14,54 +14,13 @@
       "type": "string"
     },
     "literal": {
-      "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
-      "$ref": "../primitives/json-value.json"
+      "$ref": "../meta/value-source.json#/$defs/literal"
     },
     "expression": {
-      "$ref": "../primitives/expression.json",
-      "description": "A runtime expression or template (docs/expressions.md)."
+      "$ref": "../meta/value-source.json#/$defs/expression"
     },
     "computed": {
-      "type": "object",
-      "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
-      "properties": {
-        "fn": {
-          "type": "string",
-          "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
-          "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
-        },
-        "args": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "literal": {
-                "$ref": "../primitives/json-value.json"
-              },
-              "expression": {
-                "$ref": "../primitives/expression.json"
-              }
-            },
-            "oneOf": [
-              {
-                "required": [
-                  "literal"
-                ]
-              },
-              {
-                "required": [
-                  "expression"
-                ]
-              }
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "fn"
-      ],
-      "additionalProperties": false
+      "$ref": "../meta/value-source.json#/$defs/computed"
     }
   },
   "required": [

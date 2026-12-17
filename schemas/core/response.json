@@ -39,7 +39,13 @@
         "required": [
           "name"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "not": {
+          "required": [
+            "shapeRef",
+            "shape"
+          ]
+        }
       }
     },
     "body": {

@@ -134,23 +134,11 @@
       }
     },
     "truncated": {
-      "type": "object",
-      "properties": {
-        "part": {
-          "type": "string",
-          "enum": [
-            "request-body",
-            "response-body"
-          ]
-        },
-        "originalSize": {
-          "type": "integer"
-        },
-        "originalHash": {
-          "$ref": "../primitives/evidence-ref.json"
-        }
-      },
-      "additionalProperties": false
+      "description": "Bodies cut to the size limit: one entry per body. A single object (the 0.6.0 form) is also accepted.",
+      "anyOf": [
+        { "$ref": "#/$defs/truncation" },
+        { "type": "array", "items": { "$ref": "#/$defs/truncation" }, "minItems": 1 }
+      ]
     },
     "bodyOmitted": {
       "type": "boolean",
@@ -170,5 +158,26 @@
     "hash",
     "entry"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "truncation": {
+      "type": "object",
+      "properties": {
+        "part": {
+          "type": "string",
+          "enum": [
+            "request-body",
+            "response-body"
+          ]
+        },
+        "originalSize": {
+          "type": "integer"
+        },
+        "originalHash": {
+          "$ref": "../primitives/evidence-ref.json"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

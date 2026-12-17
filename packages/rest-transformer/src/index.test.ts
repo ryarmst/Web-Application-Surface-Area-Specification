@@ -108,6 +108,53 @@ describe("transformHttpRequest", () => {
     expect(JSON.parse(result.request.body ?? "")).toEqual({ items: [{ sku: "SKU-1" }] });
   });
 
+  it("encodes literal values that look like placeholders", () => {
+    const result = transformHttpRequest({
+      targetScope,
+      interaction: {
+        ...patchUser,
+        representation: {
+          method: "GET",
+          path: "/p/{a}",
+          parameters: [
+            { name: "a", in: "path", shape: { kind: "string" } },
+            { name: "q", in: "query", shape: { kind: "string" } },
+          ],
+        },
+      } as Interaction,
+      observation: { id: "obs_01KC0000000000000000000009", stateRef: customer.id, inputs: [{ parameter: "a", literal: "${7*7}" }, { parameter: "q", literal: "{$x}" }] },
+    });
+    expect(result.request.url).toBe("https://api.example.test/v1/p/%24%7B7*7%7D?q=%7B%24x%7D");
+  });
+
+  it("writes unresolved cookies as readable placeholders and keeps cookie values intact", () => {
+    const result = transformHttpRequest({
+      targetScope,
+      interaction: {
+        ...patchUser,
+        representation: {
+          method: "GET",
+          path: "/me",
+          parameters: [
+            { name: "sid", in: "cookie", shape: { kind: "string" } },
+            { name: "prefs", in: "cookie", shape: { kind: "string" } },
+          ],
+        },
+      } as Interaction,
+      observation: { id: "obs_01KC0000000000000000000009", stateRef: customer.id, inputs: [{ parameter: "sid", expression: "$session.sid" }, { parameter: "prefs", literal: "dGhlbWU=" }] },
+    });
+    expect(result.request.headers.find((h) => h.name === "Cookie")?.value).toBe("sid={$session.sid}; prefs=dGhlbWU=");
+  });
+
+  it("does not guess an owned value when nothing says which one is meant", () => {
+    const result = transformHttpRequest({
+      ...base,
+      interaction: { ...patchUser, representation: { method: "GET", path: "/users/{userId}", parameters: [{ name: "userId", in: "path", presence: "required", shape: { kind: "string" } }] } } as Interaction,
+      observation: { id: "obs_01KC0000000000000000000009", stateRef: customer.id, inputs: [{ parameter: "userId", roleRelative: { ownership: "self" } }] },
+    });
+    expect(result.unresolved.map((u) => u.code)).toContain("unresolved-role-relative");
+  });
+
   it("builds the Acme Store IDOR probe from the example graph", async () => {
     const { graph } = await loadFolder(join(__dirname, "../../../examples/simple-spa"));
     const getOrder = graph.interactions.find((i) => i.name === "Get order")!;

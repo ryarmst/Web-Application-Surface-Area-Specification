@@ -35,11 +35,15 @@
       "inputs": [
         {
           "parameter": "code",
-          "expression": "$steps.login.outputs.code"
+          "external": {
+            "prompt": "Authorization code from the login redirect (one-time; supplied by the Workflow at run time)"
+          }
         },
         {
           "parameter": "state",
-          "expression": "$steps.authorize.outputs.state"
+          "external": {
+            "prompt": "state value sent in the authorize request"
+          }
         }
       ],
       "response": {

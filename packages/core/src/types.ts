@@ -2,8 +2,9 @@
 //
 // These types are written by hand, not generated: JSON Schema code generators
 // do not handle the schemas' allOf/unevaluatedProperties/oneOf patterns well.
-// The schemas stay the contract; `types.test.ts` validates typed fixtures
-// against them so the two cannot drift silently.
+// The schemas stay the contract. `types.fixtures.ts` holds one typed example
+// document per type: `tsc -p tsconfig.test.json` (run by `npm test`) checks them
+// against these types, and `types.test.ts` validates them against the schemas.
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -617,12 +618,19 @@ export interface Finding extends DocumentBase {
   remediation?: string;
 }
 
+export interface ExchangeTruncation {
+  part?: "request-body" | "response-body";
+  originalSize?: number;
+  originalHash?: string;
+}
+
 export interface Exchange {
   $schema: string;
   hash: string;
   entry: HarEntry;
   redactions?: Array<{ location: string; name?: string; reason: string }>;
-  truncated?: { part?: "request-body" | "response-body"; originalSize?: number; originalHash?: string };
+  /** One entry per truncated body. The 0.6.0 single-object form is still valid. */
+  truncated?: ExchangeTruncation | ExchangeTruncation[];
   bodyOmitted?: boolean;
   pinned?: boolean;
   source?: string;

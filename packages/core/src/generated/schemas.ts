@@ -841,8 +841,9 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/core/input.json",
   "title": "Input",
-  "description": "A value supplied to a request by an Observation or a State.",
+  "description": "A value supplied to a request by an Observation or a State. Carries exactly one value source (meta/value-source.json).",
   "type": "object",
+  "$ref": "../meta/value-source.json",
   "properties": {
    "name": {
     "type": "string",
@@ -886,172 +887,9 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "entityRef": {
     "$ref": "../meta/ids.json#/$defs/entity"
-   },
-   "literal": {
-    "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
-    "$ref": "../primitives/json-value.json"
-   },
-   "expression": {
-    "$ref": "../primitives/expression.json",
-    "description": "A runtime expression or template (docs/expressions.md)."
-   },
-   "computed": {
-    "type": "object",
-    "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
-    "properties": {
-     "fn": {
-      "type": "string",
-      "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
-     },
-     "args": {
-      "type": "object",
-      "additionalProperties": {
-       "type": "object",
-       "properties": {
-        "literal": {
-         "$ref": "../primitives/json-value.json"
-        },
-        "expression": {
-         "$ref": "../primitives/expression.json"
-        }
-       },
-       "oneOf": [
-        {
-         "required": [
-          "literal"
-         ]
-        },
-        {
-         "required": [
-          "expression"
-         ]
-        }
-       ],
-       "additionalProperties": false
-      }
-     }
-    },
-    "required": [
-     "fn"
-    ],
-    "additionalProperties": false
-   },
-   "roleRelative": {
-    "type": "object",
-    "description": "A value owned by the acting Principal (self), by another Principal (other), or by anyone (any); resolved from Principal.owns. Drives IDOR tests.",
-    "properties": {
-     "ownership": {
-      "type": "string",
-      "enum": [
-       "self",
-       "other",
-       "any"
-      ]
-     },
-     "entityRef": {
-      "$ref": "../meta/ids.json#/$defs/entity"
-     },
-     "shapeRef": {
-      "$ref": "../meta/ids.json#/$defs/shape"
-     }
-    },
-    "required": [
-     "ownership"
-    ],
-    "additionalProperties": false
-   },
-   "generated": {
-    "type": "object",
-    "description": "A fresh value generated at run time.",
-    "properties": {
-     "strategy": {
-      "type": "string",
-      "minLength": 1,
-      "description": "e.g. uuid, random, unique-email, sequence."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
-   },
-   "fuzz": {
-    "type": "object",
-    "description": "An injection point; the engine supplies payloads.",
-    "properties": {
-     "payloadSet": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Named payload set, e.g. sqli, xss."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
-   },
-   "external": {
-    "type": "object",
-    "description": "Supplied by the tester at run time (e.g. an OTP).",
-    "properties": {
-     "prompt": {
-      "type": "string",
-      "minLength": 1
-     }
-    },
-    "additionalProperties": false
-   },
-   "variable": {
-    "$ref": "../primitives/variable-name.json",
-    "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
    }
   },
   "allOf": [
-   {
-    "oneOf": [
-     {
-      "required": [
-       "literal"
-      ]
-     },
-     {
-      "required": [
-       "expression"
-      ]
-     },
-     {
-      "required": [
-       "computed"
-      ]
-     },
-     {
-      "required": [
-       "roleRelative"
-      ]
-     },
-     {
-      "required": [
-       "generated"
-      ]
-     },
-     {
-      "required": [
-       "fuzz"
-      ]
-     },
-     {
-      "required": [
-       "external"
-      ]
-     },
-     {
-      "required": [
-       "variable"
-      ]
-     }
-    ]
-   },
    {
     "anyOf": [
      {
@@ -1076,7 +914,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
     }
    }
   ],
-  "additionalProperties": false
+  "unevaluatedProperties": false
  },
  "https://wasms.dev/schemas/0.6/core/interaction.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1820,7 +1658,13 @@ export const schemas: Record<string, Record<string, unknown>> = {
      "required": [
       "name"
      ],
-     "additionalProperties": false
+     "additionalProperties": false,
+     "not": {
+      "required": [
+       "shapeRef",
+       "shape"
+      ]
+     }
     }
    },
    "body": {
@@ -2403,23 +2247,19 @@ export const schemas: Record<string, Record<string, unknown>> = {
     }
    },
    "truncated": {
-    "type": "object",
-    "properties": {
-     "part": {
-      "type": "string",
-      "enum": [
-       "request-body",
-       "response-body"
-      ]
+    "description": "Bodies cut to the size limit: one entry per body. A single object (the 0.6.0 form) is also accepted.",
+    "anyOf": [
+     {
+      "$ref": "#/$defs/truncation"
      },
-     "originalSize": {
-      "type": "integer"
-     },
-     "originalHash": {
-      "$ref": "../primitives/evidence-ref.json"
+     {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/truncation"
+      },
+      "minItems": 1
      }
-    },
-    "additionalProperties": false
+    ]
    },
    "bodyOmitted": {
     "type": "boolean",
@@ -2439,7 +2279,28 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "hash",
    "entry"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+   "truncation": {
+    "type": "object",
+    "properties": {
+     "part": {
+      "type": "string",
+      "enum": [
+       "request-body",
+       "response-body"
+      ]
+     },
+     "originalSize": {
+      "type": "integer"
+     },
+     "originalHash": {
+      "$ref": "../primitives/evidence-ref.json"
+     }
+    },
+    "additionalProperties": false
+   }
+  }
  },
  "https://wasms.dev/schemas/0.6/kinds/binary.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3785,6 +3646,74 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "type": "object",
   "properties": {
    "literal": {
+    "$ref": "#/$defs/literal"
+   },
+   "expression": {
+    "$ref": "#/$defs/expression"
+   },
+   "computed": {
+    "$ref": "#/$defs/computed"
+   },
+   "roleRelative": {
+    "$ref": "#/$defs/roleRelative"
+   },
+   "generated": {
+    "$ref": "#/$defs/generated"
+   },
+   "fuzz": {
+    "$ref": "#/$defs/fuzz"
+   },
+   "external": {
+    "$ref": "#/$defs/external"
+   },
+   "variable": {
+    "$ref": "#/$defs/variable"
+   }
+  },
+  "oneOf": [
+   {
+    "required": [
+     "literal"
+    ]
+   },
+   {
+    "required": [
+     "expression"
+    ]
+   },
+   {
+    "required": [
+     "computed"
+    ]
+   },
+   {
+    "required": [
+     "roleRelative"
+    ]
+   },
+   {
+    "required": [
+     "generated"
+    ]
+   },
+   {
+    "required": [
+     "fuzz"
+    ]
+   },
+   {
+    "required": [
+     "external"
+    ]
+   },
+   {
+    "required": [
+     "variable"
+    ]
+   }
+  ],
+  "$defs": {
+   "literal": {
     "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
     "$ref": "../primitives/json-value.json"
    },
@@ -3903,49 +3832,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "$ref": "../primitives/variable-name.json",
     "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
    }
-  },
-  "oneOf": [
-   {
-    "required": [
-     "literal"
-    ]
-   },
-   {
-    "required": [
-     "expression"
-    ]
-   },
-   {
-    "required": [
-     "computed"
-    ]
-   },
-   {
-    "required": [
-     "roleRelative"
-    ]
-   },
-   {
-    "required": [
-     "generated"
-    ]
-   },
-   {
-    "required": [
-     "fuzz"
-    ]
-   },
-   {
-    "required": [
-     "external"
-    ]
-   },
-   {
-    "required": [
-     "variable"
-    ]
-   }
-  ]
+  }
  },
  "https://wasms.dev/schemas/0.6/primitives/disposition.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4400,7 +4287,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "path": {
     "type": "string",
     "minLength": 1,
-    "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+    "description": "Endpoint path relative to the Target Scope baseUrl, e.g. /graphql.",
     "pattern": "^/"
    },
    "method": {
@@ -4503,7 +4390,21 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "headers": {
     "type": "array",
     "items": {
-     "$ref": "http-parameter.json"
+     "allOf": [
+      {
+       "$ref": "http-parameter.json"
+      },
+      {
+       "properties": {
+        "in": {
+         "enum": [
+          "header",
+          "cookie"
+         ]
+        }
+       }
+      }
+     ]
     },
     "description": "Operation-specific HTTP headers (in must be header or cookie)."
    },
@@ -4729,7 +4630,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "path": {
     "type": "string",
     "minLength": 1,
-    "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+    "description": "Endpoint path relative to the Target Scope baseUrl, e.g. /services/billing.",
     "pattern": "^/"
    },
    "soapVersion": {
@@ -5303,54 +5204,13 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "string"
    },
    "literal": {
-    "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
-    "$ref": "../primitives/json-value.json"
+    "$ref": "../meta/value-source.json#/$defs/literal"
    },
    "expression": {
-    "$ref": "../primitives/expression.json",
-    "description": "A runtime expression or template (docs/expressions.md)."
+    "$ref": "../meta/value-source.json#/$defs/expression"
    },
    "computed": {
-    "type": "object",
-    "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
-    "properties": {
-     "fn": {
-      "type": "string",
-      "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
-     },
-     "args": {
-      "type": "object",
-      "additionalProperties": {
-       "type": "object",
-       "properties": {
-        "literal": {
-         "$ref": "../primitives/json-value.json"
-        },
-        "expression": {
-         "$ref": "../primitives/expression.json"
-        }
-       },
-       "oneOf": [
-        {
-         "required": [
-          "literal"
-         ]
-        },
-        {
-         "required": [
-          "expression"
-         ]
-        }
-       ],
-       "additionalProperties": false
-      }
-     }
-    },
-    "required": [
-     "fn"
-    ],
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/computed"
    }
   },
   "required": [

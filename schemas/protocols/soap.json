@@ -8,7 +8,7 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "description": "Path template relative to the Target Scope baseUrl. Use {name} tokens for path parameters.",
+      "description": "Endpoint path relative to the Target Scope baseUrl, e.g. /services/billing.",
       "pattern": "^/"
     },
     "soapVersion": {

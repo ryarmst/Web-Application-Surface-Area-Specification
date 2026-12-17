@@ -183,13 +183,6 @@ export const registries: Record<string, { $schema?: string; name: string; descri
      "length": "integer",
      "alphabet": "hex | alnum | digits"
     }
-   },
-   {
-    "term": "concat",
-    "description": "Concatenate values.",
-    "parameters": {
-     "parts": "array of expressions or literals"
-    }
    }
   ]
  },

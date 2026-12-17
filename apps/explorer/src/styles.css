@@ -717,6 +717,14 @@ table.matrix td.observed:hover {
   background: var(--accent-soft);
 }
 
+table.matrix td.observed.static {
+  cursor: default;
+}
+
+table.matrix td.observed.static:hover {
+  background: inherit;
+}
+
 .disposition {
   display: inline-block;
   margin: 0 4px 4px 0;

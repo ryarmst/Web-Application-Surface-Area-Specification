@@ -67,13 +67,6 @@
         "length": "integer",
         "alphabet": "hex | alnum | digits"
       }
-    },
-    {
-      "term": "concat",
-      "description": "Concatenate values.",
-      "parameters": {
-        "parts": "array of expressions or literals"
-      }
     }
   ]
 }

@@ -78,7 +78,9 @@
         },
         {
           "parameter": "code",
-          "expression": "$steps.login.outputs.code"
+          "external": {
+            "prompt": "Authorization code from the login redirect (one-time; supplied by the Workflow at run time)"
+          }
         },
         {
           "parameter": "redirect_uri",
@@ -90,7 +92,9 @@
         },
         {
           "parameter": "code_verifier",
-          "expression": "$steps.authorize.outputs.verifier"
+          "external": {
+            "prompt": "PKCE code verifier generated for the authorize request"
+          }
         }
       ],
       "response": {

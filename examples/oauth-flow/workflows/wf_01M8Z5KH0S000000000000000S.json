@@ -57,6 +57,16 @@
     {
       "stepId": "callback",
       "interactionRef": "int_01M8Z5KH0N000000000000000N",
+      "bindings": [
+        {
+          "target": "code",
+          "expression": "$steps.login.outputs.code"
+        },
+        {
+          "target": "state",
+          "expression": "$steps.authorize.outputs.state"
+        }
+      ],
       "successCriteria": [
         {
           "condition": "$statusCode == 302"
@@ -67,6 +77,16 @@
       "stepId": "token",
       "interactionRef": "int_01M8Z5KH0P000000000000000P",
       "observationRef": "obs_01M8Z5KH0X000000000000000X",
+      "bindings": [
+        {
+          "target": "code",
+          "expression": "$steps.login.outputs.code"
+        },
+        {
+          "target": "code_verifier",
+          "expression": "$steps.authorize.outputs.verifier"
+        }
+      ],
       "successCriteria": [
         {
           "condition": "$statusCode == 200"

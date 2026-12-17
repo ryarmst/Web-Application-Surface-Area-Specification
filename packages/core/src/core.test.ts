@@ -16,6 +16,7 @@ import {
   normalizeContentType,
   parseExpression,
   parseTemplate,
+  CREDENTIAL_HEADERS,
   redactEntry,
   renderTemplate,
   toExchange,
@@ -128,19 +129,24 @@ describe("evidence", () => {
     expect(canonicalEntry(entry)).not.toContain("startedDateTime");
   });
 
-  it("redacts credentials and listed body values", () => {
-    const { entry: r, redactions } = redactEntry(entry, { bodyPointers: ["/password"] });
+  it("redacts only what the rules name", () => {
+    const { entry: r, redactions } = redactEntry(entry, { headers: CREDENTIAL_HEADERS, cookies: ["sid"], bodyPointers: ["/password"] });
     expect(r.request.headers[0]!.value).toBe("[REDACTED]");
-    expect(r.response.cookies[0]!.value).toBe("[REDACTED]");
+    expect(r.response!.cookies![0]!.value).toBe("[REDACTED]");
     expect(JSON.parse(r.request.postData!.text!).password).toBe("[REDACTED]");
     expect(redactions.length).toBeGreaterThanOrEqual(3);
     expect(entry.request.headers[0]!.value).toBe("Bearer secret");
+    const untouched = redactEntry(entry);
+    expect(untouched.redactions).toEqual([]);
+    expect(untouched.entry.response!.cookies![0]!.value).toBe("abc");
   });
 
-  it("builds a valid stored exchange", async () => {
-    const ex = await toExchange(entry, { redaction: { bodyPointers: ["/password"] }, retention: { maxBodyBytes: 10, skipStaticBodies: true } });
+  it("stores exchanges as captured unless redaction is requested", async () => {
+    const ex = await toExchange(entry, { retention: { maxBodyBytes: 10, skipStaticBodies: true } });
     expect(ex.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(ex.truncated?.part).toBe("request-body");
+    expect(ex.redactions).toBeUndefined();
+    expect(ex.entry.request.headers[0]!.value).toBe("Bearer secret");
+    expect(ex.truncated).toEqual([expect.objectContaining({ part: "request-body" })]);
     expect(validateExchange(ex).errors).toEqual([]);
   });
 });

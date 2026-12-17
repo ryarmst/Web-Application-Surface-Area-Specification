@@ -157,8 +157,15 @@ function MatrixView({ graph, onCompose }: { graph: Graph; onCompose: (interactio
                         untested
                       </td>
                     );
+                  // The composer builds HTTP requests for rest and document Interactions only.
+                  const composable = interaction.protocol === "rest" || interaction.protocol === "document";
                   return (
-                    <td key={s.id} className="observed" onClick={() => onCompose(interaction.id, cell.observationIds[0])}>
+                    <td
+                      key={s.id}
+                      className={composable ? "observed" : "observed static"}
+                      title={composable ? "Open in the request composer" : `The composer does not build ${interaction.protocol} requests yet`}
+                      onClick={composable ? () => onCompose(interaction.id, cell.observationIds[0]) : undefined}
+                    >
                       {cell.dispositions.map((d, i) => (
                         <span key={i} className={`disposition d-${d}`}>{d}</span>
                       ))}
@@ -225,10 +232,15 @@ function LintView({ model }: { model: LoadedModel }) {
 const scopeKey = (e: ParsedExpression) => (e.root === "secrets" ? `$secrets.${e.path[0]}` : `$${[e.root, ...e.path].join(".")}`);
 
 function setScopeValue(scope: ExpressionScope, e: ParsedExpression, value: string) {
-  let cursor = ((scope as Record<string, unknown>)[e.root] ??= {}) as Record<string, unknown>;
-  const path = e.path.length ? e.path : ["value"];
-  path.slice(0, -1).forEach((seg) => (cursor = (cursor[seg] ??= {}) as Record<string, unknown>));
-  cursor[path.at(-1)!] = value;
+  const root = scope as Record<string, unknown>;
+  // A bare root such as $statusCode is the value itself.
+  if (!e.path.length) {
+    root[e.root] = value;
+    return;
+  }
+  let cursor = (root[e.root] ??= {}) as Record<string, unknown>;
+  e.path.slice(0, -1).forEach((seg) => (cursor = (cursor[seg] ??= {}) as Record<string, unknown>));
+  cursor[e.path.at(-1)!] = value;
 }
 
 function RequestComposer({ graph, initial }: { graph: Graph; initial?: { interactionId: string; observationId?: string } }) {

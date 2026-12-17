@@ -84,31 +84,32 @@ interface EffectiveInput {
 }
 
 const stringify = (value: JsonValue): string => (typeof value === "string" ? value : JSON.stringify(value));
-const placeholder = (name: string) => `\${${name}}`;
-const PLACEHOLDER = /\$\{[^}]+\}|\{\$[^}]+\}|§[^§]*§/g;
-
-function encodePathValue(value: string) {
-  // Keep placeholders readable in the path.
-  const kept: string[] = [];
-  const protectedValue = value.replace(PLACEHOLDER, (p) => {
-    kept.push(p);
-    return `WASMSPLACEHOLDER${kept.length - 1}Z`;
-  });
-  let encoded = encodeURIComponent(protectedValue);
-  kept.forEach((p, i) => (encoded = encoded.replace(`WASMSPLACEHOLDER${i}Z`, p)));
-  return encoded;
+/**
+ * Unresolved values are written as readable placeholders (${name}, {$expr}, §name§).
+ * While the request is built each one is a sentinel token that URL and form
+ * encoding leave alone; the tokens are swapped back at the end. Literal values are
+ * never treated as placeholders, so a payload such as ${7*7} is encoded like any
+ * other value.
+ */
+class Placeholders {
+  private readonly texts: string[] = [];
+  make(text: string): string {
+    this.texts.push(text);
+    return `WASMSPH${this.texts.length - 1}X`;
+  }
+  restore(value: string): string {
+    return value.replace(/WASMSPH(\d+)X/g, (token, n: string) => this.texts[Number(n)] ?? token);
+  }
 }
 
-const restorePlaceholders = (value: string) =>
-  value
-    .replace(/(?:\$|%24)%7B(.+?)%7D/gi, (_t, name: string) => `\${${decodeURIComponent(name)}}`)
-    .replace(/%7B(?:\$|%24)(.+?)%7D/gi, (_t, expr: string) => `{$${decodeURIComponent(expr)}}`)
-    .replace(/%C2%A7([^%]*)%C2%A7/gi, (_t, name: string) => `§${decodeURIComponent(name)}§`);
+/** Cookie values are sent as given; only characters that would end the cookie are escaped. */
+const cookieValue = (text: string) => text.replace(/[;,\s"\\]/g, (c) => encodeURIComponent(c));
 
 function ownedValue(request: TransformRequest, input: Input, parameter?: HttpParameter): JsonValue | undefined {
   const rr = input.roleRelative!;
   const entityRef = rr.entityRef ?? input.entityRef ?? parameter?.entityRef;
   const shapeRef = rr.shapeRef ?? input.shapeRef ?? parameter?.shapeRef;
+  if (!entityRef && !shapeRef) return undefined; // nothing says which owned value is meant
   const self = request.state?.principalRef;
   const candidates = (request.principals ?? []).filter((p) =>
     rr.ownership === "self" ? p.id === self : rr.ownership === "other" ? p.id !== self : true,
@@ -116,7 +117,8 @@ function ownedValue(request: TransformRequest, input: Input, parameter?: HttpPar
   for (const p of candidates) {
     for (const owned of p.owns ?? []) {
       if (entityRef && owned.entityRef !== entityRef) continue;
-      if (shapeRef && owned.shapeRef && owned.shapeRef !== shapeRef) continue;
+      // With an Entity, a differing Shape rules the entry out; without one, the Shape must match.
+      if (shapeRef && (entityRef ? owned.shapeRef && owned.shapeRef !== shapeRef : owned.shapeRef !== shapeRef)) continue;
       if (owned.literal !== undefined) return owned.literal as JsonValue;
     }
   }
@@ -126,18 +128,26 @@ function ownedValue(request: TransformRequest, input: Input, parameter?: HttpPar
 function resolveSource(
   source: Input | Variable,
   name: string,
-  ctx: { request: TransformRequest; unresolved: TransformDiagnostic[]; origin: EffectiveInput["source"]; parameter?: HttpParameter; variables: Variable[]; depth: number },
+  ctx: {
+    request: TransformRequest;
+    unresolved: TransformDiagnostic[];
+    origin: EffectiveInput["source"];
+    parameter?: HttpParameter;
+    variables: Variable[];
+    depth: number;
+    ph: Placeholders;
+  },
 ): JsonValue | undefined {
-  const { request, unresolved, origin } = ctx;
-  const miss = (code: TransformDiagnostic["code"], message: string, target = name, value: JsonValue = placeholder(name)) => {
+  const { request, unresolved, origin, ph } = ctx;
+  const miss = (code: TransformDiagnostic["code"], message: string, target = name, value: JsonValue = ph.make(`\${${name}}`)) => {
     unresolved.push({ code, message, target, source: origin });
     return value;
   };
   if (source.literal !== undefined) return source.literal as JsonValue;
   if (source.expression !== undefined) {
-    const { value, unresolved: missing } = renderTemplate(source.expression, request.scope ?? {});
+    const { value, unresolved: missing } = renderTemplate(source.expression, request.scope ?? {}, (e) => ph.make(`{${e.source}}`));
     for (const e of missing) unresolved.push({ code: "unresolved-expression", message: `Runtime expression ${e.source} is unresolved.`, target: e.source, source: origin });
-    if (value === undefined) return source.expression.startsWith("$") ? `{${source.expression}}` : source.expression;
+    if (value === undefined) return ph.make(`{${source.expression}}`);
     return value as JsonValue;
   }
   if ("variable" in source && source.variable !== undefined) {
@@ -157,16 +167,16 @@ function resolveSource(
   if (source.external) return miss("needs-external-value", source.external.prompt ?? `${name} is supplied by the tester.`);
   if (source.fuzz) {
     unresolved.push({ code: "fuzz-insertion-point", message: `${name} is an insertion point${source.fuzz.payloadSet ? ` (${source.fuzz.payloadSet})` : ""}.`, target: name, source: origin });
-    return `§${name}§`;
+    return ph.make(`§${name}§`);
   }
   return undefined;
 }
 
-function resolveInput(e: EffectiveInput, request: TransformRequest, unresolved: TransformDiagnostic[]): JsonValue | undefined {
+function resolveInput(e: EffectiveInput, request: TransformRequest, unresolved: TransformDiagnostic[], ph: Placeholders): JsonValue | undefined {
   const supplied = request.values?.[e.input.parameter ?? e.name] ?? request.values?.[e.name];
   if (supplied !== undefined) return supplied;
   const variables = request.observation?.variables ?? [];
-  const value = resolveSource(e.input, e.name, { request, unresolved, origin: e.source, parameter: e.parameter, variables, depth: 0 });
+  const value = resolveSource(e.input, e.name, { request, unresolved, origin: e.source, parameter: e.parameter, variables, depth: 0, ph });
   if (value !== undefined) return value;
 
   const shapeRef = e.input.shapeRef ?? e.parameter?.shapeRef;
@@ -178,7 +188,7 @@ function resolveInput(e: EffectiveInput, request: TransformRequest, unresolved: 
       target: shapeRef ?? e.name,
       source: e.source,
     });
-    return placeholder(e.name);
+    return ph.make(`\${${e.name}}`);
   }
   return undefined;
 }
@@ -251,14 +261,15 @@ export function transformHttpRequest(request: TransformRequest): TransformResult
   const query = new URLSearchParams();
   const bodyInputs: Array<{ e: EffectiveInput; value: JsonValue }> = [];
   let path = rep.path ?? "/";
+  const ph = new Placeholders();
 
   for (const e of collectInputs(request, diagnostics)) {
-    const value = resolveInput(e, request, unresolved);
+    const value = resolveInput(e, request, unresolved, ph);
     if (value === undefined) continue;
     const text = stringify(value);
     switch (e.location) {
       case "path":
-        path = path.replaceAll(`{${e.name}}`, encodePathValue(text));
+        path = path.replaceAll(`{${e.name}}`, encodeURIComponent(text));
         break;
       case "query":
         if (Array.isArray(value) && e.parameter?.repeatable) value.forEach((v) => query.append(e.name, stringify(v)));
@@ -268,7 +279,7 @@ export function transformHttpRequest(request: TransformRequest): TransformResult
         setHeader(e.name, text);
         break;
       case "cookie":
-        cookies.push(`${e.name}=${encodeURIComponent(text)}`);
+        cookies.push(`${e.name}=${cookieValue(text)}`);
         break;
       case "body":
         bodyInputs.push({ e, value });
@@ -313,9 +324,9 @@ export function transformHttpRequest(request: TransformRequest): TransformResult
     try {
       const parsed = new URL(path.replace(/^\//, ""), baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
       query.forEach((v, k) => parsed.searchParams.append(k, v));
-      url = restorePlaceholders(parsed.toString());
+      url = parsed.toString();
       host = parsed.host;
-      path = restorePlaceholders(`${parsed.pathname}${parsed.search}`);
+      path = `${parsed.pathname}${parsed.search}`;
     } catch {
       diagnostics.push({ code: "invalid-base-url", message: `Target Scope baseUrl ${baseUrl} is not a usable HTTP URL.`, target: baseUrl, source: "target" });
     }
@@ -323,8 +334,11 @@ export function transformHttpRequest(request: TransformRequest): TransformResult
 
   if (!headers.has("host")) setHeader("Host", host);
   const httpVersion = request.httpVersion ?? "HTTP/1.1";
-  const raw = [`${rep.method} ${path} ${httpVersion}`, ...[...headers.values()].map(({ name, value }) => `${name}: ${value}`), "", body ?? ""].join("\r\n");
-  return { request: { method: rep.method, url, protocol: httpVersion, headers: [...headers.values()], body, raw }, unresolved, diagnostics };
+  const finalHeaders = [...headers.values()].map(({ name, value }) => ({ name, value: ph.restore(value) }));
+  const finalPath = ph.restore(path);
+  const finalBody = body === undefined ? undefined : ph.restore(body);
+  const raw = [`${rep.method} ${finalPath} ${httpVersion}`, ...finalHeaders.map(({ name, value }) => `${name}: ${value}`), "", finalBody ?? ""].join("\r\n");
+  return { request: { method: rep.method, url: ph.restore(url), protocol: httpVersion, headers: finalHeaders, body: finalBody, raw }, unresolved, diagnostics };
 }
 
 /** @deprecated 0.5 name; use transformHttpRequest. */

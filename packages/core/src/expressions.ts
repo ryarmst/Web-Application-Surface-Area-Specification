@@ -66,8 +66,14 @@ export function parseExpression(source: string): ParsedExpression {
   return pointer !== undefined ? { source, root, path, pointer } : { source, root, path };
 }
 
+/**
+ * A value is a bare expression when it is a single `$name…` token: a `$`
+ * followed by a letter, with no whitespace or braces. Anything else is a
+ * template, so text such as "$100 for {$vars.item}" is literal text plus one
+ * expression.
+ */
 export function isBareExpression(value: string): boolean {
-  return value.startsWith("$");
+  return /^\$[A-Za-z]/.test(value) && !/[\s{}]/.test(value);
 }
 
 /** Split a template (or bare expression) into literal text and expressions. */
@@ -114,7 +120,8 @@ export function escapeTemplateText(text: string): string {
 export type ExpressionScope = Partial<Record<ExpressionRoot, unknown>>;
 
 function pointerGet(value: unknown, pointer: string): unknown {
-  if (pointer === "" || pointer === "/") return value;
+  // RFC 6901: "" is the whole document; "/" is the member named "".
+  if (pointer === "") return value;
   let current: unknown = value;
   for (const raw of pointer.slice(1).split("/")) {
     const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
@@ -155,6 +162,8 @@ export function resolveExpression(expr: ParsedExpression, scope: ExpressionScope
 export function renderTemplate(
   value: string,
   scope: ExpressionScope,
+  /** Text written for an unresolved expression inside a template (default `{$…}`). */
+  unresolvedText: (expr: ParsedExpression) => string = (e) => `{${e.source}}`,
 ): { value: unknown; unresolved: ParsedExpression[] } {
   const parts = parseTemplate(value);
   const unresolved: ParsedExpression[] = [];
@@ -171,7 +180,7 @@ export function renderTemplate(
       const resolved = resolveExpression(p.expression, scope);
       if (resolved === undefined) {
         unresolved.push(p.expression);
-        out += `{${p.expression.source}}`;
+        out += unresolvedText(p.expression);
       } else out += typeof resolved === "string" ? resolved : JSON.stringify(resolved);
     }
   }

@@ -8,6 +8,8 @@ import { Graph } from "./graph.js";
 import { isId, typeOfId } from "./ids.js";
 import { interactionSignature } from "./signature.js";
 import type {
+  AuthScheme,
+  Criterion,
   DocumentBase,
   GraphqlRepresentation,
   HttpParameter,
@@ -15,6 +17,7 @@ import type {
   Interaction,
   Interface,
   Principal,
+  Shape,
   ShapeDocument,
   SoapRepresentation,
   State,
@@ -42,6 +45,11 @@ export interface LintOptions {
   level?: LintLevel;
   /** Skip JSON Schema validation (when the caller has already done it). */
   skipSchema?: boolean;
+  /**
+   * Hashes of the evidence exchanges available (sha256:<hex>). When given, every
+   * evidence reference must name one of them (WASMS-L002).
+   */
+  evidence?: Set<string>;
 }
 
 export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
@@ -61,6 +69,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L014": { level: "error", title: "More than one Application in the graph" },
   "WASMS-L015": { level: "error", title: "Observation reference does not belong to the step's Interaction" },
   "WASMS-L016": { level: "error", title: "$steps reference to an unknown step or output" },
+  "WASMS-L017": { level: "error", title: "$steps used outside a Workflow" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -81,7 +90,9 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
 const ORDER: Record<LintLevel, number> = { error: 0, mapped: 1, "scan-ready": 2 };
 
 /** Vocabulary fields and the registry each draws from. */
-const VOCAB_FIELDS: Array<{ match: (path: string[]) => boolean; registry: string }> = [
+const VOCAB_FIELDS: Array<{ match: (path: string[], docType: string | undefined) => boolean; registry: string }> = [
+  { match: (p, t) => t === "control" && p.length === 1 && p[0] === "type", registry: "control-types" },
+  { match: (p, t) => t === "authScheme" && p.length === 1 && p[0] === "type", registry: "auth-scheme-types" },
   { match: (p) => p.at(-1) === "semantic", registry: "semantics" },
   { match: (p) => p.at(-1) === "standardFlow", registry: "standard-flows" },
   { match: (p) => p.length === 1 && p[0] === "code", registry: "finding-codes" },
@@ -103,7 +114,18 @@ function vocabulary(name: string): { terms: Set<string>; aliases: Map<string, st
   return { terms, aliases };
 }
 
+/**
+ * Keys whose values are recorded data, not model structure: the linter never
+ * looks inside them, so an id-like string or an `expression` key in a literal
+ * payload is left alone.
+ */
+const EVIDENCE_HASH = /^sha256:[0-9a-f]{64}$/;
+
+const DATA_KEYS = new Set(["literal", "examples", "attributes", "extensions"]);
+
 function walk(value: unknown, path: string[], visit: (value: unknown, path: string[]) => void): void {
+  const key = path.at(-1);
+  if (key !== undefined && (DATA_KEYS.has(key) || key.startsWith("x-"))) return;
   visit(value, path);
   if (Array.isArray(value)) value.forEach((v, i) => walk(v, [...path, String(i)], visit));
   else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, [...path, k], visit);
@@ -118,7 +140,30 @@ function pathTokens(path: string): string[] {
 interface ParamInfo {
   name: string;
   shapeRef?: string;
+  shape?: Shape;
 }
+
+/** Root expressions in a criterion or other free text, found by pattern rather than by parsing. */
+function looseRefs(text: string): Array<{ root: string; path: string[] }> {
+  return [...text.matchAll(/\$(steps|vars|session)((?:\.[A-Za-z0-9_-]+)+)/g)].map((m) => ({ root: m[1]!, path: m[2]!.slice(1).split(".") }));
+}
+
+/** Expressions a Criterion refers to: its context is parsed; its condition is scanned. */
+function criterionRefs(c: Criterion): Array<{ root: string; path: string[] }> {
+  const out: Array<{ root: string; path: string[] }> = [];
+  if (c.context) {
+    try {
+      out.push(...expressionsIn(c.context));
+    } catch {
+      /* L010 */
+    }
+  }
+  out.push(...looseRefs(c.condition));
+  return out;
+}
+
+/** Header, cookie and query names that carry credentials when given as literals in a State. */
+const CREDENTIAL_NAME = /authorization|cookie|token|session|sess|sid|api[-_]?key|secret|password|passwd|credential|jwt|bearer/i;
 
 function parametersOf(interaction: Interaction): ParamInfo[] {
   const rep = interaction.representation as Record<string, unknown>;
@@ -140,15 +185,16 @@ function parametersOf(interaction: Interaction): ParamInfo[] {
 export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[] {
   const max = ORDER[options.level ?? "scan-ready"];
   const out: LintFinding[] = [];
-  const report = (rule: string, message: string, at: { id?: string; path?: string } = {}, suggestion?: string) => {
+  const report = (rule: string, message: string, at: { id?: string; path?: string; source?: string } = {}, suggestion?: string) => {
     const def = LINT_RULES[rule]!;
     if (ORDER[def.level] > max) return;
-    out.push({ rule, level: def.level, message, ...at, source: at.id ? graph.sourceOf(at.id) : undefined, ...(suggestion ? { suggestion } : {}) });
+    const source = at.source ?? (at.id ? graph.sourceOf(at.id) : undefined);
+    out.push({ rule, level: def.level, message, ...at, source, ...(suggestion ? { suggestion } : {}) });
   };
 
   for (const p of graph.problems) {
-    if (p.code === "duplicate-id") report("WASMS-L003", p.message, { id: p.id });
-    else report("WASMS-L001", p.message, {});
+    if (p.code === "duplicate-id") report("WASMS-L003", p.message, { id: p.id, source: p.source });
+    else report("WASMS-L001", p.message, { source: p.source });
   }
 
   // L001 schema
@@ -165,7 +211,8 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   const usedShapes = new Set<string>();
 
   for (const [id, { doc }] of graph.documents) {
-    // L002 references, L010 expressions, L102 vocabulary
+    const docType = typeOfId(id);
+    // L002 references, L010 expressions, L017 $steps outside Workflows, L102 vocabulary
     walk(doc, [], (value, path) => {
       const key = path.at(-1);
       if (typeof value === "string") {
@@ -173,17 +220,23 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
           report("WASMS-L002", `${value} (${typeOfId(value)}) does not exist`, { id, path: ptr(path) });
         }
         if (key === "shapeRef" || (path.at(-2) === "shapeRefs")) usedShapes.add(value);
+        if (options.evidence && EVIDENCE_HASH.test(value) && path.includes("evidence") && !options.evidence.has(value)) {
+          report("WASMS-L002", `evidence ${value} is not in evidence/`, { id, path: ptr(path) });
+        }
         const isExpressionField =
           key === "expression" || key === "context" || (path.at(-2) === "outputs" && (value.startsWith("$") || value.includes("{$")));
         if (isExpressionField) {
           try {
-            parseTemplate(value);
+            const parsed = parseTemplate(value);
+            if (docType !== "workflow" && parsed.some((part) => "expression" in part && part.expression.root === "steps")) {
+              report("WASMS-L017", "$steps only resolves inside a Workflow; bind the value in the Workflow step instead", { id, path: ptr(path) });
+            }
           } catch (err) {
             report("WASMS-L010", (err as ExpressionError).message, { id, path: ptr(path) });
           }
         }
         for (const v of VOCAB_FIELDS) {
-          if (!v.match(path)) continue;
+          if (!v.match(path, docType)) continue;
           if (value.startsWith("x-")) break;
           let vocab = vocabs.get(v.registry);
           if (!vocab) vocabs.set(v.registry, (vocab = vocabulary(v.registry)));
@@ -199,9 +252,14 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
 
     const base = doc as DocumentBase;
     if (!base.description) report("WASMS-L101", `${typeOfId(id)} '${base.name}' has no description`, { id, path: "/description" });
-    if (base.provenance?.origin === "inferred" && !base.provenance.verified) report("WASMS-L103", "inferred and not yet verified", { id, path: "/provenance" });
-    if (base.provenance?.origin === "observed" && !base.provenance.evidence?.length && typeOfId(id) !== "interaction") {
-      report("WASMS-L206", "observed but no evidence linked", { id, path: "/provenance" });
+    const provenanceChecks = (prov: DocumentBase["provenance"] | undefined, path: string, needsEvidence: boolean) => {
+      if (prov?.origin === "inferred" && !prov.verified) report("WASMS-L103", "inferred and not yet verified", { id, path });
+      if (needsEvidence && prov?.origin === "observed" && !prov.evidence?.length) report("WASMS-L206", "observed but no evidence linked", { id, path });
+    };
+    // An Interaction's evidence lives on its Observations, which may override its provenance.
+    provenanceChecks(base.provenance, "/provenance", docType !== "interaction");
+    if (docType === "interaction") {
+      ((doc as Interaction).observations ?? []).forEach((o, oi) => provenanceChecks(o.provenance, `/observations/${oi}/provenance`, true));
     }
   }
 
@@ -227,7 +285,7 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   for (const interaction of graph.interactions) lintInteraction(graph, interaction, shapes, report);
 
   // States
-  for (const state of graph.states) lintState(graph, state, report);
+  for (const state of graph.states) lintState(graph, state, shapes, report);
 
   // Workflows
   for (const wf of graph.workflows) lintWorkflow(graph, wf, report);
@@ -291,8 +349,10 @@ function lintInput(
   report: Report,
 ) {
   let shapeRef = input.shapeRef;
+  let paramShape: Shape | undefined;
   if (input.parameter && params) {
     const param = params.get(input.parameter);
+    paramShape = param?.shape;
     if (!param) report("WASMS-L007", `no parameter named '${input.parameter}'`, { id, path: `${path}/parameter` });
     else if (input.shapeRef && param.shapeRef && input.shapeRef !== param.shapeRef) {
       report("WASMS-L008", `Input Shape ${input.shapeRef} differs from parameter Shape ${param.shapeRef}`, { id, path: `${path}/shapeRef` });
@@ -300,9 +360,20 @@ function lintInput(
   }
   if (input.variable && !declared.has(input.variable)) report("WASMS-L009", `Variable '${input.variable}' is not declared`, { id, path: `${path}/variable` });
   if (input.expression) checkVars(input.expression, declared, id, `${path}/expression`, report);
-  if (input.literal !== undefined && shapeRef && shapes.get(shapeRef)?.tracking === "secret") {
-    report("WASMS-L011", `literal recorded for secret Shape ${shapeRef}; use an expression ($secrets…) or external source`, { id, path: `${path}/literal` });
+  for (const [name, arg] of Object.entries(input.computed?.args ?? {})) {
+    if ("expression" in arg) checkVars(arg.expression, declared, id, `${path}/computed/args/${name}/expression`, report);
   }
+  const secret = isSecret(input.shape, shapes) || isSecret(paramShape, shapes) || (!!shapeRef && shapes.get(shapeRef)?.tracking === "secret");
+  if (input.literal !== undefined && secret) {
+    report("WASMS-L011", "literal recorded for a secret Shape; use an expression ($secrets…) or an external source", { id, path: `${path}/literal` });
+  }
+}
+
+function isSecret(shape: Shape | undefined, shapes: Map<string, ShapeDocument>): boolean {
+  if (!shape) return false;
+  if (shape.tracking === "secret") return true;
+  const ref = (shape as { shapeRef?: string }).shapeRef;
+  return !!ref && shapes.get(ref)?.tracking === "secret";
 }
 
 function checkVars(expression: string, declared: Set<string>, id: string, path: string, report: Report) {
@@ -315,7 +386,7 @@ function checkVars(expression: string, declared: Set<string>, id: string, path: 
   }
 }
 
-function lintState(graph: Graph, state: State, report: Report) {
+function lintState(graph: Graph, state: State, shapes: Map<string, ShapeDocument>, report: Report) {
   const id = state.id;
   const principal = state.principalRef ? (graph.get(state.principalRef) as Principal | undefined) : undefined;
   if (principal) {
@@ -327,8 +398,19 @@ function lintState(graph: Graph, state: State, report: Report) {
     }
   }
   const wf = state.establishedBy ? (graph.get(state.establishedBy.workflowRef) as Workflow | undefined) : undefined;
+  const scheme = state.authSchemeRef ? (graph.get(state.authSchemeRef) as AuthScheme | undefined) : undefined;
+  const identifiers = new Set((scheme?.sessionIdentifiers ?? []).map((s) => s.name.toLowerCase()));
   (state.request?.inputs ?? []).forEach((input, i) => {
     const path = `/request/inputs/${i}`;
+    if (input.literal !== undefined) {
+      const name = (input.name ?? input.parameter ?? "").toLowerCase();
+      // Only the last segment of a path-like name counts: wsse:UsernameToken/wsse:Username is a username.
+      const leaf = name.split(/[/:.]/).at(-1) ?? name;
+      const credential = isSecret(input.shape, shapes) || (!!input.shapeRef && shapes.get(input.shapeRef)?.tracking === "secret") || identifiers.has(name) || CREDENTIAL_NAME.test(leaf);
+      if (credential) {
+        report("WASMS-L011", `literal credential '${input.name ?? input.parameter ?? ""}' in a State; use $session, $secrets or an external source`, { id, path: `${path}/literal` });
+      }
+    }
     if (!input.expression) return;
     try {
       for (const e of expressionsIn(input.expression)) {
@@ -383,9 +465,27 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
       else if (kind === "outputs" && name && !outputs.has(name)) report("WASMS-L016", `step '${stepId}' has no output '${name}'`, { id, path });
     }
   };
+  const checkCriteria = (criteria: Criterion[] | undefined, path: string) => {
+    (criteria ?? []).forEach((c, ci) => {
+      for (const e of criterionRefs(c)) {
+        if (e.root !== "steps") continue;
+        const [stepId, kind, name] = e.path;
+        const outputs = stepId ? stepOutputs.get(stepId) : undefined;
+        if (!outputs) report("WASMS-L016", `no step '${stepId ?? ""}'`, { id, path: `${path}/${ci}` });
+        else if (kind === "outputs" && name && !outputs.has(name)) report("WASMS-L016", `step '${stepId}' has no output '${name}'`, { id, path: `${path}/${ci}` });
+      }
+    });
+  };
   for (const [step, path] of all) {
-    (step.bindings ?? []).forEach((bd, bi) => bd.expression && checkSteps(bd.expression, `${path}/bindings/${bi}/expression`));
+    (step.bindings ?? []).forEach((bd, bi) => {
+      if (bd.expression) checkSteps(bd.expression, `${path}/bindings/${bi}/expression`);
+      for (const [name, arg] of Object.entries(bd.computed?.args ?? {})) {
+        if ("expression" in arg) checkSteps(arg.expression, `${path}/bindings/${bi}/computed/args/${name}/expression`);
+      }
+    });
     for (const [k, v] of Object.entries(step.outputs ?? {})) checkSteps(v, `${path}/outputs/${k}`);
+    checkCriteria(step.successCriteria, `${path}/successCriteria`);
+    for (const [ai, a] of [...(step.onSuccess ?? []), ...(step.onFailure ?? [])].entries()) checkCriteria(a.criteria, `${path}/actions/${ai}/criteria`);
   }
   for (const [k, v] of Object.entries(wf.outputs ?? {})) checkSteps(v, `/outputs/${k}`);
   for (const [step, path] of all) {

@@ -46,14 +46,26 @@ export function expectedSchemaFor(id: string): string | undefined {
 }
 
 function toErrors(errors: ErrorObject[] | null | undefined): SchemaError[] {
-  return (errors ?? [])
-    .filter((e) => !(e.keyword === "if" || (e.keyword === "oneOf" && e.params && "passingSchemas" in e.params && e.params.passingSchemas)))
-    .map((e) => ({
-      path: e.instancePath || "/",
-      message: describe(e),
-      keyword: e.keyword,
-      schemaPath: e.schemaPath,
-    }));
+  const all = errors ?? [];
+  // A oneOf that matched no branch is explained by the branch errors, so it is
+  // dropped when there are any. A oneOf that matched several branches produces no
+  // other error and must always be kept.
+  const kept = all.filter((e) => {
+    if (e.keyword === "if") return false;
+    if (e.keyword === "oneOf" && !matchedSeveral(e)) return all.length === 1;
+    return true;
+  });
+  return kept.map((e) => ({
+    path: e.instancePath || "/",
+    message: describe(e),
+    keyword: e.keyword,
+    schemaPath: e.schemaPath,
+  }));
+}
+
+function matchedSeveral(e: ErrorObject): boolean {
+  const passing = (e.params as { passingSchemas?: unknown }).passingSchemas;
+  return Array.isArray(passing) && passing.length > 1;
 }
 
 function describe(e: ErrorObject): string {
@@ -68,6 +80,10 @@ function describe(e: ErrorObject): string {
       return `must be ${JSON.stringify(p.allowedValue)}`;
     case "enum":
       return `must be one of ${JSON.stringify(p.allowedValues)}`;
+    case "oneOf":
+      return matchedSeveral(e)
+        ? "matches more than one alternative; give exactly one of the mutually exclusive properties"
+        : "matches none of the alternatives";
     default:
       return e.message ?? e.keyword;
   }
@@ -84,7 +100,10 @@ export function validateAgainst(schema: string, data: unknown): SchemaResult {
     compiled.set(url, fn);
   }
   const valid = fn(data) as boolean;
-  return { valid, schema: url, errors: valid ? [] : toErrors(fn.errors) };
+  if (valid) return { valid, schema: url, errors: [] };
+  const errors = toErrors(fn.errors);
+  if (errors.length === 0) errors.push({ path: "/", message: "does not match the schema", keyword: "schema", schemaPath: "" });
+  return { valid, schema: url, errors };
 }
 
 /** Validate a top-level WASMS document using the schema named by its $schema. */
