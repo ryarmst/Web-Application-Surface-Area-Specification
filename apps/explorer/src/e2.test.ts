@@ -206,7 +206,7 @@ describe("editing in the store", () => {
 
   async function editable(factory = new IDBFactory()) {
     const store = createExplorerStore(workspace(factory));
-    const copy = await store.getState().copyToBrowser("simple-spa");
+    const copy = await store.getState().copyApp("simple-spa");
     await store.getState().openApp(copy.slug);
     return { store, slug: copy.slug, factory };
   }

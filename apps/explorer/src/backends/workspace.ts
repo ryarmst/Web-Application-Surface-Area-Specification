@@ -1,5 +1,6 @@
 import { BrowserBackend } from "./browser";
 import { BundledBackend } from "./bundled";
+import { ServerBackend, servedLocally } from "./server";
 import type { AppImport, AppSummary, BackendKind, WorkspaceBackend } from "./types";
 
 /**
@@ -22,9 +23,16 @@ export class Workspace {
     return this.backends.find((b) => !b.readOnly && b.createApp);
   }
 
+  /** Every application; where two backends hold the same slug, the earlier backend's is listed. */
+  /** Where new applications and copies go, in words: "the workspace folder" or "this browser". */
+  get copyTarget(): string {
+    return this.writable?.kind === "server" ? "the workspace folder" : "this browser";
+  }
+
   async listApps(): Promise<AppSummary[]> {
     const lists = await Promise.all(this.backends.map((b) => b.listApps().catch(() => [] as AppSummary[])));
-    return lists.flat();
+    const seen = new Set<string>();
+    return lists.flat().filter((a) => !seen.has(a.slug) && !!seen.add(a.slug));
   }
 
   /** The backend that holds an application. Slugs are unique across backends. */
@@ -41,7 +49,12 @@ export class Workspace {
   }
 }
 
+/**
+ * Served by `wasms serve`: the workspace folder, then the bundled examples (read-only, to copy
+ * from). Hosted: the examples and this browser's storage.
+ */
 export function defaultWorkspace(): Workspace {
+  if (servedLocally()) return new Workspace([new ServerBackend(), new BundledBackend()]);
   const backends: WorkspaceBackend[] = [new BundledBackend()];
   if (typeof indexedDB !== "undefined") backends.push(new BrowserBackend());
   return new Workspace(backends);

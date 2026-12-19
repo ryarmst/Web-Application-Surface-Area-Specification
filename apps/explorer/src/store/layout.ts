@@ -1,5 +1,6 @@
 import { useStore } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { settingsStorage } from "./settings";
 import { createStore } from "zustand/vanilla";
 import type { AppView } from "../routing";
 
@@ -191,7 +192,8 @@ export const layoutStore = createStore<LayoutState>()(
     {
       name: "wasms-explorer-layout",
       version: 2,
-      storage: createJSONStorage(() => localStorage),
+      // localStorage, or the workspace's .wasms/settings/ under `wasms serve` (plan D8).
+      storage: createJSONStorage(() => settingsStorage),
       // Version 1 stored a per-view `detached` flag, which could strand a pane after a reload.
       migrate: (stored) => {
         const s = stored as { views?: Record<string, ViewLayout> };

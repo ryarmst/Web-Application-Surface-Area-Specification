@@ -151,6 +151,8 @@ npx wasms matrix my-model
 npx wasms index my-model
 ```
 
+To edit a model in the browser instead of by hand, run `npx wasms serve my-model` (or a folder holding several models) and open the address it prints. The explorer saves each change to the model's files, checks documents against their schemas before writing, and reloads files you change in an editor. See the [explorer README](../apps/explorer/README.md#editing-model-folders-with-wasms-serve).
+
 > **Tip:** Browse the four complete models in [`examples/`](../examples/README.md) (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`)—every example validates and lints clean at all three levels and is great to copy from.
 
 ---

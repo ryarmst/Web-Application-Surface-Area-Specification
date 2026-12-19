@@ -57,7 +57,7 @@ describe("explorer store", () => {
 
   it("copies an example into browser storage, renames and deletes it", async () => {
     const store = fresh();
-    const copy = await store.getState().copyToBrowser("oauth-flow");
+    const copy = await store.getState().copyApp("oauth-flow");
     expect(copy.backend).toBe("browser");
     expect(copy.counts.evidence).toBeGreaterThan(0);
     expect(store.getState().apps.some((a) => a.slug === copy.slug)).toBe(true);

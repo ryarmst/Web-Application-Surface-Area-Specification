@@ -1935,10 +1935,13 @@ kbd {
 }
 
 .row-actions {
+  padding-right: var(--sp-4) !important;
+}
+
+.row-actions > div {
   display: flex;
   gap: var(--sp-1);
   justify-content: flex-end;
-  padding-right: var(--sp-4) !important;
 }
 
 .inline-form {
@@ -2993,4 +2996,20 @@ strong.fail {
   align-self: flex-start;
   width: auto;
   min-width: 160px;
+}
+
+/* ----- wasms serve: sign-in needed ----- */
+.sign-in-needed {
+  max-width: 36rem;
+  margin: 15vh auto 0;
+  padding: 0 var(--sp-4);
+  color: var(--fg-1);
+  line-height: 1.5;
+}
+.sign-in-needed h1 {
+  font-size: var(--fs-xl);
+  margin: 0 0 0.75rem;
+}
+.sign-in-needed code {
+  font-family: var(--font-mono);
 }

@@ -2,13 +2,14 @@
   "name": "@wasms/cli",
   "version": "0.6.0",
   "private": true,
-  "description": "wasms command-line tool: validate, lint, migrate, index, new-id.",
+  "description": "wasms command-line tool: validate, lint, migrate, index, new-id, serve.",
   "type": "module",
   "bin": {
     "wasms": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@wasms/core": "*",

@@ -1,4 +1,4 @@
-import { typeOfId, type Finding, type Graph, type Interaction, type State } from "@wasms/core";
+import { exportPathFor, typeOfId, type Finding, type Graph, type Interaction, type State } from "@wasms/core";
 import { transformHttpRequest } from "@wasms/rest-transformer";
 import { openAddObservation, openAddParameter, openCreate, openDelete, openEvidenceDiff, openPrincipalState, openRaiseFinding } from "../dialogs/lazy";
 import { setField } from "../editors/fields";
@@ -104,8 +104,27 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
     { id: "copy-id", label: "Copy id", run: () => copyWith(copy, "id")(id) },
     { id: "copy-json", label: "Copy JSON", run: () => copyWith(copy, "JSON")(JSON.stringify(objectOf(graph, id), null, 2)) },
   );
+  const backend = explorerStore().getState().app?.backend;
+  if (backend?.openInEditor) {
+    // An Observation is stored in its Interaction's file.
+    const docId = obs ? obs.interaction.id : id;
+    out.push({ id: "open-editor", label: "Open file in editor", run: () => openInEditor(slug, docId) });
+  }
   if (writable && type !== "application") out.push({ id: "delete", label: "Delete…", run: () => openDelete([id]), hint: "Del" });
   return out;
+}
+
+/** Opens a document's file in the editor `wasms serve` is configured with (plan F4). */
+async function openInEditor(slug: string, docId: string): Promise<void> {
+  const { app, unsaved } = explorerStore().getState();
+  if (!app?.backend.openInEditor) return;
+  const file = app.graph.documents.get(docId)?.source ?? exportPathFor(docId);
+  try {
+    await app.backend.openInEditor(slug, file);
+    notify(unsaved.has(docId) ? `Opened ${file}; it does not have your unsaved changes yet` : `Opened ${file}`);
+  } catch (err) {
+    notify(err instanceof Error ? err.message : String(err));
+  }
 }
 
 /** Actions that change the model (plan 5.4), per type. */

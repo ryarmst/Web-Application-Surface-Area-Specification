@@ -88,9 +88,14 @@ export interface ExplorerState {
   /** Listens for local changes, to pass them to other windows. */
   onChange(listener: (event: ChangeEvent) => void): () => void;
   importFiles(files: Array<{ path: string; json: unknown }>, name?: string): Promise<AppSummary>;
-  copyToBrowser(slug: string, name?: string): Promise<AppSummary>;
+  copyApp(slug: string, name?: string): Promise<AppSummary>;
   renameApp(slug: string, name: string): Promise<void>;
   deleteApp(slug: string): Promise<void>;
+  /**
+   * Reloads documents changed on disk by other programs (plan E3). Unsaved edits are
+   * kept; a document changed both here and on disk keeps the edit, and saving overwrites the file.
+   */
+  reloadFromDisk(): Promise<void>;
 }
 
 /**
@@ -127,6 +132,9 @@ function summarise(findings: LintFinding[]): Pick<Validation, "byId" | "counts">
 export function createExplorerStore(workspace: Workspace = defaultWorkspace()): StoreApi<ExplorerState> {
   let validator: ValidationClient | undefined;
   let loadToken = 0;
+  let unwatch: (() => void) | undefined;
+  let reloading: Promise<void> | undefined;
+  let reloadAgain = false;
   const listeners = new Set<(event: ChangeEvent) => void>();
   const emit = (event: ChangeEvent) => listeners.forEach((l) => l(event));
   const same = (a: WasmsDocument | null | undefined, b: WasmsDocument | null | undefined) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -223,6 +231,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
             loaded.evidence,
           );
           if (!backend.readOnly) warmSchemas(graph);
+          unwatch?.();
+          unwatch = backend.watch?.(slug, () => void get().reloadFromDisk());
         } catch (err) {
           if (token === loadToken) set({ appStatus: "error", appError: err instanceof Error ? err.message : String(err) });
         }
@@ -230,6 +240,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
 
       closeApp() {
         loadToken++;
+        unwatch?.();
+        unwatch = undefined;
         validator?.cancel();
         set({ app: undefined, appStatus: "idle", validation: emptyValidation(), ...fresh() });
       },
@@ -381,7 +393,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         return summary;
       },
 
-      async copyToBrowser(slug, name) {
+      async copyApp(slug, name) {
         const source = await locate(slug);
         const loaded = await source.loadApp(slug);
         const exchanges = (await Promise.all(loaded.evidence.map((h) => source.getExchange(slug, h)))).filter((e) => !!e);
@@ -420,6 +432,77 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         }
         set({ app: { ...app, summary, graph, problems: graph.problems }, baseline, unsaved: new Set(baseline.keys()) });
         validation().change([renamed], []);
+      },
+
+      async reloadFromDisk() {
+        if (reloading) {
+          reloadAgain = true;
+          return reloading;
+        }
+        const run = async () => {
+          const start = get().app;
+          if (!start) return;
+          const loaded = await start.backend.loadApp(start.summary.slug);
+          const current = get().app;
+          if (current?.summary.slug !== start.summary.slug) return;
+          const { unsaved } = get();
+          const disk = new Map(loaded.documents.map((e) => [e.doc.id, e]));
+          const docs: Array<Sourced<WasmsDocument>> = [];
+          for (const [id, entry] of disk) {
+            if (!unsaved.has(id)) docs.push(entry);
+            else if (current.graph.get(id)) docs.push({ doc: current.graph.get(id) as WasmsDocument, source: entry.source });
+          }
+          for (const [id, entry] of current.graph.documents) if (!disk.has(id) && unsaved.has(id)) docs.push(entry);
+          const graph = new Graph(docs, { reuse: current.graph });
+          const upsert: WasmsDocument[] = [];
+          const remove: string[] = [];
+          for (const [id, { doc }] of graph.documents) if (!same(current.graph.get(id) as WasmsDocument | undefined, doc)) upsert.push(doc);
+          for (const id of current.graph.documents.keys()) if (!graph.get(id)) remove.push(id);
+          // The saved state of an edited document is now what is on disk.
+          const baseline = new Map(get().baseline);
+          const conflicts: string[] = [];
+          for (const id of unsaved) {
+            const onDisk = disk.get(id)?.doc ?? null;
+            if (!same(baseline.get(id), onDisk)) {
+              conflicts.push(id);
+              baseline.set(id, onDisk);
+            }
+            if (same(baseline.get(id), (graph.get(id) as WasmsDocument | undefined) ?? null)) baseline.delete(id);
+          }
+          const added = loaded.evidence.filter((h) => !current.evidence.includes(h));
+          if (!upsert.length && !remove.length && !added.length && !conflicts.length && loaded.summary.name === current.summary.name) return;
+          // Undo steps that touch reloaded documents would bring back what another program replaced.
+          const touched = new Set([...upsert.map((d) => d.id), ...remove].filter((id) => !unsaved.has(id)));
+          const keep = (e: EditEntry) => ![...e.before.keys()].some((id) => touched.has(id));
+          const { undo, redo } = get().history;
+          set({
+            app: { ...current, summary: loaded.summary, graph, problems: graph.problems, evidence: [...current.evidence, ...added] },
+            baseline,
+            unsaved: new Set(baseline.keys()),
+            history: { undo: undo.filter(keep), redo: redo.filter(keep) },
+            validation: { ...get().validation, status: "running" },
+          });
+          validation().change(upsert, remove, added);
+          const n = upsert.length + remove.length;
+          if (conflicts.length) {
+            const names = conflicts.map((id) => (graph.get(id) as { name?: string } | undefined)?.name ?? id);
+            notify(`${names.join(", ")} changed on disk while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will overwrite the file.`);
+          } else if (n) notify(`Reloaded ${n} ${n === 1 ? "document" : "documents"} changed on disk`);
+          void get().refreshApps();
+        };
+        reloading = (async () => {
+          try {
+            do {
+              reloadAgain = false;
+              await run();
+            } while (reloadAgain);
+          } catch (err) {
+            notify(`Could not reload changes from disk: ${err instanceof Error ? err.message : String(err)}`);
+          } finally {
+            reloading = undefined;
+          }
+        })();
+        return reloading;
       },
 
       async deleteApp(slug) {

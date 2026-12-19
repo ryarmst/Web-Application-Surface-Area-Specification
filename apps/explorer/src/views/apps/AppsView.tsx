@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
+import { serverSession } from "../../backends/server";
 import type { AppSummary } from "../../backends/types";
+import { notify } from "../../actions/notice";
 import { appHref, navigate } from "../../routing";
 import { useExplorer } from "../../store/explorer";
 
@@ -17,17 +19,18 @@ async function readFiles(files: FileList): Promise<Array<{ path: string; json: u
   return out;
 }
 
-const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Server", bundled: "Example" };
+const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Workspace folder", bundled: "Example" };
 
 /**
- * Application management (plan E0, completed in E3): list applications with
- * their counts, import files into browser storage, copy, rename and delete.
+ * Application management (plans E0 and E3): list applications with their
+ * counts, import files, copy, rename and delete. Under `wasms serve` they are
+ * folders in the workspace; otherwise they are kept in browser storage.
  */
 export function AppsView() {
   const apps = useExplorer((s) => s.apps);
   const workspace = useExplorer((s) => s.workspace);
   const importFiles = useExplorer((s) => s.importFiles);
-  const copyToBrowser = useExplorer((s) => s.copyToBrowser);
+  const copyApp = useExplorer((s) => s.copyApp);
   const renameApp = useExplorer((s) => s.renameApp);
   const deleteApp = useExplorer((s) => s.deleteApp);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string }>();
@@ -36,6 +39,9 @@ export function AppsView() {
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const writable = workspace.writable;
+  const session = serverSession();
+  const onServer = writable?.kind === "server";
+  const where = onServer ? "the workspace folder" : "this browser";
 
   const run = async (work: () => Promise<string | void>) => {
     setBusy(true);
@@ -85,9 +91,16 @@ export function AppsView() {
         </div>
       </header>
       <p className="page-note">
-        {writable
-          ? "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an export folder (application.json and one folder per object type) or individual JSON files."
-          : "This page cannot store applications: browser storage is unavailable."}
+        {onServer ? (
+          <>
+            Applications are folders in <code className="mono">{session?.root}</code>. Saving writes their JSON files, and files changed by other programs reload here. Imports and copies become new folders.
+            {session?.single && " This server was started on one application folder, so it cannot create others: serve the folder above it to manage several."}
+          </>
+        ) : writable ? (
+          "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an export folder (application.json and one folder per object type) or individual JSON files."
+        ) : (
+          "This page cannot store applications: browser storage is unavailable."
+        )}
       </p>
       {message && (
         <p className={`notice ${message.kind === "error" ? "error" : "ok"}`} role={message.kind === "error" ? "alert" : "status"}>
@@ -133,7 +146,9 @@ export function AppsView() {
                 )}
                 <small className="mono muted block">{a.slug}</small>
               </td>
-              <td className="muted">{BACKEND_LABEL[a.backend]}</td>
+              <td className="muted" title={a.path}>
+                {BACKEND_LABEL[a.backend]}
+              </td>
               <td className="num">{a.counts.documents}</td>
               <td className="num">{a.counts.interactions}</td>
               <td className="num">{a.counts.states}</td>
@@ -141,38 +156,56 @@ export function AppsView() {
               <td className="num">{a.counts.evidence}</td>
               <td className="muted mono">{a.updatedAt ? a.updatedAt.slice(0, 16).replace("T", " ") : "—"}</td>
               <td className="row-actions">
-                <button className="btn small" onClick={() => navigate(appHref(a.slug, "surface"))}>
-                  Open
-                </button>
-                {writable && (
-                  <button
-                    className="btn small"
-                    disabled={busy}
-                    title="Make an editable copy in this browser"
-                    onClick={() => void run(async () => `Copied to ${(await copyToBrowser(a.slug)).name}.`)}
-                  >
-                    Copy
+                <div>
+                  <button className="btn small" onClick={() => navigate(appHref(a.slug, "surface"))}>
+                    Open
                   </button>
-                )}
-                {!a.readOnly && (
-                  <>
-                    <button className="btn small" disabled={busy} onClick={() => setRenaming(a.slug)}>
-                      Rename
-                    </button>
+                  {writable && (
                     <button
-                      className="btn small danger"
+                      className="btn small"
                       disabled={busy}
+                      title={`Make an editable copy in ${where}`}
+                      onClick={() => void run(async () => `Copied to ${(await copyApp(a.slug)).name}.`)}
+                    >
+                      Copy
+                    </button>
+                  )}
+                  {a.backend === "server" && (
+                    <button
+                      className="btn small"
+                      title={a.path ? `Open ${a.path} in your editor` : "Open the folder in your editor"}
                       onClick={() => {
-                        if (window.confirm(`Delete ${a.name} from this browser? This cannot be undone.`)) void run(async () => {
-                            await deleteApp(a.slug);
-                            return `Deleted ${a.name}.`;
-                          });
+                        const backend = workspace.backend("server");
+                        void backend?.openInEditor?.(a.slug, ".").catch((err: unknown) => notify(err instanceof Error ? err.message : String(err)));
                       }}
                     >
-                      Delete
+                      Open folder
                     </button>
-                  </>
-                )}
+                  )}
+                  {!a.readOnly && (
+                    <>
+                      <button className="btn small" disabled={busy} onClick={() => setRenaming(a.slug)}>
+                        Rename
+                      </button>
+                      <button
+                        className="btn small danger"
+                        disabled={busy}
+                        onClick={() => {
+                          const question =
+                            a.backend === "server"
+                              ? `Delete ${a.name}? Its folder is moved to .wasms/trash in the workspace, where you can restore it.`
+                              : `Delete ${a.name} from this browser? This cannot be undone.`;
+                          if (window.confirm(question)) void run(async () => {
+                              await deleteApp(a.slug);
+                              return a.backend === "server" ? `Moved ${a.name} to .wasms/trash.` : `Deleted ${a.name}.`;
+                            });
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
               </td>
             </tr>
           ))}

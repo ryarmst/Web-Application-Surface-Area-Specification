@@ -1,6 +1,6 @@
 # Explorer plan: from viewer to workbench
 
-Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0, E1 and E2 built on branch `explorer-workbench` (2026-12-19), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
+Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0, E1, E2 and E3 built on branch `explorer-workbench` (2026-12-19), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
 
 - The graph filters shared with the Surface Table, moved from E1 to E2, are still not built.
 - Quick capture opens with `Shift+N`, not `⌘⇧N`, because browsers reserve `Ctrl+Shift+N`.
@@ -9,6 +9,16 @@ Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direc
 - The Model Explorer has no create entry point; objects are created from the top bar, the command palette, `n` and per-object actions.
 - To meet the F7 edit target (50 ms) at scale, `@wasms/core`'s `Graph` caches its per-type lists and can reuse an earlier graph's per-document references (`new Graph(docs, { reuse })`), and the explorer compiles the schemas in idle time after opening an application. An edit on the scale fixture shows in about 30 ms.
 - After Gemini's E2 review: the expanded editor opens on the form, with the Inspector as a rail (JSON and Both are one click away). Detached pane windows share a channel only with the window that opened them; their Undo, Redo and Save run in that window, which keeps the one edit history; a reloaded main window stops syncing with panes it opened before. Bulk actions apply only to ticked rows the current filter shows.
+
+E3 differs from the plan in these ways:
+
+- A save's response carries no lint findings (F4). The explorer's validation worker already lints every change, so the server only checks schemas, and refuses the whole save if any document fails.
+- Layouts are kept in `.wasms/settings/explorer-layout.json`, not `.wasms/layouts/` (D8). Graph positions come from ELK on every load, so there are no hand-placed positions to store. The file holds the whole persisted layout store: pane layouts, table settings, saved filters and saved graph views.
+- Deleting an application moves its folder to `.wasms/trash/`. A workspace that is one application folder cannot create or delete applications.
+- The server watches each type folder separately, because Linux's recursive `fs.watch` loses track of files replaced by rename. It recognises its own writes by their content, so a change made in an editor straight after a save is still reported.
+- A document is written back to the path it was loaded from, which may differ from its export path. The server also checks that a stored exchange's hash matches its entry.
+- Under the server, the bundled examples are listed after the workspace's applications, read-only, so they can be copied in; a workspace folder with the same slug hides the example.
+- The sign-in page signs in when the printed address is pasted into the same tab, which changes only the hash and does not reload the page.
 
 This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
 

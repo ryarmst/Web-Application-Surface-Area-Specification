@@ -79,7 +79,7 @@ export function TopBar({ route }: { route: Route }) {
           const list = apps.filter((a) => a.backend === kind);
           if (!list.length) return null;
           return (
-            <optgroup key={kind} label={kind === "bundled" ? "Examples (read-only)" : kind === "browser" ? "In this browser" : "Server"}>
+            <optgroup key={kind} label={kind === "bundled" ? "Examples (read-only)" : kind === "browser" ? "In this browser" : "Workspace folder"}>
               {list.map((a) => (
                 <option key={a.slug} value={a.slug}>
                   {a.name}
@@ -157,7 +157,7 @@ function AuthoringControls() {
   if (readOnly) {
     return (
       <div className="authoring" role="group" aria-label="Editing">
-        <button className="btn small" onClick={() => void editableCopy()} title="Bundled examples are read-only. Copy this one into this browser to edit it.">
+        <button className="btn small" onClick={() => void editableCopy()} title={`Bundled examples are read-only. Copy this one into ${explorerStore().getState().workspace.copyTarget} to edit it.`}>
           <Copy size={13} /> Edit a copy
         </button>
       </div>

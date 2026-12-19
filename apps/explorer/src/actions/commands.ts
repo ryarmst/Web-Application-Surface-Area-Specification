@@ -33,15 +33,15 @@ export async function exportApp(): Promise<void> {
   notify(`Exported ${files.length} files${unsaved.size ? `, including ${unsaved.size} unsaved changes` : ""}`);
 }
 
-/** Copies a read-only application into this browser and opens the copy in the same view. */
+/** Copies a read-only application into writable storage and opens the copy in the same view. */
 export async function editableCopy(): Promise<void> {
   const state = explorerStore().getState();
   const app = state.app;
   if (!app) return;
-  const summary = await state.copyToBrowser(app.summary.slug);
+  const summary = await state.copyApp(app.summary.slug);
   const route = parseHash(window.location.hash);
   navigate(route.page === "app" ? appHref(summary.slug, route.view, route.args, route.query) : appHref(summary.slug, "surface"));
-  notify(`Editing ${summary.name}, a copy in this browser`);
+  notify(`Editing ${summary.name}, a copy in ${state.workspace.copyTarget}`);
 }
 
 /** Commands for the open application, for the palette (plan 6, item 5). */
@@ -49,7 +49,7 @@ export function appCommands(): Command[] {
   const { app, unsaved, history } = explorerStore().getState();
   if (!app) return [];
   const out: Command[] = [];
-  if (app.backend.readOnly) out.push({ id: "copy", label: "Make an editable copy in this browser", run: editableCopy });
+  if (app.backend.readOnly) out.push({ id: "copy", label: `Make an editable copy in ${explorerStore().getState().workspace.copyTarget}`, run: editableCopy });
   else {
     out.push(
       { id: "capture", label: "Capture HTTP…", hint: "Shift+N", run: openCapture },

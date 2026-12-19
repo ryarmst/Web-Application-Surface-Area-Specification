@@ -15,6 +15,8 @@ export interface AppSummary {
   counts: { documents: number; interactions: number; states: number; findings: number; evidence: number };
   createdAt?: string;
   updatedAt?: string;
+  /** The application's folder on disk (server backend). */
+  path?: string;
 }
 
 /** An application's model documents, each with the path it is stored at. Evidence is not included. */
@@ -61,7 +63,8 @@ export interface WorkspaceBackend {
   getWire(slug: string, wireRef: string): Promise<Record<string, unknown> | undefined>;
 
   openInEditor?(slug: string, path: string): Promise<void>;
-  watch?(slug: string, onChange: () => void): () => void;
+  /** Reports files changed by other programs (their paths, when known). */
+  watch?(slug: string, onChange: (paths?: string[]) => void): () => void;
 }
 
 /** Splits a list of parsed JSON files into model documents, exchanges and wire records. */

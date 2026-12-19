@@ -19,6 +19,7 @@ import {
 } from "@wasms/core";
 import { loadEvidence, loadFolder, renderIndex, writeFolder } from "@wasms/core/node";
 import { materialize } from "@wasms/materialize";
+import { serveCommand } from "./serve.js";
 import { writeFile } from "node:fs/promises";
 
 const USAGE = `wasms ${WASMS_VERSION}
@@ -36,6 +37,8 @@ Usage:
   wasms migrate <0.5-dir> <out-dir>       Convert a WASMS 0.5 graph to 0.6
   wasms new-id <type> [count]             Mint identifiers, e.g. wasms new-id interaction 3
   wasms rules                             List lint rules
+  wasms serve <workspace> [--port <n>]    Serve the explorer over a folder of applications (127.0.0.1 only)
+      --ui <dir>                          The built explorer (default: apps/explorer/dist in this repository)
 
 Exit status: 1 when errors are found, 2 on usage errors.`;
 
@@ -197,6 +200,8 @@ async function main(): Promise<number> {
       for (let i = 0; i < n; i++) console.log(newId(type));
       return 0;
     }
+    case "serve":
+      return serveCommand(args);
     case "rules":
       for (const [id, r] of Object.entries(LINT_RULES)) console.log(`${id}  ${r.level.padEnd(10)}  ${r.title}`);
       return 0;
