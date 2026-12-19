@@ -19,6 +19,14 @@ E3 differs from the plan in these ways:
 - A document is written back to the path it was loaded from, which may differ from its export path. The server also checks that a stored exchange's hash matches its entry.
 - Under the server, the bundled examples are listed after the workspace's applications, read-only, so they can be copied in; a workspace folder with the same slug hides the example.
 - The sign-in page signs in when the printed address is pasted into the same tab, which changes only the hash and does not reload the page.
+- After Gemini's E3 review:
+  - A change on disk reloads only the files the watcher reported.
+  - A file with a JSON syntax error keeps its last readable version, and the status bar counts unreadable files.
+  - Evidence deleted on disk is dropped.
+  - Writes and deletes refuse symbolic links that leave the workspace.
+  - Under the server, the explorer opens the workspace's own application first. A single-application server lists no examples and offers no copy, import or delete.
+  - `.wasms/settings/` and `.wasms/trash/` get their own `.gitignore`, but `.wasms/` as a whole does not, so the suppressions file (D6) can be committed.
+  - Not adopted: storing pane layouts in localStorage again (this phase asks for them on disk), and removing detached windows or other E2 features.
 
 This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
 

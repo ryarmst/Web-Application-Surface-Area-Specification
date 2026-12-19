@@ -40,23 +40,24 @@ The design rules (themes, type, colour meanings and contrast, density) are in [D
 
 ```bash
 npm run build
-npx wasms serve <workspace> [--port <n>] [--ui <dir>]
+npx wasms serve <workspace> [--port <n>] [--ui <dir>] [--editor <command>]
 ```
 
-`<workspace>` is either a folder of application folders, each in the export layout (`application.json` and one folder per object type), or a single application folder. The port defaults to 4317. `--ui` points at a built explorer other than this repository's `apps/explorer/dist`.
+`<workspace>` is either a folder of application folders, each in the export layout (`application.json` and one folder per object type), or a single application folder. The port defaults to 4317. `--ui` points at a built explorer other than this repository's `apps/explorer/dist`. `--editor` sets the command for **Open file in editor** (see below). Flags also take the form `--port=4318`.
 
 The server prints an address with a one-time sign-in token after `#auth=`. Open it in your browser. The explorer exchanges the token for a session cookie and removes it from the address bar. Reloading keeps you signed in until the server stops. Opening the server without the token shows a "Not signed in" page, and the token cannot be used a second time.
 
 Under the server:
 
-- **Applications** are the workspace's folders. Importing or copying an application creates a folder. **Delete** moves the folder to `.wasms/trash/` rather than deleting it. **Open folder** opens it in your editor.
+- **Applications** are the workspace's folders. Importing or copying an application creates a folder. **Delete** moves the folder to `.wasms/trash/` rather than deleting it. **Open folder** opens it in your editor. When the workspace is a single application folder, the explorer opens it directly and offers no import, copy or delete, and the bundled examples are not listed.
 - **Save** writes each changed document to its file (a temporary file, then a rename), and deletes the files of deleted documents. The server checks every document against its schema and refuses the save if one fails. `index.md` is regenerated after each save.
-- **Files changed by other programs** (an IDE, `git checkout`) reload in the explorer within a moment. Unsaved edits are kept. If a document you are editing also changed on disk, the status bar says so, your version stays, and saving overwrites the file.
-- **Open file in editor**, in every object's action list, runs `$WASMS_EDITOR` or `$EDITOR` with the file's path, for example `WASMS_EDITOR="code --goto"`. Without either, the browser opens a `vscode://file/…` link.
+- **Files changed by other programs** (an IDE, `git checkout`) reload in the explorer within a moment; only the changed files are read again. Unsaved edits are kept. If a document you are editing also changed on disk, the status bar says so, your version stays, and saving overwrites the file. A file that is not valid JSON (saved halfway through an edit, say) keeps its last readable version in the explorer, and the status bar counts it as unreadable until it is fixed. If the server stops or restarts, the status bar says so.
+- **Open file in editor**, in every object's action list, runs the `--editor` command, `$WASMS_EDITOR` or `$EDITOR` with the file's path, for example `WASMS_EDITOR="code --goto"`. Without any of them, the browser opens a `vscode://file/…` link.
 - **Layouts**, saved filters and graph views are kept in `.wasms/settings/explorer-layout.json` in the workspace.
-- The bundled examples are listed after the workspace's applications, read-only, unless a workspace folder has the same name.
+- The server adds a `.gitignore` to `.wasms/settings/` and `.wasms/trash/` when it creates them, so a workspace kept in git stays clean. Delete it from `settings/` to share layouts through the repository.
+- The bundled examples are listed after the workspace's applications, read-only, unless a workspace folder has the same name. With no application opened before, the explorer opens the workspace's first application.
 
-The server listens on 127.0.0.1 only and refuses requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, which blocks DNS-rebinding attacks. Requests that change anything must also carry this server's `Origin`. Every API call needs the session cookie (`HttpOnly`, `SameSite=Strict`).
+The server listens on 127.0.0.1 only and refuses requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, which blocks DNS-rebinding attacks. Requests that change anything must also carry this server's `Origin`. Every API call needs the session cookie (`HttpOnly`, `SameSite=Strict`). Writes and deletes are refused when a symbolic link would take them outside the workspace.
 
 ## Code layout
 

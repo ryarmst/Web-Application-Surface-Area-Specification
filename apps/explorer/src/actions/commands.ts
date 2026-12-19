@@ -38,7 +38,13 @@ export async function editableCopy(): Promise<void> {
   const state = explorerStore().getState();
   const app = state.app;
   if (!app) return;
-  const summary = await state.copyApp(app.summary.slug);
+  let summary;
+  try {
+    summary = await state.copyApp(app.summary.slug);
+  } catch (err) {
+    notify(`Could not copy ${app.summary.name}: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
   const route = parseHash(window.location.hash);
   navigate(route.page === "app" ? appHref(summary.slug, route.view, route.args, route.query) : appHref(summary.slug, "surface"));
   notify(`Editing ${summary.name}, a copy in ${state.workspace.copyTarget}`);
@@ -49,7 +55,7 @@ export function appCommands(): Command[] {
   const { app, unsaved, history } = explorerStore().getState();
   if (!app) return [];
   const out: Command[] = [];
-  if (app.backend.readOnly) out.push({ id: "copy", label: `Make an editable copy in ${explorerStore().getState().workspace.copyTarget}`, run: editableCopy });
+  if (app.backend.readOnly && explorerStore().getState().workspace.writable) out.push({ id: "copy", label: `Make an editable copy in ${explorerStore().getState().workspace.copyTarget}`, run: editableCopy });
   else {
     out.push(
       { id: "capture", label: "Capture HTTP…", hint: "Shift+N", run: openCapture },

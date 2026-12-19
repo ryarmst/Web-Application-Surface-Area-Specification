@@ -155,6 +155,8 @@ function AuthoringControls() {
     </>
   );
   if (readOnly) {
+    // Nowhere to copy to: no browser storage, or a server holding one application folder.
+    if (!explorerStore().getState().workspace.writable) return null;
     return (
       <div className="authoring" role="group" aria-label="Editing">
         <button className="btn small" onClick={() => void editableCopy()} title={`Bundled examples are read-only. Copy this one into ${explorerStore().getState().workspace.copyTarget} to edit it.`}>

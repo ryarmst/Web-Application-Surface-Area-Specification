@@ -1,9 +1,9 @@
 // `wasms serve <workspace>` (notes/explorer-plan.md F4, D1, D6, D8): the explorer and a
 // JSON API over a folder of applications in the export layout, for one user on this machine.
 import { spawn } from "node:child_process";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { watch, type FSWatcher } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,35 @@ function inside(base: string, rel: string): string {
   return full;
 }
 
+/**
+ * Refuses a file whose folder is, through a symbolic link, outside `base` (for writes and
+ * deletes). A link to a file is safe: renaming over it or removing it replaces the link only.
+ */
+async function realInside(base: string, file: string): Promise<void> {
+  let dir = dirname(file);
+  while (!(await exists(dir)) && dir !== dirname(dir)) dir = dirname(dir);
+  const [realBase, realDir] = await Promise.all([realpath(base), realpath(dir)]);
+  if (realDir !== realBase && !realDir.startsWith(realBase + sep)) throw new HttpError(400, "The path leads outside the workspace through a symbolic link.");
+}
+
+/** Decodes a URL component, answering 400 rather than 500 for malformed escapes. */
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new HttpError(400, "Malformed URL.");
+  }
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Creates a folder; when it is new, adds a .gitignore so git leaves its contents alone. */
+async function privateFolder(dir: string): Promise<void> {
+  if (await exists(dir)) return;
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, ".gitignore"), "# Written by wasms serve; not part of the model.\n*\n");
+}
+
 /** Writes through a temporary file and a rename, so a reader never sees half a file. */
 async function writeAtomic(file: string, text: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
@@ -146,7 +175,10 @@ function cookies(req: IncomingMessage): Map<string, string> {
   return out;
 }
 
-const sameSecret = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+function sameSecret(a: string, b: string): boolean {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 /** Splits "code --wait" into a program and its arguments (no shell is involved). */
 function editorCommand(command: string): [string, string[]] {
@@ -160,7 +192,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   const log = options.log ?? (() => {});
   const single = await exists(join(root, "application.json"));
   const ui = options.ui && (await exists(join(options.ui, "index.html"))) ? resolve(options.ui) : undefined;
-  const editor = options.editor ?? process.env.WASMS_EDITOR ?? process.env.EDITOR;
+  const editor = [options.editor, process.env.WASMS_EDITOR, process.env.EDITOR].map((e) => e?.trim()).find((e) => !!e);
   let token: string | undefined = options.token ?? randomBytes(24).toString("base64url");
   const sessions = new Set<string>();
   let port = 0;
@@ -184,25 +216,42 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   }
 
   async function summary(slug: string, dir: string): Promise<AppSummary> {
-    const app = JSON.parse(await readFile(join(dir, "application.json"), "utf8")) as { name?: string };
-    const folder = (type: string) => STORED_TYPES.find((t) => t.type === type)?.exportPath ?? type;
+    // One broken application.json must not hide the workspace's other applications.
+    let name = slug;
+    try {
+      name = (JSON.parse(await readFile(join(dir, "application.json"), "utf8")) as { name?: string }).name ?? slug;
+    } catch {
+      name = `${slug} (application.json cannot be read)`;
+    }
+    const counted = new Map<string, number>();
     let documents = 1;
-    for (const t of STORED_TYPES) if (t.exportPath && t.exportPath !== "application.json") documents += await countJson(join(dir, t.exportPath));
+    for (const t of STORED_TYPES) {
+      if (!t.exportPath || t.exportPath.endsWith(".json")) continue;
+      const n = await countJson(join(dir, t.exportPath));
+      counted.set(t.type, n);
+      documents += n;
+    }
+    // Saves rename files into their folders, so a folder's time moves with every save.
+    let updated = 0;
+    for (const folder of ["application.json", ...new Set(STORED_TYPES.map((t) => t.exportPath!).filter((p) => !p.endsWith(".json")))]) {
+      const info = await stat(join(dir, folder)).catch(() => undefined);
+      if (info && info.mtimeMs > updated) updated = info.mtimeMs;
+    }
     const info = await stat(join(dir, "application.json"));
     return {
       slug,
-      name: app.name ?? slug,
+      name,
       backend: "server",
       readOnly: false,
       counts: {
         documents,
-        interactions: await countJson(join(dir, folder("interaction"))),
-        states: await countJson(join(dir, folder("state"))),
-        findings: await countJson(join(dir, folder("finding"))),
+        interactions: counted.get("interaction") ?? 0,
+        states: counted.get("state") ?? 0,
+        findings: counted.get("finding") ?? 0,
         evidence: (await listEvidence(dir)).length,
       },
       createdAt: info.birthtime.toISOString(),
-      updatedAt: info.mtime.toISOString(),
+      updatedAt: new Date(updated || info.mtimeMs).toISOString(),
       path: dir,
     };
   }
@@ -223,10 +272,10 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     return map;
   }
 
-  // What this server last wrote to each file (null: deleted it), so the watcher reports
-  // only changes made by other programs, however soon after a save they happen.
+  // A hash of what this server last wrote to each file (null: deleted it), so the watcher
+  // reports only changes made by other programs, however soon after a save they happen.
   const ownWrites = new Map<string, string | null>();
-  const wrote = (file: string, text: string | null) => ownWrites.set(file, text);
+  const wrote = (file: string, text: string | null) => ownWrites.set(file, text === null ? null : sha256(text));
 
   const indexTimers = new Map<string, NodeJS.Timeout>();
   /** Regenerates index.md shortly after the last change to an application. */
@@ -239,7 +288,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         void loadFolder(dir)
           .then(({ graph }) => writeAtomic(join(dir, "index.md"), renderIndex(graph)))
           .catch((err: unknown) => log(`index.md for ${slug}: ${String(err)}`));
-      }, 500),
+      }, 2000),
     );
   }
 
@@ -290,13 +339,21 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     for (let i = 2; taken.has(slug) || (await exists(join(root, slug))); i++) slug = `${slugify(name)}-${i}`;
     const dir = join(root, slug);
     const docs = documents.map((d) => (d.id === app.id ? ({ ...d, name } as WasmsDocument) : d));
-    for (const doc of docs) await writeAtomic(join(dir, exportPathFor(doc.id)), json(exportOrder(doc)));
-    for (const exchange of input.exchanges ?? []) await writeExchange(dir, await checkExchange(exchange));
-    for (const wire of input.wires ?? []) {
-      if (typeof wire.hash !== "string" || !HASH.test(wire.hash)) continue;
-      await writeAtomic(join(dir, "wire", `${wire.hash.slice(7)}.json`), json(wire));
+    // Everything is checked before anything is written, and a failed write leaves no folder behind.
+    const exchanges: Exchange[] = [];
+    for (const exchange of input.exchanges ?? []) exchanges.push(await checkExchange(exchange));
+    try {
+      for (const doc of docs) await writeAtomic(join(dir, exportPathFor(doc.id)), json(exportOrder(doc)));
+      for (const exchange of exchanges) await writeExchange(dir, exchange);
+      for (const wire of input.wires ?? []) {
+        if (typeof wire.hash !== "string" || !HASH.test(wire.hash)) continue;
+        await writeAtomic(join(dir, "wire", `${wire.hash.slice(7)}.json`), json(wire));
+      }
+      await writeAtomic(join(dir, "index.md"), renderIndex(new Graph(docs)));
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true });
+      throw err;
     }
-    await writeAtomic(join(dir, "index.md"), renderIndex(new Graph(docs)));
     log(`created ${dir}`);
     return summary(slug, dir);
   }
@@ -317,7 +374,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         void readFile(file, "utf8")
           .catch(() => null)
           .then((now) => {
-            if (ownWrites.has(file) && ownWrites.get(file) === now) return;
+            if (ownWrites.has(file) && ownWrites.get(file) === (now === null ? null : sha256(now))) return;
             ownWrites.delete(file);
             sources.delete(slug);
             entry.paths.add(rel.split(sep).join("/"));
@@ -337,8 +394,13 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
             if (!name) return;
             const rel = folder ? join(folder, String(name)) : String(name);
             if (!folder && FOLDERS.includes(String(name))) return add(String(name)); // a type folder appeared
-            if (String(name).startsWith(".") || !rel.endsWith(".json")) return;
-            changed(rel);
+            if (String(name).startsWith(".")) return;
+            // Documents may sit in subfolders of a type folder (loadFolder reads them too).
+            if (folder && !rel.endsWith(".json")) {
+              void stat(join(dir, rel)).then((info) => info.isDirectory() && add(rel), () => {});
+              return;
+            }
+            if (rel.endsWith(".json")) changed(rel);
           });
           watcher.on("error", () => {
             watcher.close();
@@ -349,7 +411,14 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
           // the folder does not exist yet; the root watcher adds it when it appears
         }
       };
-      for (const folder of FOLDERS) add(folder);
+      const addTree = async (folder: string) => {
+        add(folder);
+        for (const item of await readdir(join(dir, folder), { withFileTypes: true }).catch(() => [])) {
+          if (item.isDirectory() && !item.name.startsWith(".")) await addTree(join(folder, item.name));
+        }
+      };
+      add("");
+      for (const folder of FOLDERS.slice(1)) void addTree(folder);
       watches.set(slug, entry);
       w = entry;
     }
@@ -362,6 +431,16 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         watches.delete(slug);
       }
     });
+  }
+
+  /** Stops watching an application and ends its event streams. */
+  function unwatch(slug: string) {
+    const w = watches.get(slug);
+    if (!w) return;
+    for (const watcher of w.watchers.values()) watcher.close();
+    for (const client of w.clients) client.end();
+    clearTimeout(w.timer);
+    watches.delete(slug);
   }
 
   // ----- HTTP -----
@@ -380,7 +459,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       res.end("The explorer is not built here. Run `npm run build`, or pass --ui <dir>.\n");
       return;
     }
-    let rel = decodeURIComponent(pathname).replace(/^\/+/, "") || "index.html";
+    let rel = decode(pathname).replace(/^\/+/, "") || "index.html";
     let file: string;
     try {
       file = inside(ui, rel);
@@ -427,19 +506,28 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       }
       throw new HttpError(405, "Method not allowed.");
     }
-    if (!signedIn) throw new HttpError(401, "Not signed in. Open the address wasms serve printed.");
+    if (!signedIn) throw new HttpError(401, "This browser is not signed in to wasms serve (was it restarted?). Open the address it printed.");
 
     // /api/settings/<name>: explorer layouts and pane settings (plan D8), outside the model.
     if (parts[0] === "settings" && parts.length === 2) {
       const name = parts[1]!;
       if (!SETTING.test(name)) throw new HttpError(400, "Invalid setting name.");
-      const file = join(root, ".wasms", "settings", `${name}.json`);
+      const folder = join(root, ".wasms", "settings");
+      const file = join(folder, `${name}.json`);
       if (method === "GET") {
         const text = await readFile(file, "utf8").catch(() => undefined);
-        return text === undefined ? send(res, 404, { error: "Not set." }) : send(res, 200, JSON.parse(text) as unknown);
+        if (text === undefined) return send(res, 404, { error: "Not set." });
+        try {
+          return send(res, 200, JSON.parse(text) as unknown);
+        } catch {
+          throw new HttpError(422, `.wasms/settings/${name}.json is not valid JSON.`);
+        }
       }
       if (method === "PUT") {
-        await writeAtomic(file, json(await readBody(req)));
+        const body = await readBody(req);
+        if (body === undefined) throw new HttpError(400, "A setting needs a JSON body.");
+        await privateFolder(folder);
+        await writeAtomic(file, json(body));
         return send(res, 204);
       }
       throw new HttpError(405, "Method not allowed.");
@@ -467,7 +555,12 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         const name = (await readBody(req) as { name?: unknown } | undefined)?.name;
         if (typeof name !== "string" || !name.trim()) throw new HttpError(400, "A name is required.");
         const file = join(dir, "application.json");
-        const app = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+        let app: Record<string, unknown>;
+        try {
+          app = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+        } catch {
+          throw new HttpError(422, "application.json is not valid JSON; fix it before renaming.");
+        }
         const text = json(exportOrder({ ...app, name: name.trim() } as unknown as WasmsDocument));
         wrote(file, text);
         await writeAtomic(file, text);
@@ -478,9 +571,13 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         if (single) throw new HttpError(409, "This server holds one application; it cannot delete it.");
         // Moved aside rather than deleted: the folder may be the user's only copy.
         const trash = join(root, ".wasms", "trash", `${slug}-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-        await mkdir(dirname(trash), { recursive: true });
+        await privateFolder(dirname(trash));
+        clearTimeout(indexTimers.get(slug)); // a pending index.md would recreate the folder
+        indexTimers.delete(slug);
+        unwatch(slug);
         await rename(dir, trash);
         sources.delete(slug);
+        for (const file of ownWrites.keys()) if (file.startsWith(dir + sep)) ownWrites.delete(file);
         log(`moved ${dir} to ${trash}`);
         return send(res, 200, { trash });
       }
@@ -496,6 +593,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         for (const doc of docs) {
           const rel = known.get(doc.id) ?? exportPathFor(doc.id);
           const file = inside(dir, rel);
+          await realInside(dir, file);
           const text = json(exportOrder(doc));
           wrote(file, text);
           await writeAtomic(file, text);
@@ -511,6 +609,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         for (const id of ids as string[]) {
           if (typeOfId(id) === "application") throw new HttpError(422, "The Application document cannot be deleted.");
           const file = inside(dir, known.get(id) ?? exportPathFor(id));
+          await realInside(dir, file);
           wrote(file, null);
           await rm(file, { force: true });
           known.delete(id);
@@ -538,15 +637,40 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       const text = await readFile(join(dir, "wire", `${arg.slice(7)}.json`), "utf8").catch(() => undefined);
       return text === undefined ? send(res, 404, { error: "No such wire record." }) : send(res, 200, JSON.parse(text) as unknown);
     }
+    // The files the watcher reported, so the explorer reloads only what changed.
+    if (what === "files" && method === "GET") {
+      const paths = new URL(req.url ?? "/", "http://x").searchParams.getAll("path");
+      if (!paths.length || paths.length > 200) throw new HttpError(400, "Give between 1 and 200 paths.");
+      const files = await Promise.all(
+        paths.map(async (rel) => {
+          const text = await readFile(inside(dir, rel), "utf8").catch(() => undefined);
+          if (text === undefined) return { path: rel };
+          try {
+            return { path: rel, json: JSON.parse(text) as unknown };
+          } catch (err) {
+            return { path: rel, error: (err as Error).message };
+          }
+        }),
+      );
+      return send(res, 200, { files, summary: await summary(slug, dir) });
+    }
     if (what === "open" && method === "POST") {
       const rel = (await readBody(req) as { path?: unknown } | undefined)?.path;
       if (typeof rel !== "string") throw new HttpError(400, "A path is required.");
       const file = inside(dir, rel);
       if (!(await exists(file))) throw new HttpError(404, `${rel} is not saved yet.`);
-      if (!editor) return send(res, 200, { url: `vscode://file${file.split(sep).join("/").replace(/^(?!\/)/, "/")}` });
+      if (!editor) {
+        // Each segment is escaped (spaces, #, %, ?); a Windows drive letter keeps its colon.
+        const segments = file.split(sep).map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)));
+        return send(res, 200, { url: `vscode://file${segments.join("/").replace(/^(?!\/)/, "/")}` });
+      }
       const [program, args] = editorCommand(editor);
       const child = spawn(program, [...args, file], { detached: true, stdio: "ignore" });
-      child.on("error", (err) => log(`editor: ${err.message}`));
+      // Reports a missing program rather than claiming the file opened.
+      await new Promise<void>((started, failed) => {
+        child.once("spawn", started);
+        child.once("error", (err) => failed(new HttpError(500, `Could not run the editor (${program}): ${err.message}`)));
+      });
       child.unref();
       return send(res, 200, { opened: true });
     }
@@ -570,7 +694,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       if (method !== "GET" && method !== "HEAD" && !allowedOrigins().has(String(req.headers.origin ?? ""))) return send(res, 403, { error: "Unexpected or missing Origin header." });
       const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
       if (url.pathname.startsWith("/api/")) {
-        const parts = url.pathname.slice(5).split("/").filter(Boolean).map(decodeURIComponent);
+        const parts = url.pathname.slice(5).split("/").filter(Boolean).map(decode);
         return api(req, res, parts);
       }
       if (method !== "GET" && method !== "HEAD") return send(res, 405, { error: "Method not allowed." });
@@ -594,10 +718,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     url,
     close: () =>
       new Promise<void>((done) => {
-        for (const w of watches.values()) {
-          for (const watcher of w.watchers.values()) watcher.close();
-          for (const client of w.clients) client.end();
-        }
+        for (const slug of [...watches.keys()]) unwatch(slug);
         for (const t of indexTimers.values()) clearTimeout(t);
         server.closeAllConnections();
         server.close(() => done());
@@ -605,24 +726,38 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   };
 }
 
-/** `wasms serve <workspace> [--port <n>] [--ui <dir>]`. */
+/** `wasms serve <workspace> [--port <n>] [--ui <dir>] [--editor <command>]`; flags also take `--flag=value`. */
 export async function serveCommand(args: string[]): Promise<number> {
-  const value = (flag: string) => {
-    const at = args.indexOf(flag);
-    return at >= 0 ? args[at + 1] : undefined;
-  };
-  const root = args.find((a, i) => !a.startsWith("--") && !["--port", "--ui"].includes(args[i - 1] ?? ""));
-  if (!root) {
-    console.error("Usage: wasms serve <workspace> [--port <n>] [--ui <dir>]");
+  const usage = "Usage: wasms serve <workspace> [--port <n>] [--ui <dir>] [--editor <command>]";
+  const flags = new Map<string, string>();
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const match = /^--(port|ui|editor)(?:=(.*))?$/.exec(arg);
+    if (match) {
+      const value = match[2] ?? args[++i];
+      if (value === undefined) {
+        console.error(`--${match[1]} needs a value.\n${usage}`);
+        return 2;
+      }
+      flags.set(match[1]!, value);
+    } else if (arg.startsWith("--")) {
+      console.error(`Unknown option ${arg}.\n${usage}`);
+      return 2;
+    } else positional.push(arg);
+  }
+  const root = positional[0];
+  if (!root || positional.length > 1) {
+    console.error(usage);
     return 2;
   }
-  const port = value("--port") ? Number(value("--port")) : undefined;
+  const port = flags.has("port") ? Number(flags.get("port")) : undefined;
   if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port < 65536)) {
     console.error("--port must be a port number.");
     return 2;
   }
-  const ui = value("--ui") ?? defaultUi();
-  const running = await startServer({ root, port, ui, log: (m) => console.error(`wasms serve: ${m}`) });
+  const ui = flags.get("ui") ?? defaultUi();
+  const running = await startServer({ root, port, ui, editor: flags.get("editor"), log: (m) => console.error(`wasms serve: ${m}`) });
   if (!ui || !(await exists(join(ui, "index.html")))) console.error(`wasms serve: no explorer build at ${ui}; serving the API only.`);
   console.log(`Serving ${resolve(root)}\nOpen ${running.url}\n(The link signs in once; keep this terminal open. Ctrl+C stops the server.)`);
   await new Promise<void>((done) => {

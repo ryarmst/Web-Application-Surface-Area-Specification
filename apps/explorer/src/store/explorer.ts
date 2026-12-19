@@ -1,4 +1,4 @@
-import { Graph, validateDocument, type Exchange, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
+import { exportPathFor, Graph, typeOfId, validateDocument, type Exchange, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
 import { notify } from "../actions/notice";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -12,6 +12,8 @@ export interface LoadedApp {
   backend: WorkspaceBackend;
   graph: Graph;
   problems: GraphProblem[];
+  /** Files that could not be read (JSON syntax errors), as the backend last reported them. */
+  fileProblems: GraphProblem[];
   /** Hashes of stored exchanges; bodies stay in the backend until a view asks. */
   evidence: string[];
   loadMs: number;
@@ -95,7 +97,7 @@ export interface ExplorerState {
    * Reloads documents changed on disk by other programs (plan E3). Unsaved edits are
    * kept; a document changed both here and on disk keeps the edit, and saving overwrites the file.
    */
-  reloadFromDisk(): Promise<void>;
+  reloadFromDisk(paths?: string[]): Promise<void>;
 }
 
 /**
@@ -134,7 +136,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
   let loadToken = 0;
   let unwatch: (() => void) | undefined;
   let reloading: Promise<void> | undefined;
-  let reloadAgain = false;
+  /** Paths waiting to be reloaded; "all" for a full reload. */
+  let pendingReload: Set<string> | "all" | undefined;
   const listeners = new Set<(event: ChangeEvent) => void>();
   const emit = (event: ChangeEvent) => listeners.forEach((l) => l(event));
   const same = (a: WasmsDocument | null | undefined, b: WasmsDocument | null | undefined) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -190,7 +193,9 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
     };
 
     const locate = async (slug: string) => {
-      const backend = await workspace.locate(slug);
+      // The listed applications already say where each is kept; ask the backends only when the slug is new.
+      const known = get().apps.find((a) => a.slug === slug);
+      const backend = (known && workspace.backend(known.backend)) || (await workspace.locate(slug));
       if (!backend) throw new Error(`There is no application named “${slug}”.`);
       return backend;
     };
@@ -221,7 +226,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           const graph = new Graph(loaded.documents);
           if (token !== loadToken) return;
           set({
-            app: { summary: loaded.summary, backend, graph, problems: graph.problems, evidence: loaded.evidence, loadMs: Math.round(performance.now() - started) },
+            app: { summary: loaded.summary, backend, graph, problems: graph.problems, fileProblems: loaded.problems ?? [], evidence: loaded.evidence, loadMs: Math.round(performance.now() - started) },
             appStatus: "ready",
             ...fresh(),
             validation: { ...emptyValidation(), status: "running" },
@@ -232,7 +237,13 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           );
           if (!backend.readOnly) warmSchemas(graph);
           unwatch?.();
-          unwatch = backend.watch?.(slug, () => void get().reloadFromDisk());
+          unwatch = backend.watch?.(
+            slug,
+            (paths) => void get().reloadFromDisk(paths),
+            (message) => notify(message),
+          );
+          const unreadable = loaded.problems?.filter((p) => p.code === "parse-error") ?? [];
+          if (unreadable.length) notify(`${unreadable.length} ${unreadable.length === 1 ? "file is" : "files are"} not valid JSON and ${unreadable.length === 1 ? "was" : "were"} left out: ${unreadable.map((p) => p.source).join(", ")}`);
         } catch (err) {
           if (token === loadToken) set({ appStatus: "error", appError: err instanceof Error ? err.message : String(err) });
         }
@@ -434,19 +445,72 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         validation().change([renamed], []);
       },
 
-      async reloadFromDisk() {
-        if (reloading) {
-          reloadAgain = true;
-          return reloading;
-        }
-        const run = async () => {
+      async reloadFromDisk(paths) {
+        pendingReload = !paths || pendingReload === "all" ? "all" : new Set([...(pendingReload ?? []), ...paths]);
+        if (reloading) return reloading;
+
+        /** A document as last loaded or saved: the baseline for edited ones, the graph's for the rest. */
+        const savedEntries = (app: LoadedApp) => {
+          const { baseline } = get();
+          const out = new Map<string, Sourced<WasmsDocument>>();
+          for (const [id, entry] of app.graph.documents) if (!baseline.has(id)) out.set(id, entry);
+          for (const [id, saved] of baseline) if (saved) out.set(id, { doc: saved, source: app.graph.documents.get(id)?.source });
+          return out;
+        };
+        const pathOf = (id: string, entry: Sourced<WasmsDocument>) => entry.source ?? exportPathFor(id);
+
+        /** What is on disk now: every document, the evidence hashes and the unreadable files. */
+        const readDisk = async (app: LoadedApp, only?: string[]) => {
+          const slug = app.summary.slug;
+          if (only && app.backend.readFiles && only.length <= 200) {
+            // Only the files the watcher reported; everything else is as last loaded or saved.
+            const { files, summary } = await app.backend.readFiles(slug, only);
+            const disk = savedEntries(app);
+            const byPath = new Map([...disk].map(([id, e]) => [pathOf(id, e), id]));
+            let evidence = [...app.evidence];
+            const fileProblems = app.fileProblems.filter((p) => !only.includes(p.source ?? ""));
+            for (const file of files) {
+              const hash = /^evidence\/([0-9a-f]{64})\.json$/.exec(file.path);
+              if (hash) {
+                const h = `sha256:${hash[1]}`;
+                if (file.json !== undefined && !evidence.includes(h)) evidence.push(h);
+                else if (file.json === undefined && !file.error) evidence = evidence.filter((e) => e !== h);
+                continue;
+              }
+              const previous = byPath.get(file.path);
+              if (file.error) {
+                // Mid-edit in another program: keep the last version that could be read.
+                fileProblems.push({ code: "parse-error", message: `${file.path}: ${file.error}`, source: file.path });
+                continue;
+              }
+              if (file.json === undefined) {
+                if (previous) disk.delete(previous);
+                continue;
+              }
+              const doc = file.json as WasmsDocument;
+              if (typeof doc?.id !== "string" || !typeOfId(doc.id)) continue; // not a model document
+              if (previous && previous !== doc.id) disk.delete(previous);
+              disk.set(doc.id, { doc, source: file.path });
+            }
+            return { disk, evidence, fileProblems, summary: summary ?? app.summary };
+          }
+          const loaded = await app.backend.loadApp(slug);
+          const disk = new Map(loaded.documents.map((e) => [e.doc.id, e]));
+          const fileProblems = loaded.problems ?? [];
+          // A file that no longer parses keeps its last readable version rather than vanishing.
+          const unreadable = new Set(fileProblems.filter((p) => p.code === "parse-error").map((p) => p.source));
+          for (const [id, entry] of savedEntries(app)) if (!disk.has(id) && unreadable.has(pathOf(id, entry))) disk.set(id, entry);
+          return { disk, evidence: loaded.evidence, fileProblems, summary: loaded.summary };
+        };
+
+        const run = async (only?: string[]) => {
           const start = get().app;
           if (!start) return;
-          const loaded = await start.backend.loadApp(start.summary.slug);
+          const read = await readDisk(start, only);
           const current = get().app;
           if (current?.summary.slug !== start.summary.slug) return;
+          const { disk } = read;
           const { unsaved } = get();
-          const disk = new Map(loaded.documents.map((e) => [e.doc.id, e]));
           const docs: Array<Sourced<WasmsDocument>> = [];
           for (const [id, entry] of disk) {
             if (!unsaved.has(id)) docs.push(entry);
@@ -469,34 +533,50 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
             }
             if (same(baseline.get(id), (graph.get(id) as WasmsDocument | undefined) ?? null)) baseline.delete(id);
           }
-          const added = loaded.evidence.filter((h) => !current.evidence.includes(h));
-          if (!upsert.length && !remove.length && !added.length && !conflicts.length && loaded.summary.name === current.summary.name) return;
+          const added = read.evidence.filter((h) => !current.evidence.includes(h));
+          const dropped = current.evidence.filter((h) => !read.evidence.includes(h));
+          const before = new Set(current.fileProblems.map((p) => p.source));
+          const newlyUnreadable = read.fileProblems.filter((p) => !before.has(p.source));
+          const problemsChanged = newlyUnreadable.length > 0 || read.fileProblems.length !== current.fileProblems.length;
+          // The Applications list follows this application's counts and name without rescanning the workspace.
+          const apps = get().apps.map((a) => (a.slug === read.summary.slug ? read.summary : a));
+          if (!upsert.length && !remove.length && !added.length && !dropped.length && !conflicts.length && !problemsChanged && read.summary.name === current.summary.name) {
+            set({ apps });
+            return;
+          }
           // Undo steps that touch reloaded documents would bring back what another program replaced.
           const touched = new Set([...upsert.map((d) => d.id), ...remove].filter((id) => !unsaved.has(id)));
           const keep = (e: EditEntry) => ![...e.before.keys()].some((id) => touched.has(id));
           const { undo, redo } = get().history;
           set({
-            app: { ...current, summary: loaded.summary, graph, problems: graph.problems, evidence: [...current.evidence, ...added] },
+            apps,
+            app: { ...current, summary: read.summary, graph, problems: graph.problems, fileProblems: read.fileProblems, evidence: read.evidence },
             baseline,
             unsaved: new Set(baseline.keys()),
             history: { undo: undo.filter(keep), redo: redo.filter(keep) },
             validation: { ...get().validation, status: "running" },
           });
-          validation().change(upsert, remove, added);
+          // The worker can add evidence to its copy but not take it away; removals reload it.
+          if (dropped.length) validation().load([...graph.documents.values()].map((e) => e.doc), read.evidence);
+          else validation().change(upsert, remove, added);
           const n = upsert.length + remove.length;
-          if (conflicts.length) {
+          if (newlyUnreadable.length) {
+            notify(`${newlyUnreadable.map((p) => p.source).join(", ")} ${newlyUnreadable.length === 1 ? "is" : "are"} not valid JSON; showing the last version that could be read`);
+          } else if (conflicts.length) {
             const names = conflicts.map((id) => (graph.get(id) as { name?: string } | undefined)?.name ?? id);
             notify(`${names.join(", ")} changed on disk while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will overwrite the file.`);
           } else if (n) notify(`Reloaded ${n} ${n === 1 ? "document" : "documents"} changed on disk`);
-          void get().refreshApps();
         };
+
         reloading = (async () => {
           try {
-            do {
-              reloadAgain = false;
-              await run();
-            } while (reloadAgain);
+            while (pendingReload) {
+              const take = pendingReload;
+              pendingReload = undefined;
+              await run(take === "all" ? undefined : [...take]);
+            }
           } catch (err) {
+            pendingReload = undefined;
             notify(`Could not reload changes from disk: ${err instanceof Error ? err.message : String(err)}`);
           } finally {
             reloading = undefined;

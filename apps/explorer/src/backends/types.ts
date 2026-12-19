@@ -1,4 +1,4 @@
-import { OBJECT_TYPES, typeOfId, type Exchange, type Sourced, type WasmsDocument } from "@wasms/core";
+import { OBJECT_TYPES, typeOfId, type Exchange, type GraphProblem, type Sourced, type WasmsDocument } from "@wasms/core";
 
 /** Types stored as their own files; Observations live inside Interactions. */
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
@@ -25,6 +25,15 @@ export interface AppDocuments {
   documents: Array<Sourced<WasmsDocument>>;
   /** Hashes of stored exchanges, so lint can check evidence references without loading them. */
   evidence: string[];
+  /** Files that could not be read, such as JSON with a syntax error (server backend). */
+  problems?: GraphProblem[];
+}
+
+/** One file as read again after a change on disk: its JSON, a parse error, or neither when it is gone. */
+export interface FileRead {
+  path: string;
+  json?: unknown;
+  error?: string;
 }
 
 /** Files to create an application from: model documents, exchanges and wire records. */
@@ -47,6 +56,8 @@ export interface WorkspaceBackend {
   listApps(): Promise<AppSummary[]>;
   loadApp(slug: string): Promise<AppDocuments>;
 
+  /** False when this backend cannot create applications just now (a server holding one application folder). */
+  readonly canCreate?: boolean;
   /** `reserved` holds slugs taken in other backends, so URLs stay unique across the workspace. */
   createApp?(input: AppImport, reserved?: Iterable<string>): Promise<AppSummary>;
   /** Renames the Application object; the slug stays, so links keep working. */
@@ -63,8 +74,13 @@ export interface WorkspaceBackend {
   getWire(slug: string, wireRef: string): Promise<Record<string, unknown> | undefined>;
 
   openInEditor?(slug: string, path: string): Promise<void>;
-  /** Reports files changed by other programs (their paths, when known). */
-  watch?(slug: string, onChange: (paths?: string[]) => void): () => void;
+  /**
+   * Reports files changed by other programs (their paths, when known), and calls `onLost`
+   * when the connection ends for good, such as when the server stopped.
+   */
+  watch?(slug: string, onChange: (paths?: string[]) => void, onLost?: (message: string) => void): () => void;
+  /** Reads the given files again, for reloading only what changed. */
+  readFiles?(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }>;
 }
 
 /** Splits a list of parsed JSON files into model documents, exchanges and wire records. */

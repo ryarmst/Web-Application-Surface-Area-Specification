@@ -39,6 +39,7 @@ Usage:
   wasms rules                             List lint rules
   wasms serve <workspace> [--port <n>]    Serve the explorer over a folder of applications (127.0.0.1 only)
       --ui <dir>                          The built explorer (default: apps/explorer/dist in this repository)
+      --editor <command>                  Command for "Open in editor" (default: $WASMS_EDITOR, then $EDITOR)
 
 Exit status: 1 when errors are found, 2 on usage errors.`;
 

@@ -34,21 +34,34 @@ export async function loadServerSettings(keys: string[]): Promise<void> {
   }
 }
 
+function write(key: string, keepalive = false) {
+  timers.delete(key);
+  void fetch(`/api/settings/${fileName(key)}`, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: cache.get(key) ?? "null",
+    // Lets the request finish after the page has gone.
+    keepalive,
+  }).catch(() => {});
+}
+
 function writeSoon(key: string) {
   clearTimeout(timers.get(key));
   timers.set(
     key,
-    setTimeout(() => {
-      timers.delete(key);
-      const value = cache.get(key);
-      void fetch(`/api/settings/${fileName(key)}`, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: value ?? "null",
-      }).catch(() => {});
-    }, 400),
+    setTimeout(() => write(key), 400),
   );
+}
+
+// A change made just before reloading or closing the page is written as the page goes.
+if (local && typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    for (const [key, timer] of timers) {
+      clearTimeout(timer);
+      write(key, true);
+    }
+  });
 }
 
 export const settingsStorage: StateStorage = local

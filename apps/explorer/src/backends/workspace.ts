@@ -20,7 +20,7 @@ export class Workspace {
 
   /** The backend new applications are created in. */
   get writable(): WorkspaceBackend | undefined {
-    return this.backends.find((b) => !b.readOnly && b.createApp);
+    return this.backends.find((b) => !b.readOnly && b.createApp && b.canCreate !== false);
   }
 
   /** Every application; where two backends hold the same slug, the earlier backend's is listed. */
@@ -30,7 +30,10 @@ export class Workspace {
   }
 
   async listApps(): Promise<AppSummary[]> {
-    const lists = await Promise.all(this.backends.map((b) => b.listApps().catch(() => [] as AppSummary[])));
+    // A server holding one application folder cannot copy examples in, so they would only be clutter.
+    const server = this.backend("server");
+    const shown = server && server.canCreate === false ? this.backends.filter((b) => b.kind !== "bundled") : this.backends;
+    const lists = await Promise.all(shown.map((b) => b.listApps().catch(() => [] as AppSummary[])));
     const seen = new Set<string>();
     return lists.flat().filter((a) => !seen.has(a.slug) && !!seen.add(a.slug));
   }

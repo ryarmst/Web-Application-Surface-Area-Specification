@@ -1,5 +1,5 @@
-import type { Exchange, Sourced, WasmsDocument } from "@wasms/core";
-import type { AppDocuments, AppImport, AppSummary, WorkspaceBackend } from "./types";
+import type { Exchange, GraphProblem, Sourced, WasmsDocument } from "@wasms/core";
+import type { AppDocuments, AppImport, AppSummary, FileRead, WorkspaceBackend } from "./types";
 
 /** What `wasms serve` reports about itself once signed in. */
 export interface ServerSession {
@@ -59,6 +59,22 @@ export async function signIn(): Promise<ServerSession> {
 
 export const serverSession = () => session;
 
+let leaving = false;
+/** True while the page hands a link to another program, which must not trigger the unsaved-changes warning. */
+export const launchingExternal = () => leaving;
+
+/** Opens a link handled by another program (vscode://) without leaving the page or warning about unsaved changes. */
+function launch(url: string) {
+  leaving = true;
+  const a = document.createElement("a");
+  a.href = url;
+  a.rel = "noopener noreferrer";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => (leaving = false), 1000);
+}
+
 const path = (slug: string) => `apps/${encodeURIComponent(slug)}`;
 
 /** Applications in the folder `wasms serve` was started on (plan D1, F3). */
@@ -67,13 +83,22 @@ export class ServerBackend implements WorkspaceBackend {
   readonly label = "Workspace folder";
   readonly readOnly = false;
 
+  /** A server started on one application folder cannot create others. */
+  get canCreate(): boolean {
+    return !serverSession()?.single;
+  }
+
   listApps(): Promise<AppSummary[]> {
     return call("GET", "apps");
   }
 
   async loadApp(slug: string): Promise<AppDocuments> {
-    const loaded = await call<{ summary: AppSummary; documents: Array<Sourced<WasmsDocument>>; evidence: string[] }>("GET", path(slug));
-    return { summary: loaded.summary, documents: loaded.documents, evidence: loaded.evidence };
+    const loaded = await call<{ summary: AppSummary; documents: Array<Sourced<WasmsDocument>>; evidence: string[]; problems?: GraphProblem[] }>("GET", path(slug));
+    return { summary: loaded.summary, documents: loaded.documents, evidence: loaded.evidence, problems: loaded.problems ?? [] };
+  }
+
+  readFiles(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }> {
+    return call("GET", `${path(slug)}/files?${paths.map((p) => `path=${encodeURIComponent(p)}`).join("&")}`);
   }
 
   createApp(input: AppImport, reserved?: Iterable<string>): Promise<AppSummary> {
@@ -124,12 +149,25 @@ export class ServerBackend implements WorkspaceBackend {
 
   async openInEditor(slug: string, file: string): Promise<void> {
     const result = await call<{ opened?: boolean; url?: string }>("POST", `${path(slug)}/open`, { path: file });
-    if (result.url) window.location.href = result.url;
+    if (result.url) launch(result.url);
   }
 
   /** Server-Sent Events for files changed by other programs; reports the changed paths. */
-  watch(slug: string, onChange: (paths?: string[]) => void): () => void {
+  watch(slug: string, onChange: (paths?: string[]) => void, onLost?: (message: string) => void): () => void {
     const source = new EventSource(`/api/${path(slug)}/events`);
+    // EventSource retries a dropped connection by itself; once it gives up, or the session is
+    // gone (the server restarted), say so rather than going quiet.
+    source.addEventListener("error", () => {
+      void call("GET", "session").then(
+        () => {
+          if (source.readyState === EventSource.CLOSED) onLost?.("Stopped following changes on disk. Reload the page to follow them again.");
+        },
+        (err: unknown) => {
+          source.close();
+          onLost?.(err instanceof ServerError && err.status === 401 ? "wasms serve was restarted or this browser is signed out: open the address it printed." : "Lost the connection to wasms serve. Is it still running?");
+        },
+      );
+    });
     source.addEventListener("change", (event) => {
       try {
         onChange((JSON.parse((event as MessageEvent<string>).data) as { paths: string[] }).paths);

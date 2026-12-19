@@ -51,12 +51,14 @@ test("without the printed address the page asks for it", async () => {
 
 test("the printed address signs in once, leaves no token in the address, and survives a reload", async () => {
   await page.goto(server.url);
-  await expect(page).toHaveURL(/#\/app\/simple-spa\/surface/);
+  // The workspace's first application, not the bundled example of the same kind (review B3).
+  await expect(page).toHaveURL(/#\/app\/graphql-api\/surface/);
   expect(page.url()).not.toContain("auth=");
   const cookies = await context.cookies();
   expect(cookies.find((c) => c.name === "wasms_session")).toMatchObject({ httpOnly: true, sameSite: "Strict" });
   await page.reload();
-  await expect(page.getByRole("row", { name: /auth\/login/ })).toBeVisible();
+  await expect(page.locator(".statusbar")).toContainText("Workspace folder");
+  await expect(page.locator(".statusbar")).toContainText("graphql-api");
 
   // The token was used up: a second browser cannot sign in with it.
   const other = await page.context().browser()!.newContext();
@@ -138,4 +140,77 @@ test("layout settings are kept in the workspace's .wasms folder", async () => {
   await expect.poll(async () => (JSON.parse(await readFile(file, "utf8").catch(() => "{}")) as { state?: { theme?: string } }).state?.theme).toBe(after);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", after);
+});
+
+test.describe("one application folder, no editor configured (review B3, B6, B9, B2, M3)", () => {
+  let single: Running;
+  let folder: string;
+  let ctx: BrowserContext;
+  let tab: Page;
+
+  test.beforeAll(async ({ browser }) => {
+    folder = join(await mkdtemp(join(tmpdir(), "wasms-one-")), "acme engagement");
+    await cp(join(REPO, "examples", "simple-spa"), folder, { recursive: true });
+    const saved = { WASMS_EDITOR: process.env.WASMS_EDITOR, EDITOR: process.env.EDITOR };
+    delete process.env.WASMS_EDITOR;
+    delete process.env.EDITOR;
+    const { startServer } = (await import(join(REPO, "packages/cli/dist/serve.js"))) as { startServer(o: Record<string, unknown>): Promise<Running> };
+    single = await startServer({ root: folder, port: 0, ui: join(REPO, "apps/explorer/dist") });
+    Object.assign(process.env, Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== undefined)));
+    ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    tab = await ctx.newPage();
+  });
+
+  test.afterAll(async () => {
+    await ctx?.close();
+    await single?.close();
+  });
+
+  test("opens the workspace's application, not a bundled example, and offers no copies or deletion", async () => {
+    await tab.goto(single.url);
+    await expect(tab).toHaveURL(/#\/app\/acme-engagement\/surface/);
+    await expect(tab.getByRole("group", { name: "Editing" }).getByRole("button", { name: /^Save/ })).toBeVisible();
+    await tab.goto(`http://127.0.0.1:${single.port}/#/apps`);
+    await expect(tab.locator("tbody tr")).toHaveCount(1);
+    const row = tab.locator('tr[data-slug="acme-engagement"]');
+    await expect(row.getByRole("button", { name: "Rename" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: "Copy" })).toHaveCount(0);
+    await expect(tab.getByRole("button", { name: "Import folder" })).toBeDisabled();
+  });
+
+  test("a JSON syntax error saved in another program keeps the object and is reported", async () => {
+    await tab.goto(`http://127.0.0.1:${single.port}/#/app/acme-engagement/surface`);
+    const file = join(folder, "interactions", `${LOGIN}.json`);
+    const text = await readFile(file, "utf8");
+    await writeFile(file, text.slice(0, 40));
+    await expect(tab.locator(".statusbar")).toContainText("1 unreadable file");
+    await expect(tab.locator(".statusbar")).toContainText("not valid JSON");
+    await expect(tab.getByRole("row", { name: /auth\/login/ })).toBeVisible();
+    await writeFile(file, text);
+    await expect(tab.locator(".statusbar")).not.toContainText("unreadable");
+  });
+
+  test("Open file in editor hands a vscode:// link over without the leave-page warning", async () => {
+    const dialogs: string[] = [];
+    tab.on("dialog", (d) => {
+      dialogs.push(d.type());
+      void d.dismiss();
+    });
+    await tab.getByRole("row", { name: /auth\/login/ }).click();
+    await tab.locator('[data-pane="inspector"]').getByLabel("Safety").selectOption("destructive");
+    const launched = tab.waitForRequest((r) => r.url().startsWith("vscode://"), { timeout: 5000 }).catch(() => undefined);
+    await tab.getByRole("row", { name: /auth\/login/ }).click({ button: "right" });
+    await tab.getByRole("menuitem", { name: "Open file in editor" }).click();
+    await launched;
+    await tab.waitForTimeout(500);
+    expect(dialogs).toEqual([]);
+    expect(tab.url()).toContain("/#/app/acme-engagement/");
+    await expect(tab.locator(".statusbar")).toContainText("does not have your unsaved changes");
+  });
+
+  test("says so when the server stops", async () => {
+    await single.close();
+    await expect(tab.locator(".statusbar")).toContainText(/Lost the connection to wasms serve|Stopped following changes/, { timeout: 15000 });
+  });
 });

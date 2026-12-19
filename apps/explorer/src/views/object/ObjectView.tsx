@@ -10,7 +10,7 @@ import { ObjectForm } from "../../editors/ObjectForm";
 import { useWritable } from "../../editors/fields";
 import { nameOf } from "../../model/describe";
 import { Inspector } from "../../panes/inspector/Inspector";
-import { useExplorer } from "../../store/explorer";
+import { explorerStore, useExplorer } from "../../store/explorer";
 
 type Mode = "form" | "json" | "both";
 const MODE_KEY = "wasms-explorer-editor-mode";
@@ -32,9 +32,11 @@ export default function ObjectView({ graph, id }: { graph: Graph; id?: string })
       <section className="view object-view" aria-label="Object">
         <div className="read-only-banner">
           <span>This application is read-only.</span>
-          <button className="btn small" onClick={() => void editableCopy()}>
-            Edit a copy
-          </button>
+          {explorerStore().getState().workspace.writable && (
+            <button className="btn small" onClick={() => void editableCopy()}>
+              Edit a copy
+            </button>
+          )}
         </div>
         <Inspector id={id} expanded />
       </section>

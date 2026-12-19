@@ -30,6 +30,11 @@ export function StatusBar() {
       <span className="mono">{graph.interactions.length} interactions</span>
       <span className="mono">{graph.observations.size} observations</span>
       <span className="mono">{app.evidence.length} exchanges</span>
+      {app.fileProblems.length > 0 && (
+        <span className="v-error" title={app.fileProblems.map((p) => p.message).join("\n")}>
+          {app.fileProblems.length} unreadable {app.fileProblems.length === 1 ? "file" : "files"}
+        </span>
+      )}
       <span className="sep" aria-hidden="true" />
       {validation.status === "running" || validation.status === "idle" ? (
         <span className="validation-status">Validating…</span>

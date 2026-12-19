@@ -6,6 +6,7 @@ import { ContextMenuHost } from "./actions/ContextMenu";
 import { EmptyState } from "./components/objects";
 import { ModelExplorer } from "./panes/explorer/ModelExplorer";
 import { Inspector } from "./panes/inspector/Inspector";
+import { launchingExternal } from "./backends/server";
 import { appHref, formatRoute, navigate, useRoute, type Route } from "./routing";
 import { shortcutsBlocked, Shell } from "./shell/Shell";
 import { StatusBar } from "./shell/StatusBar";
@@ -95,7 +96,10 @@ function useAuthoring() {
   }, []);
   useEffect(() => {
     if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const warn = (event: BeforeUnloadEvent) => {
+      // Opening a file in an editor (vscode://) does not leave the page.
+      if (!launchingExternal()) event.preventDefault();
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
@@ -116,7 +120,8 @@ export default function App() {
     void refreshApps().then((apps) => {
       if (window.location.hash && window.location.hash !== "#/") return;
       const last = localStorage.getItem(LAST_APP);
-      const start = apps.find((a) => a.slug === last) ?? apps.find((a) => a.slug === "simple-spa") ?? apps[0];
+      // Under wasms serve, the workspace's own applications come before the bundled examples.
+      const start = apps.find((a) => a.slug === last) ?? apps.find((a) => a.backend === "server") ?? apps.find((a) => a.slug === "simple-spa") ?? apps[0];
       navigate(start ? appHref(start.slug, "surface") : "#/apps", { replace: true });
     });
   }, [refreshApps]);

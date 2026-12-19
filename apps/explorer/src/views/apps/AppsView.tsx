@@ -187,22 +187,24 @@ export function AppsView() {
                       <button className="btn small" disabled={busy} onClick={() => setRenaming(a.slug)}>
                         Rename
                       </button>
-                      <button
-                        className="btn small danger"
-                        disabled={busy}
-                        onClick={() => {
-                          const question =
-                            a.backend === "server"
-                              ? `Delete ${a.name}? Its folder is moved to .wasms/trash in the workspace, where you can restore it.`
-                              : `Delete ${a.name} from this browser? This cannot be undone.`;
-                          if (window.confirm(question)) void run(async () => {
-                              await deleteApp(a.slug);
-                              return a.backend === "server" ? `Moved ${a.name} to .wasms/trash.` : `Deleted ${a.name}.`;
-                            });
-                        }}
-                      >
-                        Delete
-                      </button>
+                      {!session?.single && (
+                        <button
+                          className="btn small danger"
+                          disabled={busy}
+                          onClick={() => {
+                            const question =
+                              a.backend === "server"
+                                ? `Delete ${a.name}? Its folder is moved to .wasms/trash in the workspace, where you can restore it.`
+                                : `Delete ${a.name} from this browser? This cannot be undone.`;
+                            if (window.confirm(question)) void run(async () => {
+                                await deleteApp(a.slug);
+                                return a.backend === "server" ? `Moved ${a.name} to .wasms/trash.` : `Deleted ${a.name}.`;
+                              });
+                          }}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

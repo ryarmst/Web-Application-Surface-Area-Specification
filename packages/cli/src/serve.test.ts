@@ -1,5 +1,5 @@
 import { toExchange, type HarEntry } from "@wasms/core";
-import { cp, mkdtemp, readFile, readdir, writeFile, mkdir, stat } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, symlink, writeFile, mkdir, stat } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +83,15 @@ describe("wasms serve: access control (plan F4)", () => {
     expect((await call("/", { host: "evil.test" })).status).toBe(403);
     expect((await call("/api/apps", { host: `evil.test:${server.port}` })).status).toBe(403);
     expect((await call("/", { host: `localhost:${server.port}` })).status).toBe(200);
+  });
+
+  it("answers a token of a different byte length with 403, not a crash (review M1)", async () => {
+    expect((await call("/api/session", { method: "POST", body: { token: "é".repeat(TOKEN.length) } })).status).toBe(403);
+  });
+
+  it("answers malformed escapes in the URL with 400 (review M2)", async () => {
+    expect((await call("/api/apps/%E0%A4%A")).status).toBe(400);
+    expect((await call("/%E0%A4%A")).status).toBe(400);
   });
 
   it("needs a session for the API, and the token works once", async () => {
@@ -174,12 +183,61 @@ describe("wasms serve: applications", () => {
     expect((await call("/api/apps/new-app")).status).toBe(404);
   });
 
+  it("validates every exchange before creating an application, leaving no folder on failure (review B7)", async () => {
+    const app = JSON.parse(await readFile(join(root, "ws", "oauth-flow", "application.json"), "utf8")) as Record<string, unknown>;
+    const bad = await call("/api/apps", { method: "POST", body: { name: "Half made", documents: [app], exchanges: [{ hash: "sha256:00" }] } });
+    expect(bad.status).toBe(422);
+    await expect(stat(join(root, "ws", "half-made"))).rejects.toThrow();
+  });
+
+  it("refuses writes through a symbolic link that leaves the workspace (review B1)", async () => {
+    const outside = join(root, "outside");
+    await mkdir(outside);
+    const findings = join(root, "ws", "graphql-api", "findings");
+    await rename(findings, join(root, "findings-moved"));
+    await symlink(outside, findings);
+    const app = (await call("/api/apps/graphql-api")).json() as { documents: Array<{ doc: { id: string } }> };
+    const finding = JSON.parse(await readFile(join(root, "findings-moved", (await readdir(join(root, "findings-moved")))[0]!), "utf8")) as { id: string };
+    expect(app.documents.length).toBeGreaterThan(0);
+    const put = await call("/api/apps/graphql-api/documents", { method: "PUT", body: { documents: [{ ...finding, id: finding.id.replace(/.$/, "Z") }] } });
+    expect(put.status).toBe(400);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("returns only the files asked for, with parse errors, for partial reloads (review P1)", async () => {
+    const dir = join(root, "ws", "simple-spa", "interactions");
+    await writeFile(join(dir, "broken.json"), "{ not json");
+    const reply = (await call(`/api/apps/simple-spa/files?path=interactions/${LOGIN}.json&path=interactions/broken.json&path=interactions/gone.json`)).json() as { files: Array<{ path: string; json?: { id: string }; error?: string }> };
+    expect(reply.files[0]!.json?.id).toBe(LOGIN);
+    expect(reply.files[1]!.error).toMatch(/JSON/);
+    expect(reply.files[2]).toEqual({ path: "interactions/gone.json" });
+    const apps = (await call("/api/apps/simple-spa")).json() as { problems: Array<{ code: string; source: string }> };
+    expect(apps.problems).toContainEqual(expect.objectContaining({ code: "parse-error", source: "interactions/broken.json" }));
+    await rename(join(dir, "broken.json"), join(root, "broken.json"));
+    expect((await call("/api/apps/simple-spa/files?path=../../x")).status).toBe(400);
+  });
+
+  it("lists the other applications when one application.json is broken (review B5)", async () => {
+    const file = join(root, "ws", "soap-service", "application.json");
+    const text = await readFile(file, "utf8");
+    await writeFile(file, "<<<<<<< conflict");
+    const apps = await call("/api/apps");
+    expect(apps.status).toBe(200);
+    expect((apps.json() as Array<{ slug: string; name: string }>).find((a) => a.slug === "soap-service")?.name).toMatch(/cannot be read/);
+    await writeFile(file, text);
+  });
+
   it("keeps explorer settings under .wasms/settings", async () => {
     expect((await call("/api/settings/explorer-layout")).status).toBe(404);
     expect((await call("/api/settings/explorer-layout", { method: "PUT", body: { state: { views: {} } } })).status).toBe(204);
     expect((await call("/api/settings/explorer-layout")).json()).toEqual({ state: { views: {} } });
     expect(JSON.parse(await readFile(join(root, "ws", ".wasms", "settings", "explorer-layout.json"), "utf8"))).toEqual({ state: { views: {} } });
     expect((await call("/api/settings/..%2Fx", { method: "PUT", body: {} })).status).toBe(400);
+    // An empty body is refused rather than written as "undefined" (review B7).
+    expect((await call("/api/settings/explorer-layout", { method: "PUT" })).status).toBe(400);
+    // The folders the server makes for itself are kept out of git (review S1).
+    expect(await readFile(join(root, "ws", ".wasms", "settings", ".gitignore"), "utf8")).toMatch(/^\*$/m);
+    expect(await readFile(join(root, "ws", ".wasms", "trash", ".gitignore"), "utf8")).toMatch(/^\*$/m);
   });
 
   it("opens a saved file in the configured editor", async () => {
@@ -206,6 +264,54 @@ describe("wasms serve: outside changes", () => {
     await writeFile(file, JSON.stringify({ ...doc, name: "Edited in an IDE" }, null, 2));
     await until(() => events.join("").includes("event: change"));
     expect(events.join("")).toContain(`interactions/${LOGIN}.json`);
+
+    // A subfolder of a type folder is watched too, including one made after watching began (review M4).
+    await mkdir(join(root, "ws", "simple-spa", "interactions", "orders"));
+    await new Promise((r) => setTimeout(r, 300));
+    await writeFile(join(root, "ws", "simple-spa", "interactions", "orders", "nested.json"), "{}");
+    await until(() => events.join("").includes("interactions/orders/nested.json"));
     req.destroy();
+  });
+
+  it("deleting an application cancels its pending index.md, which would recreate the folder (review B4)", async () => {
+    const app = JSON.parse(await readFile(join(root, "ws", "oauth-flow", "application.json"), "utf8")) as Record<string, unknown>;
+    const { slug } = (await call("/api/apps", { method: "POST", body: { name: "Short lived", documents: [app] } })).json() as { slug: string };
+    await call(`/api/apps/${slug}`, { method: "PATCH", body: { name: "Renamed" } });
+    expect((await call(`/api/apps/${slug}`, { method: "DELETE" })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 2300));
+    await expect(stat(join(root, "ws", slug))).rejects.toThrow();
+  });
+});
+
+describe("wasms serve: editors (review B9, M2)", () => {
+  async function signedIn(options: { editor?: string }) {
+    const saved = { WASMS_EDITOR: process.env.WASMS_EDITOR, EDITOR: process.env.EDITOR };
+    delete process.env.WASMS_EDITOR;
+    delete process.env.EDITOR;
+    const dir = await mkdtemp(join(tmpdir(), "wasms serve "));
+    await cp(join(EXAMPLES, "simple-spa"), join(dir, "my app #1"), { recursive: true });
+    const other = await startServer({ root: join(dir, "my app #1"), port: 0, token: TOKEN, ...options });
+    Object.assign(process.env, Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== undefined)));
+    const res = await fetch(`http://127.0.0.1:${other.port}/api/session`, { method: "POST", headers: { Origin: `http://127.0.0.1:${other.port}`, "Content-Type": "application/json" }, body: JSON.stringify({ token: TOKEN }) });
+    const session = res.headers.get("set-cookie")!.split(";")[0]!;
+    const open = (path: string) =>
+      fetch(`http://127.0.0.1:${other.port}/api/apps/my-app-1/open`, { method: "POST", headers: { Origin: `http://127.0.0.1:${other.port}`, Cookie: session, "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+    return { other, dir, open };
+  }
+
+  it("escapes the vscode:// link's path when no editor is set", async () => {
+    const { other, dir, open } = await signedIn({ editor: "   " });
+    const reply = (await (await open(`interactions/${LOGIN}.json`)).json()) as { url: string };
+    expect(reply.url).toBe(`vscode://file${join(dir, "my app #1", "interactions", `${LOGIN}.json`).split("/").map(encodeURIComponent).join("/")}`);
+    expect(reply.url).toContain("my%20app%20%231");
+    await other.close();
+  });
+
+  it("reports an editor that cannot be started", async () => {
+    const { other, open } = await signedIn({ editor: "/no/such/editor --wait" });
+    const reply = await open(`interactions/${LOGIN}.json`);
+    expect(reply.status).toBe(500);
+    expect(((await reply.json()) as { error: string }).error).toMatch(/Could not run the editor/);
+    await other.close();
   });
 });
