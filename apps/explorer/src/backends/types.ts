@@ -1,0 +1,104 @@
+import { OBJECT_TYPES, typeOfId, type Exchange, type Sourced, type WasmsDocument } from "@wasms/core";
+
+/** Types stored as their own files; Observations live inside Interactions. */
+const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
+
+/** Where an application's files live. */
+export type BackendKind = "bundled" | "browser" | "server";
+
+export interface AppSummary {
+  /** Unique within its backend; part of the URL (`#/app/<slug>/…`). */
+  slug: string;
+  name: string;
+  backend: BackendKind;
+  readOnly: boolean;
+  counts: { documents: number; interactions: number; states: number; findings: number; evidence: number };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** An application's model documents, each with the path it is stored at. Evidence is not included. */
+export interface AppDocuments {
+  summary: AppSummary;
+  documents: Array<Sourced<WasmsDocument>>;
+  /** Hashes of stored exchanges, so lint can check evidence references without loading them. */
+  evidence: string[];
+}
+
+/** Files to create an application from: model documents, exchanges and wire records. */
+export interface AppImport {
+  name?: string;
+  documents: WasmsDocument[];
+  exchanges?: Exchange[];
+  wires?: Array<{ hash: string } & Record<string, unknown>>;
+}
+
+/**
+ * Storage for applications (plan F3). Every backend can list, load and read
+ * evidence; the optional methods exist only on writable backends.
+ */
+export interface WorkspaceBackend {
+  readonly kind: BackendKind;
+  readonly label: string;
+  readonly readOnly: boolean;
+
+  listApps(): Promise<AppSummary[]>;
+  loadApp(slug: string): Promise<AppDocuments>;
+
+  /** `reserved` holds slugs taken in other backends, so URLs stay unique across the workspace. */
+  createApp?(input: AppImport, reserved?: Iterable<string>): Promise<AppSummary>;
+  /** Renames the Application object; the slug stays, so links keep working. */
+  renameApp?(slug: string, name: string): Promise<AppSummary>;
+  deleteApp?(slug: string): Promise<void>;
+
+  saveDocuments?(slug: string, documents: WasmsDocument[]): Promise<void>;
+  deleteDocuments?(slug: string, ids: string[]): Promise<void>;
+
+  /** Evidence is loaded only when a view opens it, never held in the store. */
+  listEvidence(slug: string): Promise<string[]>;
+  getExchange(slug: string, hash: string): Promise<Exchange | undefined>;
+  saveExchange?(slug: string, exchange: Exchange): Promise<void>;
+  getWire(slug: string, wireRef: string): Promise<Record<string, unknown> | undefined>;
+
+  openInEditor?(slug: string, path: string): Promise<void>;
+  watch?(slug: string, onChange: () => void): () => void;
+}
+
+/** Splits a list of parsed JSON files into model documents, exchanges and wire records. */
+export function classifyFiles(files: Array<{ path: string; json: unknown }>): AppImport & { skipped: string[] } {
+  const out: AppImport & { skipped: string[] } = { documents: [], exchanges: [], wires: [], skipped: [] };
+  for (const { path, json } of files) {
+    const obj = json as Record<string, unknown> | null;
+    const schema = typeof obj?.$schema === "string" ? obj.$schema : "";
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) out.skipped.push(path);
+    else if (schema.endsWith("/evidence/exchange.json") || (typeof obj.hash === "string" && "entry" in obj)) out.exchanges!.push(obj as unknown as Exchange);
+    else if (schema.endsWith("/evidence/wire.json")) out.wires!.push(obj as { hash: string });
+    else if (typeof obj.id === "string" && STORED_TYPES.has(typeOfId(obj.id)!)) out.documents.push(obj as unknown as WasmsDocument);
+    else out.skipped.push(path);
+  }
+  return out;
+}
+
+/** Counts shown in application lists. */
+export function countDocuments(documents: WasmsDocument[], evidence: number): AppSummary["counts"] {
+  const counts = { documents: documents.length, interactions: 0, states: 0, findings: 0, evidence };
+  for (const d of documents) {
+    const prefix = d.id.slice(0, d.id.indexOf("_"));
+    if (prefix === "int") counts.interactions++;
+    else if (prefix === "st") counts.states++;
+    else if (prefix === "fnd") counts.findings++;
+  }
+  return counts;
+}
+
+/** A URL-safe slug from a name. */
+export function slugify(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "application"
+  );
+}

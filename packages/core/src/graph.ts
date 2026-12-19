@@ -1,4 +1,4 @@
-import { typeOfId } from "./ids.js";
+import { isId, objectTypeInfo, typeOfId } from "./ids.js";
 import type {
   Application,
   AuthScheme,
@@ -18,12 +18,49 @@ import type {
   WasmsDocument,
   Workflow,
 } from "./types.js";
+import { isDataKey, pointer } from "./walk.js";
+
+/**
+ * One typed edge between two objects.
+ *
+ * - `containment`: a child names its parent (`interfaceRef`, `applicationRef`, …),
+ *   or an Observation sits inside its Interaction.
+ * - `reference`: any other id-valued field, found the way WASMS-L002 finds them.
+ * - `derived`: not written in the documents but implied by them: a Control
+ *   applies to an Interaction through `appliesTo` selectors, and an Interface
+ *   without `applicableStateRefs` applies to every State.
+ */
+export interface Reference {
+  /** The innermost object holding the reference (an Observation inside an Interaction). */
+  from: string;
+  /** The stored document the reference is written in. Equal to `from` except for Observations. */
+  owner: string;
+  to: string;
+  /** The field holding the id, e.g. `stateRef` or `targetRefs`. */
+  field: string;
+  /** JSON Pointer to the value inside `owner`; empty for derived edges. */
+  path: string;
+  kind: "containment" | "reference" | "derived";
+  /** False when `to` names nothing in this graph (a WASMS-L002 error). */
+  resolved: boolean;
+}
+
+export interface Edges {
+  outgoing: Reference[];
+  incoming: Reference[];
+}
 
 export interface GraphProblem {
   code: string;
   message: string;
   id?: string;
   source?: string;
+}
+
+interface DocumentReferences {
+  doc: WasmsDocument;
+  refs: Array<Omit<Reference, "resolved">>;
+  explicit: string[];
 }
 
 /** Where a document came from (a file path, an import, the store). */
@@ -40,9 +77,33 @@ export class Graph {
   readonly documents = new Map<string, Sourced<WasmsDocument>>();
   readonly observations = new Map<string, { observation: Observation; interaction: Interaction }>();
   readonly problems: GraphProblem[] = [];
+  #index?: { all: Reference[]; outgoing: Map<string, Reference[]>; incoming: Map<string, Reference[]> };
+  /** Each document's own references, before resolution, kept for a later graph to reuse. */
+  readonly #perDocument = new Map<string, DocumentReferences>();
+  /** References taken over from an earlier graph, used once when this graph's index is built. */
+  #inherited?: Map<string, DocumentReferences>;
+  #byType?: Map<ObjectType, WasmsDocument[]>;
 
-  constructor(docs: Array<WasmsDocument | Sourced<WasmsDocument>> = []) {
+  /**
+   * `reuse` names an earlier graph whose documents are treated as immutable: a
+   * document object it also holds keeps the references found there, so only
+   * changed documents are walked again (the explorer rebuilds the graph on
+   * every edit). Without it, every document is walked.
+   */
+  constructor(docs: Array<WasmsDocument | Sourced<WasmsDocument>> = [], options: { reuse?: Graph } = {}) {
     for (const d of docs) this.add(d);
+    // Copy what still applies rather than keeping the earlier graph, so a chain of
+    // edits never holds every past graph in memory. An earlier graph whose index was
+    // never built passes on what it inherited.
+    if (options.reuse) {
+      const earlier = options.reuse;
+      const inherited = new Map<string, DocumentReferences>();
+      for (const [id, { doc }] of this.documents) {
+        const found = earlier.#perDocument.get(id) ?? earlier.#inherited?.get(id);
+        if (found && found.doc === doc) inherited.set(id, found);
+      }
+      this.#inherited = inherited;
+    }
   }
 
   add(input: WasmsDocument | Sourced<WasmsDocument>): void {
@@ -58,6 +119,8 @@ export class Graph {
       return;
     }
     this.documents.set(id, entry);
+    this.#index = undefined;
+    this.#byType = undefined;
     if (typeOfId(id) === "interaction") {
       const interaction = entry.doc as Interaction;
       for (const observation of interaction.observations ?? []) {
@@ -88,9 +151,16 @@ export class Graph {
   }
 
   all<T extends WasmsDocument = WasmsDocument>(type?: ObjectType): T[] {
-    const out: T[] = [];
-    for (const [id, { doc }] of this.documents) if (!type || typeOfId(id) === type) out.push(doc as T);
-    return out;
+    if (!type) return [...this.documents.values()].map((e) => e.doc as T);
+    // Grouped once per graph: per-Interaction helpers ask for the Controls or States many times.
+    if (!this.#byType) {
+      this.#byType = new Map();
+      for (const [id, { doc }] of this.documents) {
+        const t = typeOfId(id);
+        if (t) (this.#byType.get(t) ?? this.#byType.set(t, []).get(t)!).push(doc);
+      }
+    }
+    return [...((this.#byType.get(type) as T[] | undefined) ?? [])];
   }
 
   get application(): Application | undefined {
@@ -210,6 +280,74 @@ export class Graph {
     });
   }
 
+  /** Every typed edge in the graph. Computed once and cached until the next `add`. */
+  references(): Reference[] {
+    return this.#referenceIndex().all;
+  }
+
+  /** Edges leaving and entering one object. Observations count as their own objects. */
+  edgesOf(id: string): Edges {
+    const index = this.#referenceIndex();
+    return { outgoing: index.outgoing.get(id) ?? [], incoming: index.incoming.get(id) ?? [] };
+  }
+
+  /** References one document makes, found by walking it; `resolved` is filled in per graph. */
+  #walk(owner: string, doc: WasmsDocument): DocumentReferences {
+    const previous = this.#inherited?.get(owner);
+    if (previous && previous.doc === doc) return previous;
+    const refs: Array<Omit<Reference, "resolved">> = [];
+    const explicit: string[] = [];
+    const type = typeOfId(owner);
+    const parentRef = type ? objectTypeInfo(type).parentRef : undefined;
+    const visit = (value: unknown, path: string[], from: string): void => {
+      const key = path.at(-1);
+      if (isDataKey(key)) return;
+      if (typeof value === "string") {
+        if (key === "id" || !isId(value)) return;
+        const field = fieldOf(path);
+        const kind = from === owner && path.length === 1 && key === parentRef ? "containment" : "reference";
+        refs.push({ from, owner, to: value, field, path: pointer(path), kind });
+        // Keyed by top-level field, so a Control naming an Interaction in `bypasses` still gets its derived `appliesTo` edge.
+        explicit.push(`${from}|${value}|${path[0]}`);
+      } else if (Array.isArray(value)) {
+        value.forEach((v, i) => visit(v, [...path, String(i)], from));
+      } else if (value && typeof value === "object") {
+        const nestedId = (value as { id?: unknown }).id;
+        const inner = path.length && isId(nestedId) ? nestedId : from;
+        if (inner !== from) refs.push({ from: inner, owner, to: owner, field: fieldOf(path), path: pointer(path), kind: "containment" });
+        for (const [k, v] of Object.entries(value)) visit(v, [...path, k], inner);
+      }
+    };
+    visit(doc, [], owner);
+    return { doc, refs, explicit };
+  }
+
+  #referenceIndex() {
+    if (this.#index) return this.#index;
+    const all: Reference[] = [];
+    const explicit = new Set<string>();
+    for (const [owner, { doc }] of this.documents) {
+      const found = this.#walk(owner, doc);
+      this.#perDocument.set(owner, found);
+      for (const r of found.refs) all.push({ ...r, resolved: r.kind === "containment" && r.to === owner ? true : this.has(r.to) });
+      for (const e of found.explicit) explicit.add(e);
+    }
+    this.#inherited = undefined;
+    const derived = (from: string, to: string, field: string) => {
+      if (!explicit.has(`${from}|${to}|${field}`)) all.push({ from, owner: from, to, field, path: "", kind: "derived", resolved: true });
+    };
+    if (this.controls.length) for (const interaction of this.interactions) for (const c of this.activeControls(interaction)) derived(c.id, interaction.id, "appliesTo");
+    const states = this.states;
+    for (const iface of this.interfaces) if (!iface.applicableStateRefs?.length) for (const s of states) derived(iface.id, s.id, "applicableStateRefs");
+    const outgoing = new Map<string, Reference[]>();
+    const incoming = new Map<string, Reference[]>();
+    for (const r of all) {
+      (outgoing.get(r.from) ?? outgoing.set(r.from, []).get(r.from)!).push(r);
+      (incoming.get(r.to) ?? incoming.set(r.to, []).get(r.to)!).push(r);
+    }
+    return (this.#index = { all, outgoing, incoming });
+  }
+
   /** Every place a standalone Shape is used, for data-flow views. */
   shapeUsages(shapeId: string): Array<{ id: string; where: string }> {
     const usages: Array<{ id: string; where: string }> = [];
@@ -217,6 +355,7 @@ export class Graph {
       if (Array.isArray(value)) value.forEach((v, i) => visit(v, owner, `${path}/${i}`));
       else if (value && typeof value === "object") {
         for (const [k, v] of Object.entries(value)) {
+          if (isDataKey(k)) continue;
           if ((k === "shapeRef" && v === shapeId) || (k === "shapeRefs" && Array.isArray(v) && v.includes(shapeId))) {
             usages.push({ id: owner, where: path || "/" });
           }
@@ -227,6 +366,12 @@ export class Graph {
     for (const [id, { doc }] of this.documents) if (id !== shapeId) visit(doc, id, "");
     return usages;
   }
+}
+
+/** The last non-index segment of a path: `targetRefs` for `/targetRefs/2`. */
+function fieldOf(path: string[]): string {
+  for (let i = path.length - 1; i >= 0; i--) if (!/^\d+$/.test(path[i]!)) return path[i]!;
+  return "";
 }
 
 /**

@@ -1,0 +1,28 @@
+import { lazy, Suspense } from "react";
+import type { Route } from "../routing";
+import { useExplorer } from "../store/explorer";
+import { SurfaceView } from "./surface/SurfaceView";
+
+// Views other than the default load on first use.
+const GraphView = lazy(() => import("./graph/GraphView"));
+const MatrixView = lazy(() => import("./matrix/MatrixView"));
+const ComposerView = lazy(() => import("./composer/ComposerView"));
+const ValidatorView = lazy(() => import("./validator/ValidatorView"));
+const ObjectView = lazy(() => import("./object/ObjectView"));
+
+export function ViewHost({ route }: { route: Extract<Route, { page: "app" }> }) {
+  const graph = useExplorer((s) => s.app?.graph);
+  if (!graph) return null;
+  const sel = route.query.sel;
+  return (
+    // Keyed by application, so no view keeps state (such as typed test secrets) from the previous one.
+    <Suspense key={route.slug} fallback={<p className="loading">Loading view…</p>}>
+      {route.view === "surface" && <SurfaceView graph={graph} sel={sel} />}
+      {route.view === "graph" && <GraphView graph={graph} sel={sel} />}
+      {route.view === "matrix" && <MatrixView graph={graph} slug={route.slug} sel={sel} />}
+      {route.view === "composer" && <ComposerView graph={graph} slug={route.slug} interactionId={route.args[0]} observationId={route.args[1]} sel={sel} />}
+      {route.view === "validator" && <ValidatorView graph={graph} sel={sel} />}
+      {route.view === "object" && <ObjectView graph={graph} id={route.args[0] ?? sel} />}
+    </Suspense>
+  );
+}

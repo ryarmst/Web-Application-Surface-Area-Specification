@@ -1,0 +1,356 @@
+import type { Graph } from "@wasms/core";
+import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type NodeMouseHandler } from "@xyflow/react";
+import "@xyflow/react/dist/base.css";
+import { Bookmark, Crosshair, Maximize } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { actionsFor } from "../../actions/actions";
+import { openContextMenu } from "../../actions/ContextMenu";
+import { Menu, type MenuItem } from "../../components/Menu";
+import { useSelect } from "../../components/objects";
+import { appHref, navigate, useRoute } from "../../routing";
+import { useExplorer } from "../../store/explorer";
+import { layoutStore, useLayout } from "../../store/layout";
+import { fromElk, toElk } from "./layout";
+import { LayoutClient, Superseded } from "./layoutClient";
+import { focus as focusView, overview, type GraphViewModel } from "./model";
+import { NODE_TYPES, nodeTypeOf, type FlowNode } from "./nodes";
+
+/** Interfaces start open when the whole surface is this small. */
+const OPEN_ALL_BELOW = 60;
+
+export default function GraphView(props: { graph: Graph; sel?: string }) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvas {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+/**
+ * The graph (plan 5): an overview of zones that open on demand, and a focus
+ * mode showing an object's neighbourhood. Layout runs in a worker.
+ */
+function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
+  const route = useRoute();
+  const query = route.page === "app" ? route.query : {};
+  const slug = useExplorer((s) => s.app!.summary.slug);
+  const select = useSelect();
+  const flow = useReactFlow();
+  const focusId = query.focus && graph.has(graph.observation(query.focus)?.interaction.id ?? query.focus) ? query.focus : undefined;
+  // One hop by default: the immediate neighbourhood; the Hops picker goes to two or three.
+  const depth = Math.min(3, Math.max(1, Number(query.depth) || 1));
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(graph.interactions.length <= OPEN_ALL_BELOW ? graph.interfaces.map((i) => i.id) : []));
+  const [actors, setActors] = useState(false);
+  const [callouts, setCallouts] = useState(false);
+  const [hover, setHover] = useState<string>();
+  const hideTimer = useRef<number>(undefined);
+  const savedViews = useLayout((s) => s.graphViews).filter((v) => v.slug === slug);
+
+  const view: GraphViewModel = useMemo(
+    () => (focusId ? focusView(graph, focusId, depth) : overview(graph, { expanded, actors, callouts })),
+    [graph, focusId, depth, expanded, actors, callouts],
+  );
+
+  // Layout in the worker; keep the last drawing until the new one is ready.
+  const client = useMemo(() => new LayoutClient(), []);
+  useEffect(() => () => client.dispose(), [client]);
+  const [placed, setPlaced] = useState<{ view: GraphViewModel; positions: ReturnType<typeof fromElk>; fitKey: string }>();
+  const [status, setStatus] = useState<"laying-out" | "ready" | "failed">("laying-out");
+  // Fit the drawing when the mode or focus changes, not on every expand.
+  const fitKey = `${focusId ?? ""}:${depth}:${actors}:${callouts}`;
+  useEffect(() => {
+    let live = true;
+    setStatus("laying-out");
+    client
+      .layout(toElk(view))
+      .then((result) => {
+        if (!live) return;
+        setPlaced({ view, positions: fromElk(result), fitKey });
+        setStatus("ready");
+      })
+      .catch((error) => {
+        if (live && !(error instanceof Superseded)) setStatus("failed");
+      });
+    return () => {
+      live = false;
+    };
+  }, [view, client]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Focus fits the object and its direct neighbours; the rest is a pan away (the minimap shows it).
+  const lastFit = useRef<string>(undefined);
+  useEffect(() => {
+    if (!placed || lastFit.current === placed.fitKey) return;
+    lastFit.current = placed.fitKey;
+    const near = placed.view.nodes.filter((n) => (n.hops ?? 0) <= 1).map((n) => ({ id: n.id }));
+    requestAnimationFrame(() => void flow.fitView(focusId ? { nodes: near, padding: 0.1, maxZoom: 1.1, minZoom: 0.75, duration: 0 } : { padding: 0.08, maxZoom: 1.1, minZoom: 0.5, duration: 0 }));
+  }, [placed, flow]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selected = sel ? (graph.observation(sel)?.interaction.id ?? sel) : undefined;
+  const active = hover ?? selected;
+  const neighbours = useMemo(() => {
+    const set = new Set<string>();
+    if (!active || !placed) return set;
+    set.add(active);
+    for (const e of placed.view.edges) {
+      if (e.source === active) set.add(e.target);
+      if (e.target === active) set.add(e.source);
+    }
+    return set;
+  }, [active, placed]);
+  const fade = !!active && neighbours.size > 1;
+
+  const stateNames = useMemo(() => new Map(graph.states.map((s) => [s.id, s.name])), [graph]);
+  // Stable callbacks, so memoised nodes are not re-rendered for new function identities.
+  const toggle = useCallback(
+    (id: string) =>
+      setExpanded((e) => {
+        const next = new Set(e);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    [],
+  );
+  const hold = useCallback((on: boolean) => {
+    window.clearTimeout(hideTimer.current);
+    if (!on) hideTimer.current = window.setTimeout(() => setHover(undefined), 250);
+  }, []);
+
+  // Node objects are reused while nothing about them changed, so hovering re-renders only the
+  // nodes whose fading, selection or toolbar actually changes.
+  const nodeCache = useRef(new Map<string, { key: string; node: FlowNode }>());
+  const nodes: FlowNode[] = useMemo(() => {
+    if (!placed) return [];
+    const byId = new Map(placed.view.nodes.map((n) => [n.id, n]));
+    const cache = nodeCache.current;
+    const next = new Map<string, { key: string; node: FlowNode }>();
+    const out = placed.positions
+      .filter((p) => byId.has(p.id))
+      .map((p): FlowNode => {
+        const v = byId.get(p.id)!;
+        const toolbarFor = v.id === hover || (v.id === selected && !hover);
+        const faded = fade && !neighbours.has(v.id) && !v.frame;
+        const key = `${p.x},${p.y},${p.width},${p.height},${p.parent},${v.id === selected},${faded},${toolbarFor},${!focusId}`;
+        const old = cache.get(v.id);
+        if (old && old.key === key && old.node.data.v === v) {
+          next.set(v.id, old);
+          return old.node;
+        }
+        const node: FlowNode = {
+          id: v.id,
+          type: nodeTypeOf(v),
+          position: { x: p.x, y: p.y },
+          parentId: p.parent,
+          width: p.width,
+          height: p.height,
+          style: v.frame ? { width: p.width, height: p.height } : undefined,
+          selected: v.id === selected,
+          zIndex: v.frame ? 0 : 1,
+          data: {
+            v,
+            faded,
+            stateNames,
+            onToggle: focusId ? undefined : toggle,
+            hold,
+            toolbar: toolbarFor ? actionsFor(v.id, { graph, slug, select }).filter((a) => a.primary && a.id !== "inspect" && !(focusId === v.id && a.id === "focus")).slice(0, 3) : undefined,
+          },
+        };
+        next.set(v.id, { key, node });
+        return node;
+      });
+    nodeCache.current = next;
+    return out;
+  }, [placed, selected, hover, fade, neighbours, stateNames, graph, slug, focusId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Absolute x of every drawn node, so each edge can be drawn from its left end to its right end.
+  const absoluteX = useMemo(() => {
+    const x = new Map<string, number>();
+    if (!placed) return x;
+    const parent = new Map(placed.positions.map((p) => [p.id, p]));
+    for (const p of placed.positions) {
+      let total = p.x;
+      for (let q = p.parent ? parent.get(p.parent) : undefined; q; q = q.parent ? parent.get(q.parent) : undefined) total += q.x;
+      x.set(p.id, total);
+    }
+    return x;
+  }, [placed]);
+
+  const edges: Edge[] = useMemo(() => {
+    if (!placed) return [];
+    return placed.view.edges.map((e) => {
+      const lit = !!active && (e.source === active || e.target === active);
+      // Edges have no arrowheads; drawing left to right keeps them leaving a node's right side and entering the left.
+      const backwards = (absoluteX.get(e.source) ?? 0) > (absoluteX.get(e.target) ?? 0);
+      return {
+        id: e.id,
+        source: backwards ? e.target : e.source,
+        target: backwards ? e.source : e.target,
+        className: `gedge e-${e.kind}${lit ? " lit" : ""}${fade && !lit ? " faded" : ""}`,
+        label: lit && hover ? e.fields.join(", ") : undefined,
+        labelBgPadding: [4, 2] as [number, number],
+        zIndex: lit ? 2 : 0,
+        focusable: false,
+      };
+    });
+  }, [placed, active, fade, hover, absoluteX]);
+
+  const setRoute = (next: Record<string, string | undefined>) => navigate(appHref(slug, "graph", [], { sel, focus: focusId, depth: focusId ? String(depth) : undefined, ...next }));
+
+  const onNodeEnter: NodeMouseHandler<FlowNode> = (_, node) => {
+    window.clearTimeout(hideTimer.current);
+    if (!node.data.v.frame) setHover(node.id);
+  };
+  const onNodeLeave: NodeMouseHandler<FlowNode> = () => {
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setHover(undefined), 250);
+  };
+
+  // Arrow keys move the selection to the neighbour that lies most in that direction.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    if (event.key === "Escape" && focusId) {
+      setRoute({ focus: undefined, depth: undefined });
+    } else if (event.key.startsWith("Arrow") && selected && placed) {
+      const at = (id: string) => flow.getInternalNode(id)?.internals.positionAbsolute;
+      const from = at(selected);
+      if (!from) return;
+      const step: Record<string, [number, number]> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+      const [dx, dy] = step[event.key] ?? [0, 0];
+      let best: { id: string; score: number } | undefined;
+      const candidates = new Set<string>();
+      for (const e of placed.view.edges) {
+        if (e.source === selected) candidates.add(e.target);
+        if (e.target === selected) candidates.add(e.source);
+      }
+      // Without a linked node that way, any drawn node will do.
+      const pool = [...candidates].some((id) => direction(at(id)) > 0) ? candidates : new Set(placed.view.nodes.map((n) => n.id));
+      function direction(p?: { x: number; y: number }) {
+        if (!p || !from) return -1;
+        return (p.x - from.x) * dx + (p.y - from.y) * dy;
+      }
+      for (const id of pool) {
+        const p = at(id);
+        if (!p || id === selected) continue;
+        const along = direction(p);
+        if (along <= 0) continue;
+        const across = Math.abs((p.x - from.x) * dy) + Math.abs((p.y - from.y) * dx);
+        const score = along + across * 2;
+        if (!best || score < best.score) best = { id, score };
+      }
+      if (best) {
+        select(best.id);
+        const p = at(best.id)!;
+        void flow.setCenter(p.x + 100, p.y + 20, { zoom: flow.getZoom(), duration: 150 });
+      }
+    } else return;
+    event.preventDefault();
+  };
+
+  const viewItems: Array<MenuItem | "separator"> = [
+    ...savedViews.map(
+      (v): MenuItem => ({
+        label: v.name,
+        onSelect: () => {
+          setExpanded(new Set(v.expanded));
+          setActors(v.actors);
+          setCallouts(v.callouts);
+          setRoute({ focus: v.focus, depth: v.focus ? String(v.depth) : undefined });
+        },
+      }),
+    ),
+    ...(savedViews.length ? ["separator" as const] : []),
+    {
+      label: "Save this view…",
+      onSelect: () => {
+        const name = window.prompt("Name this view")?.trim();
+        if (name) layoutStore.getState().saveGraphView({ slug, name, focus: focusId, depth, expanded: [...expanded], actors, callouts });
+      },
+    },
+    ...savedViews.map((v): MenuItem => ({ label: `Delete “${v.name}”`, onSelect: () => layoutStore.getState().deleteGraphView(slug, v.name) })),
+  ];
+
+  const total = graph.interfaces.length;
+  return (
+    <section className="view graph-view" aria-label="Graph" onKeyDown={onKeyDown}>
+      <header className="view-header">
+        <div className="segmented" role="radiogroup" aria-label="Graph mode">
+          <button role="radio" aria-checked={!focusId} className={!focusId ? "on" : ""} onClick={() => setRoute({ focus: undefined, depth: undefined })}>
+            Overview
+          </button>
+          <button role="radio" aria-checked={!!focusId} className={focusId ? "on" : ""} disabled={!selected && !focusId} title={selected ? undefined : "Select an object to focus on it"} onClick={() => selected && setRoute({ focus: selected, depth: String(depth) })}>
+            Focus
+          </button>
+        </div>
+        {focusId ? (
+          <>
+            <label className="inline-field">
+              Hops
+              <select aria-label="Hops from the focus" value={depth} onChange={(e) => setRoute({ depth: e.target.value })}>
+                {[1, 2, 3].map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </label>
+            <span className="muted">
+              {view.nodes.length} objects{view.omitted > 0 && `, ${view.omitted} more not shown`}
+            </span>
+          </>
+        ) : (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={actors} onChange={(e) => setActors(e.target.checked)} /> Actors
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={callouts} onChange={(e) => setCallouts(e.target.checked)} /> Controls and Findings
+            </label>
+            {total > 0 && (
+              <button className="btn small" onClick={() => setExpanded(new Set(expanded.size === total ? [] : graph.interfaces.map((i) => i.id)))}>
+                {expanded.size === total ? "Collapse all" : "Expand all"}
+              </button>
+            )}
+          </>
+        )}
+        <span className="spacer" />
+        {status === "laying-out" && <span className="muted">Laying out…</span>}
+        {status === "failed" && <span className="v-error">Layout failed</span>}
+        <button className="icon-btn" title="Fit to window" aria-label="Fit to window" onClick={() => void flow.fitView({ padding: 0.12, duration: 200 })}>
+          <Maximize size={14} />
+        </button>
+        <button className="icon-btn" title="Zoom to selection" aria-label="Zoom to selection" disabled={!selected || !nodes.some((n) => n.id === selected)} onClick={() => selected && void flow.fitView({ nodes: [{ id: selected }], maxZoom: 1.4, duration: 200 })}>
+          <Crosshair size={14} />
+        </button>
+        <Menu icon={<Bookmark size={14} />} title="Saved views" items={viewItems} align="right" />
+      </header>
+      <div className="graph-canvas" role="application" aria-label={focusId ? `Neighbourhood of ${graph.get(focusId)?.name ?? focusId}` : "Overview of the application"} aria-roledescription="graph">
+        <ReactFlow<FlowNode>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          onlyRenderVisibleElements
+          nodesConnectable={false}
+          nodesDraggable={false}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          minZoom={0.05}
+          maxZoom={2}
+          proOptions={{ hideAttribution: true }}
+          onNodeClick={(_, node) => select(node.id)}
+          onNodeDoubleClick={(_, node) => {
+            if (!focusId && node.data.v.type === "interface") toggle(node.id);
+            else setRoute({ focus: node.id, depth: String(depth) });
+          }}
+          onNodeContextMenu={(event, node) => {
+            event.preventDefault();
+            openContextMenu(node.id, event.clientX, event.clientY);
+          }}
+          onNodeMouseEnter={onNodeEnter}
+          onNodeMouseLeave={onNodeLeave}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+          <MiniMap pannable zoomable ariaLabel="Minimap" nodeClassName={(n) => `mini-${(n as FlowNode).data.v.family}`} />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+        {status === "ready" && view.nodes.length === 0 && <p className="graph-empty muted">Nothing to draw.</p>}
+      </div>
+    </section>
+  );
+}

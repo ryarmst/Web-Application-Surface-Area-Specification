@@ -2,6 +2,8 @@ export * from "./types.js";
 export * from "./ids.js";
 export * from "./validate.js";
 export * from "./graph.js";
+export * from "./export.js";
+export { MODEL_DATA_KEYS, isDataKey, pointer, walkModel } from "./walk.js";
 export * from "./expressions.js";
 export * from "./criteria.js";
 export * from "./computed.js";

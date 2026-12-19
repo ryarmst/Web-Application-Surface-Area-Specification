@@ -1,0 +1,449 @@
+import { Graph, validateDocument, type Exchange, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
+import { notify } from "../actions/notice";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import { classifyFiles, type AppSummary, type WorkspaceBackend } from "../backends/types";
+import { defaultWorkspace, type Workspace } from "../backends/workspace";
+import { ValidationClient } from "../validation/client";
+import type { FromWorker } from "../validation/protocol";
+
+export interface LoadedApp {
+  summary: AppSummary;
+  backend: WorkspaceBackend;
+  graph: Graph;
+  problems: GraphProblem[];
+  /** Hashes of stored exchanges; bodies stay in the backend until a view asks. */
+  evidence: string[];
+  loadMs: number;
+}
+
+export interface Validation {
+  status: "idle" | "running" | "done" | "failed";
+  findings: LintFinding[];
+  byId: Map<string, LintFinding[]>;
+  counts: Record<LintLevel, number>;
+  ms?: number;
+  message?: string;
+}
+
+/** One undoable edit: the stored documents it touched, before and after (null: absent). */
+export interface EditEntry {
+  label: string;
+  before: Map<string, WasmsDocument | null>;
+  after: Map<string, WasmsDocument | null>;
+}
+
+/** What an edit changes: documents written and ids removed (a Changeset has this shape). */
+export interface Changes {
+  upsert: WasmsDocument[];
+  removed: string[];
+}
+
+/** A change as other windows receive it (plan E2: detached panes follow unsaved edits). */
+export interface ChangeEvent {
+  /** "evidence": exchanges were stored (their hashes are in `evidence`). */
+  kind: "edit" | "saved" | "evidence";
+  label: string;
+  upsert: WasmsDocument[];
+  remove: string[];
+  evidence?: string[];
+}
+
+export interface ExplorerState {
+  workspace: Workspace;
+  apps: AppSummary[];
+  appsStatus: "idle" | "loading" | "ready";
+  app?: LoadedApp;
+  appStatus: "idle" | "loading" | "ready" | "error";
+  appError?: string;
+  validation: Validation;
+  /** Stored documents as they were at the last save, for every document changed since (null: did not exist). */
+  baseline: Map<string, WasmsDocument | null>;
+  /** Ids of stored documents that differ from the last save. */
+  unsaved: Set<string>;
+  /** Schema errors of changed documents, checked at once on the main thread (plan F2). */
+  schemaErrors: Map<string, SchemaError[]>;
+  history: { undo: EditEntry[]; redo: EditEntry[] };
+  saveStatus: "idle" | "saving" | "error";
+  saveError?: string;
+
+  refreshApps(): Promise<AppSummary[]>;
+  openApp(slug: string): Promise<void>;
+  closeApp(): void;
+  applyChanges(upsert: WasmsDocument[], remove?: string[]): void;
+  /** Applies a change as one undoable step. Returns false when the application is read-only or nothing changed. */
+  edit(label: string, changes: Changes): boolean;
+  /** Applies a change made in another window. */
+  applyRemote(event: ChangeEvent): void;
+  undo(): void;
+  redo(): void;
+  /** Writes every unsaved document to the backend. Resolves false when nothing could be saved. */
+  save(): Promise<boolean>;
+  /** Returns every changed document to its saved state (undoable). */
+  discard(): void;
+  /** Stores exchanges at once (they are content-addressed, so storing is safe before the model is saved). */
+  addEvidence(exchanges: Exchange[]): Promise<void>;
+  /** Changed documents and removed ids since the last save, for a window that has just opened. */
+  pendingChanges(): ChangeEvent;
+  /** Listens for local changes, to pass them to other windows. */
+  onChange(listener: (event: ChangeEvent) => void): () => void;
+  importFiles(files: Array<{ path: string; json: unknown }>, name?: string): Promise<AppSummary>;
+  copyToBrowser(slug: string, name?: string): Promise<AppSummary>;
+  renameApp(slug: string, name: string): Promise<void>;
+  deleteApp(slug: string): Promise<void>;
+}
+
+/**
+ * Compiles the schemas an edit checks against, one document type per idle
+ * moment, so the first edit of a session shows its field errors at once
+ * (compiling takes about 150 ms; plan F7 allows 50 ms).
+ */
+function warmSchemas(graph: Graph): void {
+  const idle = (work: () => void) => ("requestIdleCallback" in globalThis ? requestIdleCallback(() => work()) : setTimeout(work, 50));
+  const bySchema = new Map<string, WasmsDocument>();
+  for (const { doc } of graph.documents.values()) if (!bySchema.has(doc.$schema)) bySchema.set(doc.$schema, doc);
+  const queue = [...bySchema.values()];
+  const next = () => {
+    const doc = queue.shift();
+    if (!doc) return;
+    validateDocument(doc);
+    idle(next);
+  };
+  idle(next);
+}
+
+const emptyValidation = (): Validation => ({ status: "idle", findings: [], byId: new Map(), counts: { error: 0, mapped: 0, "scan-ready": 0 } });
+
+function summarise(findings: LintFinding[]): Pick<Validation, "byId" | "counts"> {
+  const byId = new Map<string, LintFinding[]>();
+  const counts: Record<LintLevel, number> = { error: 0, mapped: 0, "scan-ready": 0 };
+  for (const f of findings) {
+    counts[f.level]++;
+    if (f.id) (byId.get(f.id) ?? byId.set(f.id, []).get(f.id)!).push(f);
+  }
+  return { byId, counts };
+}
+
+export function createExplorerStore(workspace: Workspace = defaultWorkspace()): StoreApi<ExplorerState> {
+  let validator: ValidationClient | undefined;
+  let loadToken = 0;
+  const listeners = new Set<(event: ChangeEvent) => void>();
+  const emit = (event: ChangeEvent) => listeners.forEach((l) => l(event));
+  const same = (a: WasmsDocument | null | undefined, b: WasmsDocument | null | undefined) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const fresh = () => ({ baseline: new Map<string, WasmsDocument | null>(), unsaved: new Set<string>(), schemaErrors: new Map<string, SchemaError[]>(), history: { undo: [], redo: [] }, saveStatus: "idle" as const, saveError: undefined });
+
+  return createStore<ExplorerState>()((set, get) => {
+    const onResult = (result: FromWorker) => {
+      if (result.type === "failed") set({ validation: { ...get().validation, status: "failed", message: result.message } });
+      else set({ validation: { status: "done", findings: result.findings, ...summarise(result.findings), ms: result.ms } });
+    };
+    const validation = () => (validator ??= new ValidationClient(onResult));
+
+    const toChanges = (docs: Map<string, WasmsDocument | null>) => {
+      const upsert: WasmsDocument[] = [];
+      const remove: string[] = [];
+      for (const [id, doc] of docs) if (doc) upsert.push(doc);
+      else remove.push(id);
+      return { upsert, remove };
+    };
+
+    /** Replaces documents in the graph, tracks what differs from the last save, and re-validates. */
+    const apply = (upsert: WasmsDocument[], remove: string[], label = "Change"): EditEntry => {
+      const app = get().app!;
+      const before = new Map<string, WasmsDocument | null>();
+      const after = new Map<string, WasmsDocument | null>();
+      const removed = new Set(remove);
+      const replaced = new Map(upsert.map((d) => [d.id, d]));
+      for (const id of [...replaced.keys(), ...removed]) before.set(id, (app.graph.get(id) as WasmsDocument | undefined) ?? null);
+      const docs: Array<Sourced<WasmsDocument>> = [];
+      for (const [id, entry] of app.graph.documents) {
+        if (removed.has(id)) continue;
+        const next = replaced.get(id);
+        docs.push(next ? { doc: next, source: entry.source } : entry);
+        replaced.delete(id);
+      }
+      for (const doc of replaced.values()) docs.push({ doc });
+      // Unchanged documents keep their references from the previous graph (documents are never mutated in place).
+      const graph = new Graph(docs, { reuse: app.graph });
+      const baseline = new Map(get().baseline);
+      const schemaErrors = new Map(get().schemaErrors);
+      for (const [id, prev] of before) {
+        const now = (graph.get(id) as WasmsDocument | undefined) ?? null;
+        after.set(id, now);
+        if (!baseline.has(id)) baseline.set(id, prev);
+        if (same(baseline.get(id), now)) baseline.delete(id);
+        const errors = now ? validateDocument(now).errors : [];
+        if (errors.length) schemaErrors.set(id, errors);
+        else schemaErrors.delete(id);
+      }
+      set({ app: { ...app, graph, problems: graph.problems }, baseline, unsaved: new Set(baseline.keys()), schemaErrors, validation: { ...get().validation, status: "running" } });
+      validation().change(upsert, remove);
+      return { label, before, after };
+    };
+
+    const locate = async (slug: string) => {
+      const backend = await workspace.locate(slug);
+      if (!backend) throw new Error(`There is no application named “${slug}”.`);
+      return backend;
+    };
+
+    return {
+      workspace,
+      apps: [],
+      appsStatus: "idle",
+      appStatus: "idle",
+      validation: emptyValidation(),
+      ...fresh(),
+
+      async refreshApps() {
+        set({ appsStatus: "loading" });
+        const apps = await workspace.listApps();
+        set({ apps, appsStatus: "ready" });
+        return apps;
+      },
+
+      async openApp(slug) {
+        if (get().app?.summary.slug === slug && get().appStatus === "ready") return;
+        const token = ++loadToken;
+        set({ appStatus: "loading", appError: undefined });
+        try {
+          const started = performance.now();
+          const backend = await locate(slug);
+          const loaded = await backend.loadApp(slug);
+          const graph = new Graph(loaded.documents);
+          if (token !== loadToken) return;
+          set({
+            app: { summary: loaded.summary, backend, graph, problems: graph.problems, evidence: loaded.evidence, loadMs: Math.round(performance.now() - started) },
+            appStatus: "ready",
+            ...fresh(),
+            validation: { ...emptyValidation(), status: "running" },
+          });
+          validation().load(
+            loaded.documents.map((d) => d.doc),
+            loaded.evidence,
+          );
+          if (!backend.readOnly) warmSchemas(graph);
+        } catch (err) {
+          if (token === loadToken) set({ appStatus: "error", appError: err instanceof Error ? err.message : String(err) });
+        }
+      },
+
+      closeApp() {
+        loadToken++;
+        validator?.cancel();
+        set({ app: undefined, appStatus: "idle", validation: emptyValidation(), ...fresh() });
+      },
+
+      applyChanges(upsert, remove = []) {
+        apply(upsert, remove);
+      },
+
+      edit(label, changes) {
+        const app = get().app;
+        if (!app) return false;
+        if (app.backend.readOnly) {
+          notify(`${app.backend.label} are read-only: make an editable copy first`);
+          return false;
+        }
+        const upsert = changes.upsert.filter((d) => !same(app.graph.get(d.id) as WasmsDocument | undefined, d));
+        const removed = changes.removed.filter((id) => app.graph.get(id));
+        if (!upsert.length && !removed.length) return false;
+        const entry = apply(upsert, removed, label);
+        set({ history: { undo: [...get().history.undo.slice(-199), entry], redo: [] } });
+        emit({ kind: "edit", label, upsert, remove: removed });
+        return true;
+      },
+
+      applyRemote(event) {
+        const app = get().app;
+        if (!app) return;
+        if (event.kind === "evidence") {
+          const added = (event.evidence ?? []).filter((h) => !app.evidence.includes(h));
+          if (!added.length) return;
+          set({ app: { ...app, evidence: [...app.evidence, ...added] } });
+          validation().change([], [], added);
+          return;
+        }
+        if (event.kind === "saved") {
+          const baseline = new Map(get().baseline);
+          for (const d of event.upsert) if (same(get().app!.graph.get(d.id) as WasmsDocument | undefined, d)) baseline.delete(d.id);
+          for (const id of event.remove) if (!get().app!.graph.get(id)) baseline.delete(id);
+          set({ baseline, unsaved: new Set(baseline.keys()) });
+          return;
+        }
+        const entry = apply(event.upsert, event.remove, event.label);
+        set({ history: { undo: [...get().history.undo.slice(-199), entry], redo: [] } });
+      },
+
+      undo() {
+        const { undo, redo } = get().history;
+        const entry = undo.at(-1);
+        if (!entry) return;
+        const { upsert, remove } = toChanges(entry.before);
+        apply(upsert, remove);
+        set({ history: { undo: undo.slice(0, -1), redo: [...redo, entry] } });
+        emit({ kind: "edit", label: `Undo ${entry.label}`, upsert, remove });
+        notify(`Undid ${entry.label}`);
+      },
+
+      redo() {
+        const { undo, redo } = get().history;
+        const entry = redo.at(-1);
+        if (!entry) return;
+        const { upsert, remove } = toChanges(entry.after);
+        apply(upsert, remove);
+        set({ history: { undo: [...undo, entry], redo: redo.slice(0, -1) } });
+        emit({ kind: "edit", label: `Redo ${entry.label}`, upsert, remove });
+        notify(`Redid ${entry.label}`);
+      },
+
+      async save() {
+        const { app, baseline, schemaErrors } = get();
+        if (!app || !baseline.size) return true;
+        const backend = app.backend;
+        if (backend.readOnly || !backend.saveDocuments || !backend.deleteDocuments) {
+          set({ saveStatus: "error", saveError: `${backend.label} are read-only.` });
+          return false;
+        }
+        // The server backend rejects schema-invalid documents (plan F4); the browser backend keeps to the same rule.
+        const invalid = [...baseline.keys()].filter((id) => schemaErrors.get(id)?.length);
+        if (invalid.length) {
+          set({ saveStatus: "error", saveError: `${invalid.length} changed ${invalid.length === 1 ? "document does" : "documents do"} not match the schema. Fix ${invalid.length === 1 ? "it" : "them"} before saving.` });
+          return false;
+        }
+        const upsert: WasmsDocument[] = [];
+        const remove: string[] = [];
+        for (const id of baseline.keys()) {
+          const doc = app.graph.get(id) as WasmsDocument | undefined;
+          if (doc) upsert.push(doc);
+          else remove.push(id);
+        }
+        set({ saveStatus: "saving", saveError: undefined });
+        try {
+          if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
+          if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
+        } catch (err) {
+          set({ saveStatus: "error", saveError: err instanceof Error ? err.message : String(err) });
+          return false;
+        }
+        // Edits made while saving stay unsaved.
+        const current = get().app!.graph;
+        const next = new Map(get().baseline);
+        for (const d of upsert) if (same(current.get(d.id) as WasmsDocument | undefined, d)) next.delete(d.id);
+        else next.set(d.id, d);
+        for (const id of remove) if (!current.get(id)) next.delete(id);
+        else next.set(id, null);
+        set({ baseline: next, unsaved: new Set(next.keys()), saveStatus: "idle" });
+        emit({ kind: "saved", label: "Save", upsert, remove });
+        notify(`Saved ${upsert.length + remove.length} ${upsert.length + remove.length === 1 ? "document" : "documents"}`);
+        void get().refreshApps();
+        return true;
+      },
+
+      discard() {
+        const { baseline } = get();
+        if (!baseline.size) return;
+        const { upsert, remove } = toChanges(baseline);
+        get().edit("Discard changes", { upsert, removed: remove });
+      },
+
+      async addEvidence(exchanges) {
+        const app = get().app;
+        if (!app?.backend.saveExchange) throw new Error(`${app?.backend.label ?? "This backend"} cannot store evidence.`);
+        const added: string[] = [];
+        for (const e of exchanges) {
+          await app.backend.saveExchange(app.summary.slug, e);
+          if (!app.evidence.includes(e.hash)) added.push(e.hash);
+        }
+        if (!added.length) return;
+        const latest = get().app!;
+        set({ app: { ...latest, evidence: [...latest.evidence, ...added] } });
+        validation().change([], [], added);
+        emit({ kind: "evidence", label: "Store evidence", upsert: [], remove: [], evidence: added });
+      },
+
+      pendingChanges() {
+        const { upsert, remove } = toChanges(new Map([...get().baseline.keys()].map((id) => [id, (get().app?.graph.get(id) as WasmsDocument | undefined) ?? null])));
+        return { kind: "edit", label: "Unsaved changes", upsert, remove };
+      },
+
+      onChange(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+
+
+      async importFiles(files, name) {
+        const input = classifyFiles(files);
+        if (!input.documents.length) throw new Error("None of the files is a WASMS document.");
+        const summary = await workspace.createApp({ ...input, name });
+        await get().refreshApps();
+        return summary;
+      },
+
+      async copyToBrowser(slug, name) {
+        const source = await locate(slug);
+        const loaded = await source.loadApp(slug);
+        const exchanges = (await Promise.all(loaded.evidence.map((h) => source.getExchange(slug, h)))).filter((e) => !!e);
+        // Wire records are reached through their exchanges' wireRef.
+        const wireRefs = [...new Set(exchanges.map((e) => e.wireRef).filter((r): r is string => !!r))];
+        const wires = (await Promise.all(wireRefs.map(async (ref) => ({ ref, wire: await source.getWire(slug, ref) }))))
+          .filter((w): w is { ref: string; wire: Record<string, unknown> } => !!w.wire)
+          .map(({ ref, wire }) => ({ ...wire, hash: ref }));
+        const summary = await workspace.createApp({ name: name ?? `${loaded.summary.name} (copy)`, documents: loaded.documents.map((d) => d.doc), exchanges, wires });
+        await get().refreshApps();
+        return summary;
+      },
+
+      async renameApp(slug, name) {
+        const backend = await locate(slug);
+        if (!backend.renameApp) throw new Error(`${backend.label} is read-only.`);
+        await backend.renameApp(slug, name);
+        await get().refreshApps();
+        const app = get().app;
+        if (app?.summary.slug !== slug) return;
+        // Rename in memory rather than reloading, which would drop unsaved edits. The stored
+        // Application document now has the new name, so the baseline gets it too.
+        const appId = app.graph.application?.id;
+        const summary = get().apps.find((a) => a.slug === slug) ?? { ...app.summary, name };
+        if (!appId) return set({ app: { ...app, summary } });
+        const renamed = { ...app.graph.get(appId)!, name } as WasmsDocument;
+        const graph = new Graph(
+          [...app.graph.documents.values()].map((e) => (e.doc.id === appId ? { doc: renamed, source: e.source } : e)),
+          { reuse: app.graph },
+        );
+        const baseline = new Map(get().baseline);
+        const saved = baseline.get(appId);
+        if (saved) {
+          baseline.set(appId, { ...saved, name } as WasmsDocument);
+          if (same(baseline.get(appId), renamed)) baseline.delete(appId);
+        }
+        set({ app: { ...app, summary, graph, problems: graph.problems }, baseline, unsaved: new Set(baseline.keys()) });
+        validation().change([renamed], []);
+      },
+
+      async deleteApp(slug) {
+        const backend = await locate(slug);
+        if (!backend.deleteApp) throw new Error(`${backend.label} is read-only.`);
+        await backend.deleteApp(slug);
+        if (get().app?.summary.slug === slug) get().closeApp();
+        await get().refreshApps();
+      },
+    };
+  });
+}
+
+let store = createExplorerStore();
+
+/** Replace the store, for tests and for the server backend's start-up (E3). */
+export function resetExplorerStore(next: StoreApi<ExplorerState>): void {
+  store = next;
+}
+
+export function explorerStore(): StoreApi<ExplorerState> {
+  return store;
+}
+
+export function useExplorer<T>(selector: (state: ExplorerState) => T): T {
+  return useStore(store, selector);
+}

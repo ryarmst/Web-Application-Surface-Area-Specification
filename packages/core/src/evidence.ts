@@ -2,6 +2,7 @@
 // (and redacted when the caller asks), addressed by sha256 of their canonical form.
 import { schemaUrl } from "./validate.js";
 import { canonicalJson } from "./signature.js";
+import type { ExpressionScope } from "./expressions.js";
 import type { Exchange, HarEntry, HarHeader } from "./types.js";
 
 export interface RetentionPolicy {
@@ -189,4 +190,65 @@ export async function toExchange(
   if (options.pinned) exchange.pinned = true;
   if (options.source) exchange.source = options.source;
   return exchange;
+}
+
+const cookiePairs = (header: string | undefined): Array<[string, string]> =>
+  (header ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part.includes("="))
+    .map((part) => [part.slice(0, part.indexOf("=")).trim(), part.slice(part.indexOf("=") + 1).trim()]);
+
+/** Header values by name. Repeated headers are joined with ", " (RFC 9110 5.3), except Set-Cookie, whose first value is kept. */
+function headerMap(headers: HarHeader[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { name, value } of headers) {
+    const key = Object.keys(out).find((k) => k.toLowerCase() === name.toLowerCase()) ?? name;
+    if (key in out) {
+      if (name.toLowerCase() !== "set-cookie") out[key] = `${out[key]}, ${value}`;
+    } else out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * The expression scope of a recorded exchange (docs/expressions.md): `$request`, `$response`,
+ * `$statusCode`, `$url` and `$method`, so Criteria can be tested against stored evidence.
+ */
+export function scopeFromExchange(entry: HarEntry): ExpressionScope {
+  const { request, response } = entry;
+  let url: URL | undefined;
+  try {
+    url = new URL(request.url);
+  } catch {
+    url = undefined;
+  }
+  const query: Record<string, string> = {};
+  for (const q of request.queryString ?? []) if (!(q.name in query)) query[q.name] = q.value;
+  if (url && !request.queryString?.length) for (const [k, v] of url.searchParams) if (!(k in query)) query[k] = v;
+  const requestCookies: Record<string, string> = {};
+  for (const c of request.cookies ?? []) requestCookies[c.name] = c.value;
+  if (!request.cookies?.length) for (const h of request.headers) if (h.name.toLowerCase() === "cookie") for (const [k, v] of cookiePairs(h.value)) requestCookies[k] ??= v;
+  const scope: ExpressionScope = {
+    request: {
+      method: request.method,
+      url: request.url,
+      path: url ? url.pathname : request.url,
+      body: request.postData?.text ?? "",
+      header: headerMap(request.headers),
+      cookie: requestCookies,
+      query,
+    },
+    url: request.url,
+    method: request.method,
+  };
+  if (response) {
+    const responseCookies: Record<string, string> = {};
+    for (const c of response.cookies ?? []) responseCookies[c.name] = c.value;
+    if (!response.cookies?.length)
+      for (const h of response.headers) if (h.name.toLowerCase() === "set-cookie") { const [pair] = cookiePairs(h.value); if (pair) responseCookies[pair[0]] ??= pair[1]; }
+    scope.response = { status: response.status, body: response.content?.text ?? "", header: headerMap(response.headers), cookie: responseCookies };
+    scope.statusCode = response.status;
+  }
+  return scope;
 }

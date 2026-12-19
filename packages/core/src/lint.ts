@@ -26,6 +26,7 @@ import type {
   WorkflowStep,
 } from "./types.js";
 import { validateDocument } from "./validate.js";
+import { walkModel } from "./walk.js";
 
 export type LintLevel = "error" | "mapped" | "scan-ready";
 
@@ -124,22 +125,8 @@ function vocabulary(name: string): { terms: Set<string>; aliases: Map<string, st
   return { terms, aliases };
 }
 
-/**
- * Keys whose values are recorded data, not model structure: the linter never
- * looks inside them, so an id-like string or an `expression` key in a literal
- * payload is left alone.
- */
 const EVIDENCE_HASH = /^sha256:[0-9a-f]{64}$/;
-
-const DATA_KEYS = new Set(["literal", "examples", "attributes", "extensions"]);
-
-function walk(value: unknown, path: string[], visit: (value: unknown, path: string[]) => void): void {
-  const key = path.at(-1);
-  if (key !== undefined && (DATA_KEYS.has(key) || key.startsWith("x-"))) return;
-  visit(value, path);
-  if (Array.isArray(value)) value.forEach((v, i) => walk(v, [...path, String(i)], visit));
-  else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, [...path, k], visit);
-}
+const walk = walkModel;
 
 /** Well-known credential formats, matched in every string outside recorded responses (WASMS-L019). */
 const SECRET_PATTERNS: Array<[string, RegExp]> = [

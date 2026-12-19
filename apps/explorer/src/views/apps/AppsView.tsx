@@ -1,0 +1,183 @@
+import { useRef, useState } from "react";
+import type { AppSummary } from "../../backends/types";
+import { appHref, navigate } from "../../routing";
+import { useExplorer } from "../../store/explorer";
+
+async function readFiles(files: FileList): Promise<Array<{ path: string; json: unknown }>> {
+  const out: Array<{ path: string; json: unknown }> = [];
+  for (const file of Array.from(files)) {
+    if (!file.name.endsWith(".json")) continue;
+    const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    try {
+      out.push({ path, json: JSON.parse(await file.text()) });
+    } catch {
+      throw new Error(`${path} is not valid JSON.`);
+    }
+  }
+  return out;
+}
+
+const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Server", bundled: "Example" };
+
+/**
+ * Application management (plan E0, completed in E3): list applications with
+ * their counts, import files into browser storage, copy, rename and delete.
+ */
+export function AppsView() {
+  const apps = useExplorer((s) => s.apps);
+  const workspace = useExplorer((s) => s.workspace);
+  const importFiles = useExplorer((s) => s.importFiles);
+  const copyToBrowser = useExplorer((s) => s.copyToBrowser);
+  const renameApp = useExplorer((s) => s.renameApp);
+  const deleteApp = useExplorer((s) => s.deleteApp);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string }>();
+  const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<string>();
+  const folderInput = useRef<HTMLInputElement>(null);
+  const filesInput = useRef<HTMLInputElement>(null);
+  const writable = workspace.writable;
+
+  const run = async (work: () => Promise<string | void>) => {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const text = await work();
+      if (text) setMessage({ kind: "ok", text });
+    } catch (err) {
+      setMessage({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onFiles = (files: FileList | null) => {
+    if (!files?.length) return;
+    void run(async () => {
+      const summary = await importFiles(await readFiles(files));
+      return `Imported ${summary.name}: ${summary.counts.documents} documents, ${summary.counts.evidence} exchanges.`;
+    });
+  };
+
+  return (
+    <section className="page apps-page" aria-label="Applications">
+      <header className="page-header">
+        <h1>Applications</h1>
+        <div className="actions">
+          <button className="btn primary" disabled={!writable || busy} onClick={() => folderInput.current?.click()}>
+            Import folder
+          </button>
+          <button className="btn" disabled={!writable || busy} onClick={() => filesInput.current?.click()}>
+            Import files
+          </button>
+          <input ref={folderInput} type="file" hidden multiple {...{ webkitdirectory: "" }} onChange={(e) => {
+              void onFiles(e.target.files);
+              // Clear, so choosing the same folder again still fires a change.
+              e.target.value = "";
+            }}
+            data-testid="import-folder"
+          />
+          <input ref={filesInput} type="file" hidden multiple accept="application/json,.json" onChange={(e) => {
+              void onFiles(e.target.files);
+              e.target.value = "";
+            }}
+            data-testid="import-files"
+          />
+        </div>
+      </header>
+      <p className="page-note">
+        {writable
+          ? "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an export folder (application.json and one folder per object type) or individual JSON files."
+          : "This page cannot store applications: browser storage is unavailable."}
+      </p>
+      {message && (
+        <p className={`notice ${message.kind === "error" ? "error" : "ok"}`} role={message.kind === "error" ? "alert" : "status"}>
+          {message.text}
+        </p>
+      )}
+      <table className="data-table apps-table">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Stored in</th>
+            <th scope="col" className="num">Documents</th>
+            <th scope="col" className="num">Interactions</th>
+            <th scope="col" className="num">States</th>
+            <th scope="col" className="num">Findings</th>
+            <th scope="col" className="num">Exchanges</th>
+            <th scope="col">Updated</th>
+            <th scope="col">
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {apps.map((a) => (
+            <tr key={a.slug} data-slug={a.slug}>
+              <td>
+                {renaming === a.slug ? (
+                  <form
+                    className="inline-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+                      if (name) void run(async () => renameApp(a.slug, name)).then(() => setRenaming(undefined));
+                    }}
+                  >
+                    <input name="name" defaultValue={a.name} aria-label="New name" autoFocus onKeyDown={(e) => e.key === "Escape" && setRenaming(undefined)} />
+                    <button className="btn small" type="submit">
+                      Save
+                    </button>
+                  </form>
+                ) : (
+                  <a href={appHref(a.slug, "surface")}>{a.name}</a>
+                )}
+                <small className="mono muted block">{a.slug}</small>
+              </td>
+              <td className="muted">{BACKEND_LABEL[a.backend]}</td>
+              <td className="num">{a.counts.documents}</td>
+              <td className="num">{a.counts.interactions}</td>
+              <td className="num">{a.counts.states}</td>
+              <td className="num">{a.counts.findings}</td>
+              <td className="num">{a.counts.evidence}</td>
+              <td className="muted mono">{a.updatedAt ? a.updatedAt.slice(0, 16).replace("T", " ") : "—"}</td>
+              <td className="row-actions">
+                <button className="btn small" onClick={() => navigate(appHref(a.slug, "surface"))}>
+                  Open
+                </button>
+                {writable && (
+                  <button
+                    className="btn small"
+                    disabled={busy}
+                    title="Make an editable copy in this browser"
+                    onClick={() => void run(async () => `Copied to ${(await copyToBrowser(a.slug)).name}.`)}
+                  >
+                    Copy
+                  </button>
+                )}
+                {!a.readOnly && (
+                  <>
+                    <button className="btn small" disabled={busy} onClick={() => setRenaming(a.slug)}>
+                      Rename
+                    </button>
+                    <button
+                      className="btn small danger"
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm(`Delete ${a.name} from this browser? This cannot be undone.`)) void run(async () => {
+                            await deleteApp(a.slug);
+                            return `Deleted ${a.name}.`;
+                          });
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}

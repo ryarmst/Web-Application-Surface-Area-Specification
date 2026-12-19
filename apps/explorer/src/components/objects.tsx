@@ -1,0 +1,43 @@
+import { typeOfId, type Graph } from "@wasms/core";
+import type { MouseEvent, ReactNode } from "react";
+import { TYPE_META } from "../design/objectTypes";
+import { nameOf } from "../model/describe";
+import { navigate, useRoute, withSelection } from "../routing";
+
+export function TypeIcon({ id, size = 14 }: { id: string; size?: number }) {
+  const type = typeOfId(id);
+  if (!type) return null;
+  const { icon: Icon, label } = TYPE_META[type];
+  return <Icon size={size} strokeWidth={1.75} className="type-icon" aria-label={label} />;
+}
+
+/** Selects an object, keeping the current view. */
+export function useSelect(): (id: string | undefined) => void {
+  const route = useRoute();
+  return (id) => navigate(withSelection(route, id), { replace: true });
+}
+
+/** A link to an object: icon and name; clicking selects it in the current view. */
+export function ObjectLink({ graph, id, children }: { graph: Graph; id: string; children?: ReactNode }) {
+  const route = useRoute();
+  const exists = graph.has(id);
+  const onClick = (event: MouseEvent) => {
+    event.preventDefault();
+    navigate(withSelection(route, id), { replace: true });
+  };
+  return (
+    <a href={withSelection(route, id)} onClick={onClick} className={`object-link${exists ? "" : " missing"}`} title={exists ? id : `${id} does not exist`}>
+      <TypeIcon id={id} />
+      <span>{children ?? (exists ? nameOf(graph, id) : id)}</span>
+    </a>
+  );
+}
+
+export function EmptyState({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}

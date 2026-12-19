@@ -1,10 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
-import "./styles.css";
+import App, { PopoutApp } from "./App";
+import "./design/fonts";
+import "./design/tokens.css";
+import "./design/base.css";
+import { isPopout } from "./shell/popout";
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const pane = isPopout();
+
+createRoot(document.getElementById("root")!).render(<StrictMode>{pane ? <PopoutApp pane={pane} /> : <App />}</StrictMode>);
