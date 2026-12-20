@@ -1,7 +1,7 @@
 import type { Graph } from "@wasms/core";
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type NodeMouseHandler } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Bookmark, Crosshair, Download, Maximize } from "lucide-react";
+import { Bookmark, Crosshair, Download, Maximize, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { actionsFor } from "../../actions/actions";
 import { openContextMenu } from "../../actions/ContextMenu";
@@ -20,6 +20,7 @@ import { LENSES, legendOf, lensColorVar, lensMarks, type LensId } from "./lenses
 import { focus as focusView, overview, type GraphViewModel } from "./model";
 import { NODE_TYPES, nodeTypeOf, type FlowNode } from "./nodes";
 import { authChain, dataFlow, sequence } from "./views";
+import { matchingInteractions, useInteractionFilter } from "../surface/shared";
 
 /** The graph's modes: the two drawings of the whole model, and three views of one object (plan 5.5). */
 type Mode = "overview" | "focus" | "sequence" | "chain" | "flow";
@@ -83,10 +84,31 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   }, [graph, focusId, depth, expanded, actors, callouts, seqId, chainId, flowId]);
 
   const cells = useMemo(() => (lens === "authorization" ? new Map(authzMatrix(graph).map((r) => [r.interaction.id, r.cells])) : undefined), [graph, lens]);
-  const marks = useMemo(
+  const lensed = useMemo(
     () => lensMarks(graph, view.nodes, { lens, stateId: lensState, workflowId: lensWorkflow, findings: validation.byId, analysis, cells }),
     [graph, view, lens, lensState, lensWorkflow, validation, analysis, cells],
   );
+
+  // The Interaction filter shared with the Surface Table: in the drawings of the whole model, Interactions
+  // it leaves out fade and closed Interfaces count their matches. Views of one object ignore it.
+  const [tableFilter, setTableFilter] = useInteractionFilter(slug);
+  const tableLayout = useLayout((s) => s.tables.interaction);
+  const filterable = mode === "overview" || mode === "focus";
+  const matches = useMemo(() => (filterable ? matchingInteractions(graph, validation.byId, tableFilter, tableLayout) : undefined), [filterable, graph, validation.byId, tableFilter, tableLayout]);
+  const marks = useMemo(() => {
+    if (!matches) return lensed;
+    const out = new Map(lensed);
+    for (const v of view.nodes) {
+      const mark = out.get(v.id);
+      if (v.type === "interaction" && !matches.has(v.id)) out.set(v.id, { ...mark, dim: true });
+      else if (v.type === "interface" && v.collapsed !== undefined) {
+        const all = graph.interactionsOf(v.id);
+        const n = all.filter((i) => matches.has(i.id)).length;
+        out.set(v.id, { ...mark, note: `${n} of ${all.length} match${mark?.note ? ` · ${mark.note}` : ""}`, ...(n === 0 ? { dim: true } : {}) });
+      }
+    }
+    return out;
+  }, [lensed, matches, view, graph]);
 
   // Layout in the worker; keep the last drawing until the new one is ready.
   const client = useMemo(() => new LayoutClient(), []);
@@ -460,6 +482,25 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
             </label>
             {lens === "authorization" && pick("As State", lensState, graph.states, (id) => setRoute({ as: id }))}
             {lens === "workflow" && pick("Workflow", lensWorkflow, graph.workflows, (id) => setRoute({ wf: id }))}
+            <input className="filter graph-filter" type="search" placeholder="Filter Interactions" aria-label="Filter Interactions" title="The same filter as the Surface Table's Interactions" value={tableFilter.text} onChange={(e) => setTableFilter({ ...tableFilter, text: e.target.value })} />
+            {matches && (
+              <>
+                <span className="muted mono" aria-live="polite">
+                  {matches.size} of {graph.interactions.length} match
+                </span>
+                {/* Column filters are set in the table; the search box clears only its own text. */}
+                {Object.values(tableFilter.columns).some(Boolean) && (
+                  <>
+                    <a className="chip" href={appHref(slug, "surface", [], { sel })} title="Column filters set in the Surface Table">
+                      {Object.values(tableFilter.columns).filter(Boolean).length} column filters
+                    </a>
+                    <button className="icon-btn" title="Clear the column filters" aria-label="Clear the column filters" onClick={() => setTableFilter({ ...tableFilter, columns: {} })}>
+                      <X size={14} />
+                    </button>
+                  </>
+                )}
+              </>
+            )}
           </>
         )}
         <span className="spacer" />

@@ -3288,3 +3288,11 @@ strong.fail {
   height: 10px;
   border-radius: 2px;
 }
+
+/* The graph's copy of the Surface Table's Interaction filter. */
+.view-header .graph-filter {
+  flex: 0 1 200px;
+  margin-left: 0;
+  min-width: 120px;
+  max-width: 220px;
+}

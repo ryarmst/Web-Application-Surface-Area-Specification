@@ -2,7 +2,7 @@
 
 Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0 to E5 built on branch `explorer-workbench` (2026-12-19 and 2026-12-20), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
 
-- The graph filters shared with the Surface Table, moved from E1 to E2, are still not built.
+- The graph filters shared with the Surface Table, moved from E1 to E2, were built after E5: the Surface Table's Interaction filter (free text, column filters and saved filters) is one filter per application, kept for the session. The graph's Overview and Focus have a box for its text; Interactions it leaves out fade, and closed Interfaces count their matches. Views of one object ignore it.
 - Quick capture opens with `Shift+N`, not `⌘⇧N`, because browsers reserve `Ctrl+Shift+N`.
 - Captured exchanges are stored as soon as the capture is made (they are content-addressed). Undoing a capture leaves an exchange that nothing refers to.
 - Saving is refused while any changed document fails its schema; the save reports which.

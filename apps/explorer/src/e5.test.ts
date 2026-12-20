@@ -2,6 +2,7 @@ import { ANALYSIS_RULES, Graph, LINT_RULES, OBJECT_TYPES, type AnalysisResult, t
 import ELK from "elkjs/lib/elk.bundled.js";
 import { TYPE_META } from "./design/objectTypes";
 import { activeAnalysis } from "./validation/active";
+import { matchingInteractions, sharedFilterStore } from "./views/surface/shared";
 import { describe, expect, it } from "vitest";
 import { BundledBackend } from "./backends/bundled";
 import { authzMatrix } from "./model/describe";
@@ -296,5 +297,25 @@ describe("active analysis results", () => {
     const validation = lensMarks(graph, view.nodes, { lens: "validation", findings: new Map(), analysis: [] });
     const collapsed = view.nodes.find((n) => n.type === "interface" && n.collapsed !== undefined)!;
     expect(validation.get(collapsed.id)).toEqual({ dim: true });
+  });
+});
+
+describe("the Interaction filter shared by the table and the graph (plan 5.3)", () => {
+  it("keeps the Interactions the table would show, and nothing when empty", async () => {
+    const graph = await graphOf("simple-spa");
+    const none = new Map();
+    expect(matchingInteractions(graph, none, { text: "", columns: {} }, undefined)).toBeUndefined();
+    expect([...matchingInteractions(graph, none, { text: "orders", columns: {} }, undefined)!].sort()).toEqual([GET_ORDER, CREATE_ORDER].sort());
+    expect([...matchingInteractions(graph, none, { text: "orders", columns: { method: "POST" } }, undefined)!]).toEqual([CREATE_ORDER]);
+    // Free text looks only at the columns the table shows, as the table does.
+    expect(matchingInteractions(graph, none, { text: "orders", columns: {} }, { columns: ["method"], widths: {} })!.size).toBe(0);
+  });
+
+  it("belongs to one application", () => {
+    sharedFilterStore.getState().set("simple-spa", { text: "orders", columns: {} });
+    const state = sharedFilterStore.getState();
+    expect(state.slug === "simple-spa" ? state.query.text : "").toBe("orders");
+    expect(state.slug === "graphql-api" ? state.query.text : "").toBe("");
+    sharedFilterStore.getState().set("simple-spa", { text: "", columns: {} });
   });
 });

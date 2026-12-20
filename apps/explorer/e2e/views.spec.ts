@@ -122,6 +122,23 @@ test.describe("graph views, lenses and the Glossary (plan E5)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("a filter set in the Surface Table fades the Interactions it leaves out in the graph, and back", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("./#/app/simple-spa/surface");
+    await page.getByRole("searchbox", { name: "Filter interactions" }).fill("orders");
+    await page.getByRole("link", { name: "Graph", exact: true }).click();
+    await settled(page);
+    await expect(page.getByRole("searchbox", { name: "Filter Interactions" })).toHaveValue("orders");
+    await expect(page.getByText("2 of 8 match")).toBeVisible();
+    await expect(page.locator(".gnode.operation.faded")).toHaveCount(6);
+    await page.getByRole("searchbox", { name: "Filter Interactions" }).fill("logout");
+    await expect(page.getByText("1 of 8 match")).toBeVisible();
+    await page.getByRole("link", { name: "Surface", exact: true }).click();
+    await expect(page.getByRole("searchbox", { name: "Filter interactions" })).toHaveValue("logout");
+    await expect(page.locator(".grid-body [role=row]")).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
   test("the Glossary search finds a rule by its details", async ({ page }) => {
     await page.goto("./#/glossary");
     const search = page.getByRole("searchbox", { name: "Search terms" });

@@ -9,6 +9,7 @@ import { useExplorer } from "../../store/explorer";
 import { useWritable } from "../../editors/fields";
 import { groupsOf } from "../../model/vocab";
 import { layoutStore, useLayout, type TableLayout } from "../../store/layout";
+import { useInteractionFilter, visibleColumnIds } from "./shared";
 import { HIDDEN_BY_DEFAULT, interactionColumns, interactionRows, objectColumns, objectRows, type Column, type Row } from "./columns";
 import { BulkBar } from "./BulkBar";
 import { DataGrid } from "./DataGrid";
@@ -46,11 +47,15 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
     return { rows: objectRows(graph, type), columns: objectColumns(graph, type, validation) };
   }, [graph, type, validation]);
 
-  const [query, setQuery] = useState<TableQuery>(EMPTY_QUERY);
+  // The Interaction filter is shared with the graph; other types keep theirs while their table is open.
+  const [shared, setShared] = useInteractionFilter(slug);
+  const [local, setLocal] = useState<TableQuery>(EMPTY_QUERY);
+  const query = type === "interaction" ? shared : local;
+  const setQuery = type === "interaction" ? setShared : setLocal;
   const writable = useWritable();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   useEffect(() => {
-    setQuery(EMPTY_QUERY);
+    setLocal(EMPTY_QUERY);
     setChecked(new Set());
   }, [type]);
   const onCheck = (ids: string[], on: boolean) =>
@@ -75,8 +80,7 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
 
   const layout: TableLayout = tables[type] ?? { columns: columns.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id), widths: {} };
   // Columns new since the layout was saved (a State added) are shown at the end of the State columns.
-  const known = new Set(Object.keys(layout.widths).concat(layout.columns));
-  const visibleIds = [...layout.columns.filter((id) => columns.some((c) => c.id === id)), ...columns.filter((c) => c.id.startsWith("state:") && !known.has(c.id) && tables[type]).map((c) => c.id)];
+  const visibleIds = visibleColumnIds(columns, tables[type]);
   const visibleKey = visibleIds.join();
   const visible = useMemo(() => visibleIds.map((id) => columns.find((c) => c.id === id)!), [columns, visibleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = useMemo(() => applyQuery(scoped, columns, query, visible), [scoped, columns, visible, query]);
