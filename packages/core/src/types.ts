@@ -17,7 +17,16 @@ export interface Provenance {
   source?: string;
   sourceRef?: string;
   evidence?: string[];
+  /** Other sources that recorded the same assertion independently (wasms verify counts them). */
+  corroboratedBy?: Corroboration[];
   notes?: string;
+}
+
+export interface Corroboration {
+  origin: Origin;
+  source: string;
+  sourceRef?: string;
+  evidence?: string[];
 }
 
 export interface DocumentBase {

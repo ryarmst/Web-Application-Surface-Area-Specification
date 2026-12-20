@@ -2,7 +2,7 @@
   "name": "@wasms/import",
   "version": "0.6.0",
   "private": true,
-  "description": "WASMS importers: HAR 1.2 and Burp Suite XML traffic into Interfaces, Interactions, States and Observations, as one changeset for a store or a folder.",
+  "description": "WASMS importers: HAR 1.2, Burp Suite XML and OpenAPI 3.0/3.1 into Interfaces, Interactions, States, Observations and Shapes, as one changeset for a store or a folder; OpenAPI export.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,7 +19,8 @@
   "dependencies": {
     "@wasms/core": "*",
     "@wasms/store": "*",
-    "@xmldom/xmldom": "^0.9.12"
+    "@xmldom/xmldom": "^0.9.12",
+    "yaml": "^2.8.1"
   },
   "engines": {
     "node": ">=22.13"

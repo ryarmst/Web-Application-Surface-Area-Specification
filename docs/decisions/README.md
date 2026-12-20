@@ -29,3 +29,4 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0023](0023-wire-evidence.md) | Wire records and batch timing beside HAR evidence |
 | [0024](0024-request-templates.md) | WASMS materialises engine-neutral request templates |
 | [0025](0025-portable-criteria-and-vectors.md) | A portable Criterion grammar and shared test vectors |
+| [0026](0026-offline-verification-and-write-rules.md) | Offline verification and provenance write rules |

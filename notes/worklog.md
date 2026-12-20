@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-20 | M5 S5: OpenAPI import and export (`wasms import openapi`, `wasms export openapi`), offline verification (`wasms verify`, `provenance.corroboratedBy`) and provenance write rules in the store (ADR 0026). Branch `claude/m5-openapi-e35fbc`. | (this commit) |
 | 2026-12-20 | M5 S3 and S4 merged into `m5-store`. | (this commit) |
 | 2026-12-20 | M5 S4: `@wasms/import` (HAR and Burp XML import, session attribution, re-import) and `wasms import`; quick-capture matching moved to `@wasms/core`; shopfront fixtures. | `02e2fb3` |
 | 2026-12-20 | M5 S3: evidence links (store schema 2), the retention policy and `wasms evidence purge`. | `286a071` |

@@ -3960,6 +3960,45 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "description": "Exchanges supporting the assertion.",
     "uniqueItems": true
    },
+   "corroboratedBy": {
+    "type": "array",
+    "description": "Other sources that recorded the same assertion independently, such as an OpenAPI import that documents an Interaction first seen in traffic, or a scan that confirms an import. Two independent sources verify an assertion (wasms verify); two language-model inferences are not independent.",
+    "items": {
+     "type": "object",
+     "properties": {
+      "origin": {
+       "type": "string",
+       "enum": [
+        "observed",
+        "documented",
+        "inferred",
+        "manual"
+       ]
+      },
+      "source": {
+       "type": "string",
+       "minLength": 1,
+       "description": "Tool or person, as in source above."
+      },
+      "sourceRef": {
+       "type": "string",
+       "minLength": 1
+      },
+      "evidence": {
+       "type": "array",
+       "items": {
+        "$ref": "../primitives/evidence-ref.json"
+       },
+       "uniqueItems": true
+      }
+     },
+     "required": [
+      "origin",
+      "source"
+     ],
+     "additionalProperties": false
+    }
+   },
    "notes": {
     "type": "string"
    }

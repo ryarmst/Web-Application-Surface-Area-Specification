@@ -51,6 +51,8 @@ await store.close();
 - **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced.
 - **The Application document** cannot be deleted, and an application holds exactly one.
 - Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.
+- **Provenance write rules** (`checkWriteRules`, [ADR 0026](../../docs/decisions/0026-offline-verification-and-write-rules.md)) apply to every document `apply` and `createApp` write, by the changeset's source. An `llm` write is refused when a fact it creates or changes is verified, whether by its own flag or one it inherits. A `scan` write may verify facts recorded before it, but not facts it creates. `manual`, `explorer`, `cli` and `import` writes may set `verified`.
+- **`verifyApp(store, slug, { dryRun?, pending?, meta? })`**, behind `wasms verify --app`, runs core's offline verification on the application's documents and stored exchanges, and writes what it marks as one changeset (source `cli`, tool `wasms verify`).
 
 ## Evidence and retention
 
