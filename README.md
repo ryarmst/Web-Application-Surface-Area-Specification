@@ -71,6 +71,7 @@ npx wasms serve my-workspace
 | [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, Criteria, computed functions, evidence, migration |
 | [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `analyze`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`, `store`) |
 | [packages/store/](packages/store/README.md) | `@wasms/store`: the SQLite model store, with changesets, document history, revert, evidence and lossless folder import and export (`wasms store`) |
+| [packages/import/](packages/import/README.md) | `@wasms/import`: HAR and Burp XML importers that turn captured traffic into a changeset (`wasms import`) |
 | [packages/rest-transformer/](packages/rest-transformer/README.md) | Builds copyable raw HTTP requests from `rest` and `document` Interactions |
 | [packages/materialize/](packages/materialize/README.md) | Turns Interactions into engine-neutral request templates with a locator for every value ([docs/materialization.md](docs/materialization.md)) |
 | [test-vectors/](test-vectors/README.md) | Language-neutral cases for Criteria, expressions, computed functions and evidence hashing |

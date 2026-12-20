@@ -8,6 +8,7 @@ export * from "./expressions.js";
 export * from "./criteria.js";
 export * from "./computed.js";
 export * from "./signature.js";
+export * from "./capture.js";
 export * from "./evidence.js";
 export * from "./lint.js";
 export * from "./analysis.js";

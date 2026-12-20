@@ -111,9 +111,11 @@ function segmentKind(segment: string): InferredSegment["kind"] | undefined {
   if (EMAIL.test(s)) return "email";
   // High-entropy mixed tokens: long, mixes letters and digits, no word-like structure.
   if (s.length >= 20 && /[0-9]/.test(s) && /[A-Za-z]/.test(s) && !/[-_.]{2,}/.test(s)) return "token";
-  // Short ids that join a prefix and digits with a separator, e.g. usr_1001 or ord-42.
-  // Without a separator (v10, sha256, base64, oauth20) the segment is a word, not an id.
+  // Short ids that join a prefix and digits with a separator, e.g. usr_1001 or ord-42, or a
+  // prefix and six or more letters and digits with at least one digit, e.g. ord_7c1f00a1 or
+  // cus_9fA2b3c. Without a separator (v10, sha256, base64, oauth20) the segment is a word, not an id.
   if (/^[A-Za-z]{1,6}[_-]\d{2,}$/.test(s)) return "token";
+  if (/^[A-Za-z]{1,6}[_-](?=[A-Za-z]*\d)[A-Za-z0-9]{6,}$/.test(s)) return "token";
   return undefined;
 }
 

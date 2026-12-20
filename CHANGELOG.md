@@ -81,6 +81,7 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 
 ### Store (M5, in progress)
 - New package `@wasms/store` and command `wasms store`: a SQLite store holding many applications. Every write is a changeset with its source and actor; each document has a revision history; changesets can be reverted, or held pending and then accepted or rejected. Folder import and export are lossless for the current state, and evidence and wire records are stored by hash ([packages/store/README.md](packages/store/README.md)).
+- New package `@wasms/import` and command `wasms import har|burp <file> --app <slug>`: HAR 1.2 and Burp XML traffic become Interfaces, Interactions with inferred path templates and inline Shapes, States attributed through session identifiers, and Observations with evidence, as one `import` changeset (or a folder with `--out`). Re-import adds evidence instead of duplicates ([packages/import/README.md](packages/import/README.md)). The explorer's quick-capture matching moved to `@wasms/core`, and `inferPathTemplate` recognises ids such as `ord_7c1f00a1`.
 
 ## Earlier versions
 

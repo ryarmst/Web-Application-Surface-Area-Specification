@@ -1,0 +1,285 @@
+import { gzipSync } from "node:zlib";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Graph, interactionSignature, lintGraph, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
+import { loadEvidence, loadFolder } from "@wasms/core/node";
+import { SqliteStore, type Store } from "@wasms/store";
+import { EXTENSION, ImportError, importIntoFolder, importIntoStore, mergeShapes, parseBurpXml, parseHar, planImport, rawToHarEntry, shapeOfValue, type ImportPlan } from "./index.js";
+
+const FIXTURES = fileURLToPath(new URL("../test/fixtures/", import.meta.url));
+const fixture = (name: string) => readFile(join(FIXTURES, name), "utf8");
+const session = async () => parseHar(await fixture("shopfront-session.har"));
+const revisit = async () => parseHar(await fixture("shopfront-revisit.har"));
+const burp = async () => parseBurpXml(await fixture("shopfront-burp.xml"));
+
+/** The documents after a plan: the earlier ones with the plan's documents in place. */
+function after(existing: WasmsDocument[], plan: ImportPlan): WasmsDocument[] {
+  const changed = new Map(plan.documents.map((d) => [d.id, d]));
+  return [...existing.map((d) => changed.get(d.id) ?? d), ...plan.documents.filter((d) => !existing.some((e) => e.id === d.id))];
+}
+
+const named = <T extends { name: string }>(docs: WasmsDocument[], name: string) => docs.find((d) => (d as unknown as T).name === name) as unknown as T | undefined;
+const interactions = (docs: WasmsDocument[]) => docs.filter((d) => d.id.startsWith("int_")) as Interaction[];
+const states = (docs: WasmsDocument[]) => docs.filter((d) => d.id.startsWith("st_")) as State[];
+const stateName = (docs: WasmsDocument[], id: string) => states(docs).find((s) => s.id === id)?.name;
+
+describe("parsers", () => {
+  it("read a HAR file and refuse what is not one", async () => {
+    const entries = await session();
+    expect(entries).toHaveLength(66);
+    expect(entries[0]!.request.url).toBe("http://127.0.0.1:8081/");
+    expect(() => parseHar("{}")).toThrow(ImportError);
+    expect(() => parseHar("not json")).toThrow(ImportError);
+    expect(() => parseHar('{"log":{"entries":[{"request":{}}]}}')).toThrow(/entry 0/);
+  });
+
+  it("read a Burp Suite XML export with base64 requests and responses", async () => {
+    const entries = await burp();
+    expect(entries.map((e) => `${e.request.method} ${new URL(e.request.url).pathname} ${e.response?.status}`)).toEqual([
+      "GET /api/orders 200",
+      "GET /api/orders/ord_9b22e0f3 200",
+      "GET /api/orders/ord_7c1f00a1 404",
+      "GET /api/orders/ord_7c1f00a1/invoice 200",
+      "POST /api/cart/coupon 422",
+      "GET /api/admin/users 403",
+    ]);
+    const coupon = entries[4]!;
+    expect(coupon.request.postData).toMatchObject({ mimeType: "application/json", text: '{"code":"STAFF50"}' });
+    expect(coupon.request.cookies?.map((c) => c.name)).toEqual(["sf_sid", "XSRF-TOKEN"]);
+    expect(coupon.response?.cookies?.map((c) => c.name)).toEqual(["sf_sid"]);
+    expect(JSON.parse(coupon.response!.content!.text!)).toEqual({ error: "invalid_coupon" });
+    expect(coupon.startedDateTime).toMatch(/^2026-12-20T/);
+    expect(() => parseBurpXml("<other/>")).toThrow(ImportError);
+  });
+
+  it("decode chunked and gzip bodies from raw HTTP", () => {
+    const body = gzipSync(Buffer.from('{"ok":true}'));
+    const chunked = Buffer.concat([Buffer.from(`${body.length.toString(16)}\r\n`), body, Buffer.from("\r\n0\r\n\r\n")]);
+    const response = Buffer.concat([Buffer.from("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n"), chunked]);
+    const entry = rawToHarEntry(Buffer.from("POST /x?a=1 HTTP/1.1\r\nHost: h.test\r\nContent-Type: text/plain\r\n\r\nhi"), response, { protocol: "https", host: "h.test", port: "443" });
+    expect(entry.request.url).toBe("https://h.test/x?a=1");
+    expect(entry.request.postData?.text).toBe("hi");
+    expect(entry.response?.content?.text).toBe('{"ok":true}');
+  });
+});
+
+describe("shapes", () => {
+  it("merge samples: missing members are optional, nulls nullable, numbers widen", () => {
+    const merged = mergeShapes(shapeOfValue({ a: 1, b: null, c: "x" }), shapeOfValue({ a: 1.5, b: "s" }));
+    expect(merged).toEqual({
+      kind: "json-object",
+      properties: [
+        { key: "a", shape: { kind: "number" } },
+        { key: "b", shape: { kind: "string" }, presence: "nullable" },
+        { key: "c", shape: { kind: "string" }, presence: "optional" },
+      ],
+    });
+    expect(shapeOfValue([{ x: 1 }, { y: true }])).toEqual({
+      kind: "json-array",
+      items: { shape: { kind: "json-object", properties: [{ key: "x", shape: { kind: "integer" }, presence: "optional" }, { key: "y", shape: { kind: "boolean" }, presence: "optional" }] } },
+    });
+  });
+});
+
+describe("planImport on a shopfront capture", () => {
+  let plan: ImportPlan;
+  let docs: WasmsDocument[];
+  beforeEach(async () => {
+    plan = await planImport([], await session(), { format: "har", slug: "shopfront", sourceRef: "shopfront-session.har" });
+    docs = plan.documents;
+  });
+
+  it("skips static assets and keeps one exchange per request", () => {
+    expect(plan.report).toMatchObject({ entries: 66, imported: 59, skipped: { static: 7, other: 0 }, exchanges: 59, unattributed: 0 });
+    expect(plan.exchanges.every((e) => !/\/(static|uploads)\//.test(e.entry.request.url))).toBe(true);
+    expect(plan.exchanges.every((e) => !e.redactions)).toBe(true);
+  });
+
+  it("infers the session cookie, its rotation and the CSRF companion token", () => {
+    const [scheme, ...others] = docs.filter((d) => d.id.startsWith("auth_")) as AuthScheme[];
+    expect(others).toHaveLength(0);
+    expect(scheme).toMatchObject({
+      type: "session-cookie",
+      sessionIdentifiers: [{ location: "cookie", name: "sf_sid", rotation: "per-response" }],
+      companionTokens: [{ name: "XSRF-TOKEN", issuedIn: { location: "cookie", name: "XSRF-TOKEN" }, sendAs: { location: "header", name: "X-XSRF-TOKEN" } }],
+      unauthenticatedSignature: [{ condition: "$statusCode == 401" }],
+    });
+  });
+
+  it("attributes requests to Anonymous and to each user who signed in, following session rotation", () => {
+    expect(states(docs).map((s) => s.name).sort()).toEqual(["Anonymous", "alice@shop.test", "bob@shop.test"]);
+    expect(plan.report.byState).toEqual({ Anonymous: 20, "alice@shop.test": 26, "bob@shop.test": 13 });
+    const alice = states(docs).find((s) => s.name === "alice@shop.test")!;
+    expect(alice.principalRef).toMatch(/^prn_/);
+    const hashes = (alice.extensions?.[EXTENSION] as { sessionHashes: string[] }).sessionHashes;
+    expect(hashes.length).toBeGreaterThan(5);
+    expect(hashes.every((h) => /^sha256:[0-9a-f]{64}$/.test(h))).toBe(true);
+    // Raw session values never reach the documents.
+    const sid = plan.exchanges.flatMap((e) => e.entry.request.cookies ?? []).find((c) => c.name === "sf_sid")!.value;
+    expect(JSON.stringify(docs)).not.toContain(sid);
+  });
+
+  it("groups requests into Interfaces and Interactions with inferred path templates", () => {
+    const ifaces = docs.filter((d) => d.id.startsWith("ifc_")) as Interface[];
+    expect(ifaces.map((i) => i.protocol).sort()).toEqual(["document", "rest"]);
+    const names = interactions(docs).map((i) => i.name);
+    expect(names).toEqual(expect.arrayContaining(["GET /api/orders/{orderId}", "GET /api/orders/{orderId}/invoice", "GET /orders/{orderId}", "POST /api/products/{productId}/reviews", "GET /cart", "GET /api/cart"]));
+    expect(names.filter((n) => n.startsWith("GET /api/orders/{orderId}"))).toHaveLength(2);
+    // One Interaction per signature on each Interface.
+    for (const iface of ifaces) {
+      const sigs = interactions(docs).filter((i) => i.interfaceRef === iface.id).map((i) => interactionSignature(i));
+      expect(new Set(sigs).size).toBe(sigs.length);
+    }
+    const products = named<Interaction>(docs, "GET /api/products")!;
+    const params = (products.representation as { parameters: Array<{ name: string; presence?: string; shape?: { kind: string; encodings?: string[] } }> }).parameters;
+    expect(params.find((p) => p.name === "filter")?.shape).toMatchObject({ kind: "json-object", encodings: ["base64"] });
+    expect(params.find((p) => p.name === "cursor")?.presence).toBe("optional");
+    const avatar = named<Interaction>(docs, "POST /api/me/avatar")!;
+    expect(avatar.representation).toMatchObject({ requestContentType: "multipart/form-data", parameters: [{ name: "avatar", in: "body", shape: { kind: "binary", contentType: "image/svg+xml" } }] });
+  });
+
+  it("records Observations with dispositions, response Shapes and evidence", () => {
+    const order = named<Interaction>(docs, "GET /api/orders/{orderId}")!;
+    const byState = Object.fromEntries((order.observations ?? []).map((o) => [`${stateName(docs, o.stateRef)} ${o.response?.status}`, o]));
+    expect(Object.keys(byState).sort()).toEqual(["alice@shop.test 200", "bob@shop.test 200", "bob@shop.test 404"]);
+    const other = byState["bob@shop.test 404"]!;
+    expect(other).toMatchObject({ disposition: "not-found", inputs: [{ parameter: "orderId", literal: "ord_7c1f00a1" }], provenance: { origin: "observed", verified: false } });
+    expect(other.evidence).toHaveLength(1);
+    expect(byState["alice@shop.test 200"]!.response?.body?.shape).toMatchObject({ kind: "json-object" });
+    const cart = named<Interaction>(docs, "GET /cart")!;
+    expect(cart.observations?.find((o) => stateName(docs, o.stateRef) === "Anonymous")).toMatchObject({ disposition: "unauthenticated", response: { status: 302, redirectLocation: "/login?next=%2Fcart" } });
+    const login = named<Interaction>(docs, "POST /api/session")!;
+    const inputs = login.observations!.flatMap((o) => o.inputs ?? []);
+    expect(inputs.some((i) => i.parameter === "email")).toBe(true);
+    expect(inputs.some((i) => i.parameter === "password")).toBe(false);
+    const hashes = new Set(plan.exchanges.map((e) => e.hash));
+    for (const i of interactions(docs)) for (const o of i.observations ?? []) for (const e of o.evidence ?? []) expect(hashes.has(e.ref)).toBe(true);
+  });
+
+  it("lints without errors", () => {
+    const findings = lintGraph(new Graph(docs), { level: "mapped", evidence: new Set(plan.exchanges.map((e) => e.hash)) });
+    expect(findings.filter((f) => f.level === "error")).toEqual([]);
+    expect([...new Set(findings.map((f) => f.rule))].sort()).toEqual(["WASMS-L101", "WASMS-L107"]);
+  });
+
+  it("changes nothing when the same capture is imported again", async () => {
+    const again = await planImport(docs, await session(), { format: "har" });
+    expect(again.documents).toEqual([]);
+    expect(again.report.observations).toEqual({ created: 0, updated: 0, unchanged: plan.report.observations.created });
+  });
+
+  it("matches overlapping traffic to existing Interactions and adds evidence", async () => {
+    const next = await planImport(docs, await revisit(), { format: "har" });
+    const merged = after(docs, next);
+    expect(next.report.unattributed).toBe(0);
+    // Every request in the revisit fits an Interaction from the first capture; GET /api/products/{productId} came from Bob's 404.
+    expect(next.report.created).toEqual({});
+    expect(interactions(merged).length).toBe(interactions(docs).length);
+    expect(named<Interaction>(merged, "GET /api/products/{productId}")!.observations!.map((o) => `${stateName(merged, o.stateRef)} ${o.disposition}`)).toEqual(["bob@shop.test not-found", "alice@shop.test allowed"]);
+    const mine = named<Interaction>(merged, "GET /api/orders")!.observations!;
+    const aliceObs = mine.find((o) => stateName(merged, o.stateRef) === "alice@shop.test")!;
+    expect(aliceObs.evidence?.map((e) => e.role)).toEqual(["first", "latest"]);
+    expect(mine.find((o) => stateName(merged, o.stateRef) === "Anonymous")).toMatchObject({ disposition: "unauthenticated" });
+    expect(lintGraph(new Graph(merged), { level: "error", evidence: new Set([...plan.exchanges, ...next.exchanges].map((e) => e.hash)) })).toEqual([]);
+  });
+
+  it("attributes a later capture without a sign-in through the stored session hashes", async () => {
+    const next = await planImport(docs, await burp(), { format: "burp" });
+    expect(next.report.byState).toEqual({ "bob@shop.test": 6 });
+    expect(next.report.created).toEqual({});
+    // Each of Bob's requests fits one of his Observations; the Burp exchanges become their latest evidence.
+    expect(next.report.observations).toEqual({ created: 0, updated: 6, unchanged: 0 });
+  });
+});
+
+describe("planImport edge cases", () => {
+  it("puts sessions it cannot attribute in an Unattributed State", async () => {
+    const plan = await planImport([], await burp(), { format: "burp", name: "Shopfront" });
+    expect(plan.report.byState).toEqual({ Unattributed: 6 });
+    expect(named<State>(plan.documents, "Unattributed")!.extensions).toBeUndefined();
+    expect(plan.documents.find((d) => d.id.startsWith("app_"))).toMatchObject({ name: "Shopfront" });
+  });
+
+  it("keeps static assets when asked", async () => {
+    const plan = await planImport([], await session(), { format: "har", keepStatic: true });
+    expect(plan.report.skipped.static).toBe(0);
+    expect(plan.report.imported).toBe(66);
+  });
+
+  it("uses an existing model's Target Scopes, Interactions and Auth Schemes", async () => {
+    const base = await planImport([], await session(), { format: "har" });
+    const me = named<Interaction>(base.documents, "GET /api/me")!;
+    const existing = base.documents.filter((d) => d.id !== me.id).map((d) => structuredClone(d));
+    const order = named<Interaction>(existing, "GET /api/orders/{orderId}")!;
+    (order.representation as { path: string }).path = "/orders/{id}";
+    (order.representation as { parameters: Array<{ name: string }> }).parameters[0]!.name = "id";
+    const next = await planImport(existing, await revisit(), { format: "har" });
+    expect(next.report.created).toEqual({ interaction: 1 });
+    expect(named<Interaction>(next.documents, "GET /api/me")!.id).not.toBe(me.id);
+    expect(next.documents.some((d) => d.id === order.id)).toBe(true);
+    expect(next.documents.filter((d) => d.id.startsWith("auth_") || d.id.startsWith("tgt_"))).toEqual([]);
+  });
+
+  it("attributes HTTP Basic requests to the user they name", async () => {
+    const entry = (path: string, auth?: string): HarEntry => ({
+      startedDateTime: "2026-12-20T10:00:00.000Z",
+      request: { method: "GET", url: `https://basic.test${path}`, headers: auth ? [{ name: "Authorization", value: `Basic ${Buffer.from(auth).toString("base64")}` }] : [] },
+      response: { status: auth ? 200 : 401, headers: [{ name: "Content-Type", value: "application/json" }], content: { mimeType: "application/json", text: "{}" } },
+    });
+    const plan = await planImport([], [entry("/api/me", "carol:pw"), entry("/api/me")], { format: "har" });
+    expect(plan.report.byState).toEqual({ carol: 1, Anonymous: 1 });
+    expect(plan.documents.find((d) => d.id.startsWith("auth_"))).toMatchObject({ type: "basic" });
+  });
+});
+
+describe("applying an import", () => {
+  let dir: string;
+  let store: Store;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "wasms-import-"));
+    store = await SqliteStore.open(join(dir, "store"));
+  });
+  afterEach(async () => {
+    await store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("creates an application in a store as one import changeset, and re-import adds nothing", async () => {
+    const first = await importIntoStore(store, "shopfront", await session(), { format: "har", actor: "tester", sourceRef: "shopfront-session.har" });
+    expect(first.createdApp).toBe(true);
+    expect(first.changeset).toMatchObject({ source: "import", tool: "wasms import har", actor: "tester", status: "applied" });
+    const app = (await store.getApp("shopfront"))!;
+    expect(app.counts).toMatchObject({ interactions: 32, states: 3, evidence: 59 });
+    const again = await importIntoStore(store, "shopfront", await session(), { format: "har" });
+    expect(again.changeset).toBeUndefined();
+    expect((await store.getApp("shopfront"))!.counts).toEqual(app.counts);
+    const more = await importIntoStore(store, "shopfront", await revisit(), { format: "har" });
+    expect(more.changeset).toMatchObject({ status: "applied" });
+    expect((await store.getApp("shopfront"))!.counts).toMatchObject({ interactions: 32, evidence: 59 + 11 });
+  });
+
+  it("holds an import for review with pending", async () => {
+    const result = await importIntoStore(store, "shopfront", await session(), { format: "har", pending: true });
+    expect(result.changeset?.status).toBe("pending");
+    expect((await store.getApp("shopfront"))!.counts).toMatchObject({ interactions: 0, pending: 1 });
+    await store.acceptChangeset(result.changeset!.id);
+    expect((await store.getApp("shopfront"))!.counts.interactions).toBe(32);
+  });
+
+  it("writes and updates an application folder", async () => {
+    const out = join(dir, "shopfront");
+    const first = await importIntoFolder(out, await session(), { format: "har" });
+    expect(first.written).toContain("application.json");
+    const { graph } = await loadFolder(out);
+    const evidence = await loadEvidence(out);
+    expect(evidence.size).toBe(59);
+    expect(lintGraph(graph, { level: "error", evidence: new Set(evidence.keys()) })).toEqual([]);
+    expect((await importIntoFolder(out, await session(), { format: "har" })).written).toEqual([]);
+    const next = await importIntoFolder(out, await revisit(), { format: "har" });
+    expect(next.report.observations.updated).toBeGreaterThan(0);
+    expect((await loadEvidence(out)).size).toBe(59 + 11);
+  });
+});

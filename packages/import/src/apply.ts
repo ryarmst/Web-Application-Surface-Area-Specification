@@ -1,0 +1,100 @@
+// Applies an import plan: to a store as one `import` changeset, or to a plain
+// application folder when there is no store.
+import { readFile, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { Graph, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
+import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
+import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
+import { ImportError, parseHar } from "./har.js";
+import { parseBurpXml } from "./burp.js";
+import { planImport, type ImportFormat, type ImportReport, type PlanOptions } from "./plan.js";
+
+/** Reads a capture file as HAR entries. */
+export async function readCapture(file: string, format: ImportFormat): Promise<HarEntry[]> {
+  const text = await readFile(file, "utf8");
+  return format === "har" ? parseHar(text) : parseBurpXml(text);
+}
+
+export interface ImportCommonOptions extends Omit<PlanOptions, "format" | "slug"> {
+  /** Actor and message recorded on the changeset. */
+  actor?: string;
+  message?: string;
+}
+
+export interface StoreImportResult {
+  report: ImportReport;
+  /** Absent when the store already held everything the capture shows. */
+  changeset?: ApplyResult["changeset"];
+  /** The application did not exist and was created. */
+  createdApp: boolean;
+}
+
+/**
+ * Imports traffic into an application in a store. Documents go in one changeset
+ * with source `import`; with `pending` it waits in the review queue. Exchanges are
+ * stored at once: the store keeps evidence outside changesets.
+ */
+export async function importIntoStore(
+  store: Store,
+  slug: string,
+  entries: HarEntry[],
+  options: ImportCommonOptions & { format: ImportFormat; pending?: boolean },
+): Promise<StoreImportResult> {
+  const app = await store.getApp(slug);
+  const existing: WasmsDocument[] = app ? (await store.listDocuments(slug)).map((d) => d.document) : [];
+  const plan = await planImport(existing, entries, { ...options, slug });
+  const meta: ChangeMeta = {
+    source: "import",
+    tool: `wasms import ${options.format}`,
+    ...(options.actor ? { actor: options.actor } : {}),
+    message: options.message ?? `Import ${options.sourceRef ?? options.format} (${plan.report.imported} requests)`,
+  };
+  if (!plan.documents.length && !plan.exchanges.length) return { report: plan.report, createdApp: false };
+  if (!app) {
+    const application = plan.documents.find((d) => d.id.startsWith("app_"));
+    if (!application) throw new ImportError("the plan has no Application for a new application");
+    if (!options.pending) {
+      const { changeset } = await store.createApp(slug, { documents: plan.documents, exchanges: plan.exchanges }, meta);
+      return { report: plan.report, changeset, createdApp: true };
+    }
+    // A store creates an application with a changeset that is applied at once, so a pending
+    // import into a new application creates it from the Application alone and queues the rest.
+    await store.createApp(slug, { documents: [application] }, { ...meta, message: `Create ${slug} for a pending import` });
+    for (const e of plan.exchanges) await store.putExchange(slug, e);
+    const rest = plan.documents.filter((d) => d !== application);
+    const result = await store.apply(slug, { put: rest }, meta, { pending: true });
+    return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
+  }
+  for (const e of plan.exchanges) await store.putExchange(slug, e);
+  const result = plan.documents.length ? await store.apply(slug, { put: plan.documents }, meta, { pending: !!options.pending }) : { unchanged: 0 };
+  return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
+}
+
+export interface FolderImportResult {
+  report: ImportReport;
+  /** Files written, relative to the folder. */
+  written: string[];
+}
+
+/** Imports traffic into an application folder, creating it when it does not exist. */
+export async function importIntoFolder(dir: string, entries: HarEntry[], options: ImportCommonOptions & { format: ImportFormat; slug?: string }): Promise<FolderImportResult> {
+  const exists = await stat(join(dir, "application.json")).then(
+    () => true,
+    () => false,
+  );
+  let existing: WasmsDocument[] = [];
+  let evidence = new Map<string, Exchange>();
+  if (exists) {
+    const { graph, problems } = await loadFolder(dir);
+    const all = [...problems, ...graph.problems];
+    if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
+    existing = graph.all();
+    evidence = await loadEvidence(dir);
+  }
+  const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(dir) });
+  if (!plan.documents.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
+  const changed = new Map(plan.documents.map((d) => [d.id, d]));
+  const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
+  const written = await writeFolder(graph, dir, { exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
+  return { report: plan.report, written };
+}
