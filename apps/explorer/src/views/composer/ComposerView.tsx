@@ -1,9 +1,11 @@
-import { expressionsIn, type ExpressionScope, type Graph, type HttpParameter, type ParsedExpression, type RestRepresentation, type ShapeDocument, type State } from "@wasms/core";
-import { transformHttpRequest, type JsonValue } from "@wasms/rest-transformer";
+import { expressionsIn, type ExpressionScope, type Graph, type ParsedExpression, type State } from "@wasms/core";
+import type { JsonValue } from "@wasms/rest-transformer";
 import { useEffect, useMemo, useState } from "react";
+import { notify } from "../../actions/notice";
 import { EmptyState } from "../../components/objects";
 import { interactionSummary } from "../../model/describe";
 import { appHref, navigate } from "../../routing";
+import { COMPOSABLE, composeRequest } from "./compose";
 
 function parseInputValue(value: string, kind?: string): JsonValue {
   if (kind === "integer" || kind === "number") {
@@ -29,17 +31,18 @@ function setScopeValue(scope: ExpressionScope, e: ParsedExpression, value: strin
 }
 
 /**
- * Builds the raw HTTP request for an Interaction, Observation and State. The
- * Interaction and Observation are part of the route. Ryan reviews this view
- * separately; E4 adds GraphQL and SOAP through @wasms/materialize (plan 8).
+ * Builds the raw HTTP request for an Interaction, Observation and State: REST
+ * and document Interactions through @wasms/rest-transformer, GraphQL and SOAP
+ * through @wasms/materialize (plan 8). The Interaction and Observation are part of the route.
  */
 export default function ComposerView({ graph, slug, interactionId, observationId, sel }: { graph: Graph; slug: string; interactionId?: string; observationId?: string; sel?: string }) {
-  const interactions = graph.interactions.filter(({ protocol }) => protocol === "rest" || protocol === "document");
+  const interactions = graph.interactions.filter(({ protocol }) => COMPOSABLE.has(protocol));
   // With no Interaction in the route, follow the selection when it is one.
   const fromSelection = sel ? (graph.observation(sel)?.interaction.id ?? sel) : undefined;
   const interaction = interactions.find((i) => i.id === (interactionId ?? fromSelection)) ?? interactions[0];
   const observations = interaction?.observations ?? [];
-  const observation = observations.find(({ id }) => id === observationId);
+  // An Observation in the selection counts as one in the route.
+  const observation = observations.find(({ id }) => id === (observationId ?? sel));
   const [stateId, setStateId] = useState(observation?.stateRef ?? graph.states[0]?.id ?? "");
   const [values, setValues] = useState<Record<string, JsonValue>>({});
   const [scopeValues, setScopeValues] = useState<Record<string, string>>({});
@@ -55,8 +58,6 @@ export default function ComposerView({ graph, slug, interactionId, observationId
     if (observation) setStateId(observation.stateRef);
   }, [observation?.id]);
 
-  const iface = interaction ? graph.interfaceOf(interaction) : undefined;
-  const target = iface ? graph.targetScopeOf(iface) : undefined;
   const state = graph.get(stateId) as State | undefined;
 
   // Every expression the request needs, so the tester can supply test values.
@@ -81,15 +82,28 @@ export default function ComposerView({ graph, slug, interactionId, observationId
   }, [expressions, scopeValues]);
 
   const result = useMemo(() => {
-    if (!interaction || !target) return undefined;
-    return transformHttpRequest({ targetScope: target, interaction, observation, state, principals: graph.principals, values, scope });
-  }, [interaction, observation, state, target, values, scope, graph]);
+    if (!interaction) return undefined;
+    try {
+      return composeRequest(graph, { interaction, observationId: observation?.id, stateId: state?.id, values, scope });
+    } catch (err) {
+      return err instanceof Error ? err : new Error(String(err));
+    }
+  }, [interaction, observation, state, values, scope, graph]);
+  const request = result instanceof Error ? undefined : result;
 
-  useEffect(() => setEditedRaw(result?.request.raw ?? ""), [result?.request.raw]);
+  useEffect(() => setEditedRaw(request?.raw ?? ""), [request?.raw]);
 
-  if (!interaction || !target) return <EmptyState>This application has no REST or document Interactions to compose.</EmptyState>;
-  const parameters = ((interaction.representation as RestRepresentation).parameters ?? []) as HttpParameter[];
-  const kindOf = (p: HttpParameter) => p.shape?.kind ?? (p.shapeRef ? (graph.get(p.shapeRef) as ShapeDocument | undefined)?.kind : undefined);
+  if (!interaction) return <EmptyState>This application has no Interactions the composer can build.</EmptyState>;
+  if (!request && !(result instanceof Error)) return <EmptyState>{interaction.name} has no Target Scope with a base URL, so there is no request to build.</EmptyState>;
+  const parameters = request?.parameters ?? [];
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      notify(`Copied ${what}`);
+    } catch {
+      notify(`Could not copy ${what}`);
+    }
+  };
 
   return (
     <section className="view composer-view" aria-label="Request composer">
@@ -150,18 +164,18 @@ export default function ComposerView({ graph, slug, interactionId, observationId
             <legend>Parameter overrides</legend>
             {parameters.length === 0 && <p className="muted">No parameters.</p>}
             {parameters.map((parameter) => (
-              <label key={`${parameter.in}:${parameter.name}`}>
+              <label key={`${parameter.where}:${parameter.name}`}>
                 <span>
-                  {parameter.name} <span className="muted mono">{parameter.in}</span>
+                  {parameter.name} <span className="muted mono">{parameter.where}</span>
                 </span>
                 <input
                   value={String(values[parameter.name] ?? "")}
-                  placeholder={parameter.presence === "required" ? "Required unless the Observation supplies it" : "Optional override"}
+                  placeholder={parameter.required ? "Required unless the Observation supplies it" : "Optional override"}
                   onChange={(event) =>
                     setValues((current) => {
                       const next = { ...current };
                       if (event.target.value === "") delete next[parameter.name];
-                      else next[parameter.name] = parseInputValue(event.target.value, kindOf(parameter));
+                      else next[parameter.name] = parseInputValue(event.target.value, parameter.kind);
                       return next;
                     })
                   }
@@ -171,25 +185,33 @@ export default function ComposerView({ graph, slug, interactionId, observationId
           </fieldset>
         </form>
         <div className="composer-output">
+          {result instanceof Error && (
+            <p className="notice error" role="alert">
+              The request could not be built: {result.message}
+            </p>
+          )}
           <div className="request-line">
-            <span className="badge method">{result?.request.method}</span>
-            <code className="request-url">{result?.request.url}</code>
-            <button className="btn" onClick={() => navigator.clipboard.writeText(editedRaw)}>
+            {request && <span className="badge method">{request.method}</span>}
+            <code className="request-url">{request?.url}</code>
+            <button className="btn" disabled={!request} onClick={() => void copy(editedRaw, "raw HTTP")}>
               Copy raw HTTP
             </button>
+            <button className="btn" disabled={!request} title="The request as built from the model; edits to the raw text are not included" onClick={() => request && void copy(request.curl, "cURL command")}>
+              Copy as cURL
+            </button>
           </div>
-          {(result?.unresolved.length ?? 0) > 0 && (
+          {(request?.unresolved.length ?? 0) > 0 && (
             <div className="notice warn">
-              <strong>{result?.unresolved.length} unresolved value(s)</strong>
-              {result?.unresolved.map((item, index) => (
-                <p key={`${item.code}-${item.target}-${index}`}>{item.message}</p>
+              <strong>{request?.unresolved.length} unresolved value(s)</strong>
+              {request?.unresolved.map((message, index) => (
+                <p key={index}>{message}</p>
               ))}
             </div>
           )}
-          {(result?.diagnostics.length ?? 0) > 0 && (
+          {(request?.diagnostics.length ?? 0) > 0 && (
             <div className="notice">
-              {result?.diagnostics.map((item, index) => (
-                <p key={`${item.code}-${index}`}>{item.message}</p>
+              {request?.diagnostics.map((message, index) => (
+                <p key={index}>{message}</p>
               ))}
             </div>
           )}

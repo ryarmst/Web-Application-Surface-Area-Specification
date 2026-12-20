@@ -1,0 +1,216 @@
+{
+  "$comment": "Concept entries for the explorer's Glossary (notes/explorer-plan.md section 9, D7). Object types, vocabulary terms and rules are generated from the schemas, registries and rule tables, so only ideas that span several types are written here. Keep each entry consistent with the doc it names.",
+  "concepts": [
+    {
+      "id": "disposition",
+      "title": "Disposition",
+      "summary": "The outcome an Observation records for its State: one of eleven values, from allowed to other.",
+      "body": [
+        "Every Observation summarises its authorization or behavioural outcome with one disposition. unauthenticated and denied are kept apart because a scanner must react to them differently: on unauthenticated it re-establishes the session and retries; on denied it records an authorization result.",
+        "A denied result is about authorization whatever the HTTP status: a 404 that hides another user's record is denied. Use unauthenticated for the Anonymous State on an Interaction that requires sign-in."
+      ],
+      "values": [
+        { "term": "allowed", "description": "Action succeeded for this State." },
+        { "term": "unauthenticated", "description": "Refused because no valid session was presented: none was sent, or it expired or was revoked. Typically 401, or a redirect to login." },
+        { "term": "denied", "description": "Refused for authorization reasons although the session was valid, regardless of HTTP status." },
+        { "term": "not-found", "description": "Target genuinely does not exist." },
+        { "term": "invalid", "description": "Rejected as malformed or invalid input (e.g. 400 or 422)." },
+        { "term": "error", "description": "Server error (5xx or unhandled fault)." },
+        { "term": "rate-limited", "description": "Throttled by a Control; set controlRef." },
+        { "term": "redirected", "description": "Redirected elsewhere (e.g. 302 to login or an OAuth callback)." },
+        { "term": "blocked", "description": "Stopped by a WAF or bot defence; set controlRef." },
+        { "term": "partial", "description": "Succeeded partially with some fields withheld (common in GraphQL)." },
+        { "term": "other", "description": "None of the above; explain in description." }
+      ],
+      "related": ["type.observation", "concept.signature", "concept.state-and-context"],
+      "doc": "docs/observations.md#dispositions"
+    },
+    {
+      "id": "signature",
+      "title": "Response signature",
+      "summary": "Criteria that recognise a response on replay, so a tool can tell which disposition it got.",
+      "body": [
+        "An Observation's response.signature is a list of Criteria, all of which must match. Real applications do not always answer a denial with 403: some return 404, a redirect to /login, or 200 with an error in the body.",
+        "To avoid repeating a signature on every Observation, an Interface declares defaultSignatures per disposition. For unauthenticated, a signature can also come from the State (session.loggedOutSignature) or the Auth Scheme (unauthenticatedSignature). A denied Observation with neither its own signature nor an Interface default is reported at the scan-ready level (WASMS-L202)."
+      ],
+      "related": ["concept.criterion", "concept.disposition", "rule.WASMS-L202", "rule.WASMS-A001"],
+      "doc": "docs/observations.md#response--recognition-signatures"
+    },
+    {
+      "id": "criterion",
+      "title": "Criterion",
+      "summary": "A condition evaluated against one HTTP exchange: simple, regex, jsonpath or xpath.",
+      "body": [
+        "Criteria appear in response signatures, Interface defaultSignatures, Workflow successCriteria, Control blockSignature, State session rules and Auth Scheme sessionCheck and unauthenticatedSignature.",
+        "type is simple (the default), regex, jsonpath or xpath. condition is the test in that type's grammar. context is the value tested by regex, jsonpath and xpath, usually $response.body or $response.header.<name>. The grammar is kept small so that an engine in another language evaluates Criteria exactly as @wasms/core does."
+      ],
+      "related": ["concept.signature", "concept.expression"],
+      "doc": "docs/criteria.md"
+    },
+    {
+      "id": "provenance",
+      "title": "Provenance",
+      "summary": "Where an assertion came from, whether it is verified, and how confident it is.",
+      "body": [
+        "Every document records its origin, so imports and language-model guesses are never confused with confirmed traffic. verified is true once replayed evidence matched the expected response signature, or an independent source corroborated the assertion; language-model inferences never verify themselves. confidence runs from 0 to 1. source names the tool or person (burp-import, openapi-import, llm, a tester handle) and sourceRef the import, scan run or session.",
+        "The graph draws documents whose provenance is not verified with a dashed outline."
+      ],
+      "values": [
+        { "term": "observed", "description": "Seen in traffic or testing." },
+        { "term": "documented", "description": "From documentation such as OpenAPI." },
+        { "term": "inferred", "description": "Deduced by a tool or language model." },
+        { "term": "manual", "description": "Asserted by a person without captured evidence." }
+      ],
+      "related": ["concept.evidence"],
+      "doc": "docs/overview.md"
+    },
+    {
+      "id": "state-and-context",
+      "title": "State and Context",
+      "summary": "A State is who is calling and what every request carries; a Context is a label for circumstances that change nothing on the wire.",
+      "body": [
+        "A State is a complete request context: Roles, an optional Principal, an Auth Scheme, how the session is established, and the headers and cookies every request carries. States are never merged or inherited: if requests need different credentials, headers or cookies, create another State. Every Observation names exactly one State.",
+        "A Context records a circumstance, such as MFA enrolled, an EU tenant or a feature flag, instead of multiplying States for every combination. In 0.6 a Context never adds headers or cookies; if a condition changes what goes on the wire, model it as a distinct State. Contexts are attached through Observation.contextRefs, preconditions.contextsAllOf or WorkflowStep.contextRefs."
+      ],
+      "related": ["type.state", "type.context", "concept.session"],
+      "doc": "docs/state.md"
+    },
+    {
+      "id": "session",
+      "title": "Session",
+      "summary": "How a State gets and keeps its credentials without the model storing secrets.",
+      "body": [
+        "A tool that needs a State's session runs its establishedBy Workflow with the State's bindings, usually reading the password as $secrets.<handle>. The Workflow's outputs become $session.<name> in the State's request inputs, which send them (for example Authorization: Bearer {$session.accessToken}). WASMS-L013 checks that every $session name is an output of that Workflow.",
+        "When expiresAfterSeconds elapses, or a response matches reauthenticateOn or loggedOutSignature, a tool runs session.refreshWorkflowRef, or establishedBy again. A static API key needs no login: put $secrets.<handle> straight into request.inputs.",
+        "The graph's Auth chain view follows these links for one State and marks those that are missing."
+      ],
+      "related": ["type.state", "type.authScheme", "type.workflow", "concept.expression", "rule.WASMS-A011", "rule.WASMS-L013"],
+      "doc": "docs/state.md#how-sessions-stay-alive-without-storing-secrets"
+    },
+    {
+      "id": "value-source",
+      "title": "Value source",
+      "summary": "Where an Input's value comes from: exactly one of literal, expression, computed, roleRelative, generated, fuzz, external or variable.",
+      "body": [
+        "Each Input names its target, either a declared parameter or a location and name, and exactly one value source.",
+        "Never store a literal for a Shape marked tracking: secret (WASMS-L011); use $secrets.<handle>, $session values or external. Declare an Observation Variable only when the same dynamic value must go into two or more inputs."
+      ],
+      "values": [
+        { "term": "literal", "description": "A fixed or observed value. Never interpolated, so payloads such as ${7*7} are safe." },
+        { "term": "expression", "description": "A runtime lookup or template, such as $secrets.acme-store/customer-a." },
+        { "term": "computed", "description": "Computed per request: a PKCE challenge, an HMAC, a CSRF token taken from a response, a timestamp." },
+        { "term": "roleRelative", "description": "An Entity id from Principal.owns: self (the acting user), other (a different user) or any. Drives IDOR testing." },
+        { "term": "generated", "description": "A fresh value made at run time (uuid, random, unique-email, pkce-verifier)." },
+        { "term": "fuzz", "description": "An injection point where a scanner supplies payloads." },
+        { "term": "external", "description": "Supplied by a human tester at run time." },
+        { "term": "variable", "description": "An Observation Variable, when one dynamic value feeds several inputs." }
+      ],
+      "related": ["type.observation", "concept.expression", "concept.ownership"],
+      "doc": "docs/observations.md#inputs--value-sources"
+    },
+    {
+      "id": "expression",
+      "title": "Expression",
+      "summary": "A runtime lookup such as $session.accessToken, alone or inside a template string.",
+      "body": [
+        "A bare expression is a single $name token; anything else is a template, with expressions in {$…}. Roots include $inputs, $steps.<stepId>.outputs, $workflows.<id>.outputs, $session, $vars, $secrets, $principal, $request, $response, and the shorthands $statusCode, $url and $method.",
+        "$principal.credential.secretRef returns the handle name, never the secret; to supply the secret at run time use $secrets.<handle>. WASMS-L010 reports an expression that does not parse."
+      ],
+      "related": ["concept.value-source", "concept.session", "rule.WASMS-L010"],
+      "doc": "docs/expressions.md"
+    },
+    {
+      "id": "readiness-level",
+      "title": "Readiness level",
+      "summary": "How strict a lint report is: error, mapped or scan-ready.",
+      "body": [
+        "JSON Schemas check the structure of each document; the linter checks the graph. Drafts and fresh imports are expected to have mapped and scan-ready results: fix errors first. Only errors make wasms lint exit with a failure.",
+        "The Validator shows the levels as the Structure, Completeness and Scan readiness groups."
+      ],
+      "values": [
+        { "term": "error", "description": "The graph is broken or contradictory." },
+        { "term": "mapped", "description": "Structurally valid, but missing context for human reviewers." },
+        { "term": "scan-ready", "description": "Missing details an automated scanner needs before running safely." }
+      ],
+      "related": ["concept.analysis-confidence"],
+      "doc": "docs/lint-rules.md#readiness-levels"
+    },
+    {
+      "id": "analysis-confidence",
+      "title": "Analysis confidence",
+      "summary": "How likely an analysis result is to be a real problem: high, medium or low.",
+      "body": [
+        "Analysis rules are heuristics that point at likely problems in the model or the target. They can be wrong, so a result can be suppressed with a reason. Each rule has one confidence."
+      ],
+      "values": [
+        { "term": "high", "description": "The result follows from the model or the evidence. It is usually a real problem or a recording mistake." },
+        { "term": "medium", "description": "A pattern that is often a problem. Expect to suppress some results." },
+        { "term": "low", "description": "A hint worth a look. Many results will be acceptable." }
+      ],
+      "related": ["concept.suppression", "concept.readiness-level"],
+      "doc": "docs/analysis-rules.md#confidence"
+    },
+    {
+      "id": "suppression",
+      "title": "Suppression",
+      "summary": "An analysis result accepted with a reason, kept with the model in .wasms/suppressions.json.",
+      "body": [
+        "A suppression names a result by its key: the rule, the object's id and, for rules that can report one object more than once, a detail. While the result keeps that key it stays suppressed; a suppression that no longer matches any result is reported by wasms analyze. The file is meant to be committed with the model."
+      ],
+      "related": ["concept.analysis-confidence"],
+      "doc": "docs/analysis-rules.md#suppressions"
+    },
+    {
+      "id": "evidence",
+      "title": "Evidence",
+      "summary": "Stored HTTP exchanges that back the model, referred to by the hash of their content.",
+      "body": [
+        "Each exchange is one HAR 1.2 request and response, trimmed at ingest (and redacted only when the importer asks for it), stored as evidence/<64-hex>.json and named by its sha256 hash. Observations, Findings and Controls refer to exchanges by that hash and never embed raw HTTP."
+      ],
+      "related": ["concept.provenance", "rule.WASMS-A001", "rule.WASMS-A013"],
+      "doc": "docs/evidence.md"
+    },
+    {
+      "id": "review-status",
+      "title": "Review status",
+      "summary": "Mapping progress of an Interaction, Workflow or Shape: unreviewed, in-progress, reviewed or out-of-scope.",
+      "body": [
+        "reviewStatus helps people track how far mapping has got; it defaults to unreviewed. WASMS-A010 suggests marking an Interaction out-of-scope when its URL matches an exclusion of its Target Scope."
+      ],
+      "related": ["type.interaction", "rule.WASMS-A010"],
+      "doc": "schemas/meta/navigation.json"
+    },
+    {
+      "id": "safety",
+      "title": "Safety",
+      "summary": "Scanner guidance on what an Interaction does: safe, state-changing, destructive or external-side-effect.",
+      "body": [
+        "destructive means the Interaction deletes or irreversibly changes data. external-side-effect means it sends email or SMS, charges money or calls third parties. The analysis rules treat an Interaction without safety as state-changing when its method is not a safe one, or when it is a GraphQL mutation. doNotFuzz tells automated tools not to mutate an Interaction's inputs.",
+        "The graph marks destructive and external-side-effect Interactions with a warning glyph."
+      ],
+      "related": ["type.interaction", "rule.WASMS-A006", "rule.WASMS-A009"],
+      "doc": "schemas/core/interaction.json"
+    },
+    {
+      "id": "ownership",
+      "title": "Ownership",
+      "summary": "Which Entity instances each Principal owns, so one roleRelative Input can test access to another user's data.",
+      "body": [
+        "Principals list the Entity ids they own in owns. A roleRelative Input names an Entity and an ownership of self, other or any; tools resolve it from Principal.owns, so an Observation as Customer A asking for ownership other reads Bob's order without hard-coding its id. An allowed result for other is the classic IDOR pattern that WASMS-A004 looks for."
+      ],
+      "related": ["type.principal", "type.entity", "concept.value-source", "rule.WASMS-A004"],
+      "doc": "docs/roles-and-principals.md"
+    },
+    {
+      "id": "data-flow",
+      "title": "Data flow",
+      "summary": "How values move between endpoints: standalone Shapes are the join key.",
+      "body": [
+        "WASMS does not need arrows drawn between endpoints. When the response of one Interaction and a parameter of another refer to the same standalone Shape, the value flows from the first to the second (POST /orders returns an Order id that GET /orders/{orderId} takes). Workflows pass values explicitly with $steps.<stepId>.outputs.<name>.",
+        "The graph's Data flow view shows, for one Shape, the Interactions that return it and those that send it."
+      ],
+      "related": ["type.shape", "type.entity", "concept.value-source"],
+      "doc": "docs/data-model.md#how-data-flow-works"
+    }
+  ]
+}

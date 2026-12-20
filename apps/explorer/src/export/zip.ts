@@ -25,6 +25,9 @@ export async function exportZip(graph: Graph, backend: WorkspaceBackend, slug: s
     const wire = await backend.getWire(slug, ref);
     if (wire) files[`${slug}/wire/${ref.slice("sha256:".length)}.json`] = json(wire);
   }
+  // Suppressions travel with the application, where `wasms analyze` and an import read them.
+  const suppressions = (await backend.getSuppressions?.(slug)) ?? [];
+  if (suppressions.length) files[`${slug}/.wasms/suppressions.json`] = json({ suppressions });
   return { blob: new Blob([zipSync(files, { level: 6 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), files: Object.keys(files) };
 }
 

@@ -1,4 +1,4 @@
-import { OBJECT_TYPES, typeOfId, type Exchange, type GraphProblem, type Sourced, type WasmsDocument } from "@wasms/core";
+import { OBJECT_TYPES, parseSuppressions, typeOfId, type Exchange, type GraphProblem, type Sourced, type Suppression, type WasmsDocument } from "@wasms/core";
 
 /** Types stored as their own files; Observations live inside Interactions. */
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
@@ -42,6 +42,8 @@ export interface AppImport {
   documents: WasmsDocument[];
   exchanges?: Exchange[];
   wires?: Array<{ hash: string } & Record<string, unknown>>;
+  /** Accepted analysis results (`.wasms/suppressions.json`), stored after the application is created. */
+  suppressions?: Suppression[];
 }
 
 /**
@@ -79,6 +81,9 @@ export interface WorkspaceBackend {
    * when the connection ends for good, such as when the server stopped.
    */
   watch?(slug: string, onChange: (paths?: string[]) => void, onLost?: (message: string) => void): () => void;
+  /** Accepted analysis results (docs/analysis-rules.md). A backend without `saveSuppressions` cannot record new ones. */
+  getSuppressions?(slug: string): Promise<Suppression[]>;
+  saveSuppressions?(slug: string, suppressions: Suppression[]): Promise<void>;
   /** Reads the given files again, for reloading only what changed. */
   readFiles?(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }>;
 }
@@ -90,6 +95,7 @@ export function classifyFiles(files: Array<{ path: string; json: unknown }>): Ap
     const obj = json as Record<string, unknown> | null;
     const schema = typeof obj?.$schema === "string" ? obj.$schema : "";
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) out.skipped.push(path);
+    else if (/(^|\/)\.wasms\/suppressions\.json$/.test(path)) out.suppressions = parseSuppressions(obj);
     else if (schema.endsWith("/evidence/exchange.json") || (typeof obj.hash === "string" && "entry" in obj)) out.exchanges!.push(obj as unknown as Exchange);
     else if (schema.endsWith("/evidence/wire.json")) out.wires!.push(obj as { hash: string });
     else if (typeof obj.id === "string" && STORED_TYPES.has(typeOfId(obj.id)!)) out.documents.push(obj as unknown as WasmsDocument);

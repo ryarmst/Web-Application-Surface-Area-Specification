@@ -1,0 +1,85 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+const CHECKOUT = "wf_01M8QEDC120000000000000012";
+const CUSTOMER_A = "st_01M8QEDC0C000000000000000C";
+const DELETE_USER_OBS = "obs_01M8QEDC1H000000000000001H";
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  return errors;
+}
+
+const settled = async (page: Page) => {
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(page.getByText("Laying out…")).toHaveCount(0);
+};
+
+test.describe("graph views, lenses and the Glossary (plan E5)", () => {
+  test("a Workflow's action opens its sequence; the mode control switches to the auth chain", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`./#/app/simple-spa/graph?sel=${CHECKOUT}`);
+    await settled(page);
+    await page.getByRole("radio", { name: "Sequence" }).click();
+    await expect(page).toHaveURL(new RegExp(`seq=${CHECKOUT}`));
+    await settled(page);
+    await expect(page.locator(".step-badge").first()).toHaveText("1");
+    await expect(page.getByRole("application", { name: /^Steps of / })).toBeVisible();
+
+    await page.getByRole("radio", { name: "Auth chain" }).click();
+    await expect(page).toHaveURL(/chain=st_/);
+    await settled(page);
+    await page.getByRole("combobox", { name: "State" }).selectOption(CUSTOMER_A);
+    await expect(page).toHaveURL(new RegExp(`chain=${CUSTOMER_A}`));
+    await settled(page);
+    await expect(page.locator(".gnode", { hasText: "$session." }).first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("the authorization lens colours Interactions and shows a legend; the drawing exports as SVG", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`./#/app/simple-spa/graph?lens=authorization&as=${CUSTOMER_A}`);
+    await settled(page);
+    const legend = page.getByLabel("Lens legend");
+    await expect(legend).toContainText("allowed");
+    await expect(legend).toContainText("denied");
+    await expect(page.locator(".gnode.lens.lk-d-allowed").first()).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export drawing" }).click();
+    await page.getByRole("menuitem", { name: "Export as SVG" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/\.svg$/);
+    const svg = await readFile(await file.path(), "utf8");
+    expect(svg).toMatch(/^<svg /);
+    expect(svg).toContain("/orders");
+    expect(errors).toEqual([]);
+  });
+
+  test("hovering a field label shows its definition, which links to the Glossary", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`./#/app/simple-spa/surface?sel=${DELETE_USER_OBS}`);
+    const label = page.locator(".inspector dt", { hasText: /^Disposition$/ });
+    await label.hover();
+    const popover = page.getByRole("tooltip");
+    await expect(popover).toContainText("The outcome an Observation records");
+    await popover.getByRole("link", { name: "Open in the Glossary" }).click();
+    await expect(page).toHaveURL(/#\/glossary\/concept\.disposition/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Disposition");
+    await expect(page.locator(".glossary-values")).toContainText("unauthenticated");
+
+    // An object type lists its fields and the types that refer to it.
+    await page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: "State", exact: true }).click();
+    await expect(page.locator(".glossary-fields")).toContainText("authSchemeRef");
+    await expect(page.locator(".glossary-refs")).toContainText("Referred to by");
+    expect(errors).toEqual([]);
+  });
+
+  test("the Glossary search finds a rule by its details", async ({ page }) => {
+    await page.goto("./#/glossary");
+    await page.getByRole("searchbox", { name: "Search terms" }).fill("roleRelative");
+    await expect(page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: /WASMS-A004/ })).toBeVisible();
+  });
+});

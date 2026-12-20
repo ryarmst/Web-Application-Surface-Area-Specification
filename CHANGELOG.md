@@ -38,6 +38,8 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 - Vocabulary registries in `registry/` (semantics, standard flows, finding codes, credential, auth scheme, control and client-trait types, context dimensions, sink types, technologies, encodings, computed functions). Unknown terms are allowed; the linter suggests registered ones.
 - New `@wasms/core` package (types, ids, validator, graph index, linter, signatures, expressions, evidence) and `@wasms/cli` (`wasms validate | lint | matrix | index | migrate | new-id | rules`).
 - Lint rules have ids (`WASMS-Lnnn`) and are documented in [docs/lint-rules.md](docs/lint-rules.md).
+- Analysis rules (`WASMS-A001` to `WASMS-A016`, [docs/analysis-rules.md](docs/analysis-rules.md)): heuristics for likely problems such as privilege inversion, access to another user's data without a Finding, state-changing Interactions without a negative test, evidence that contradicts its disposition and stale evidence. Each result has a confidence and can be suppressed with a reason in the model's `.wasms/suppressions.json`. `analyzeGraph` in `@wasms/core`, and `wasms analyze`, which exits `1` only with `--strict`.
+- Glossary concepts in [docs/glossary.json](docs/glossary.json) (disposition, signature, provenance, State and Context, sessions, value sources and others), shown with the generated type, rule and vocabulary entries in the explorer's Glossary.
 - Examples: the Acme Store SPA, a GraphQL API, a SOAP service and an OAuth authorization-code flow.
 
 ### Fixes from the implementation review
@@ -52,7 +54,7 @@ Found by a second model's review of the merged 0.6 work; each has a regression t
 - Schemas: `input.json` and `binding.json` reference `meta/value-source.json` instead of copying it. The `concat` computed function was removed (templates join values).
 - OAuth example: the token and callback Observations no longer use `$steps`; the Workflow passes those values through `bindings`.
 - Transformer: literal values that look like placeholders are encoded normally; unresolved cookies read as placeholders; cookie values are not percent-encoded; `roleRelative` without an Entity or Shape is reported instead of guessed.
-- CLI: `wasms validate` counts problems per folder. Explorer: GraphQL and SOAP matrix cells no longer open the REST composer; bare roots such as `$statusCode` are stored correctly.
+- CLI: `wasms validate` and `wasms lint` report an evidence file that is not JSON instead of stopping (`loadEvidence(root, problems)`), and `wasms analyze` lists unreadable files and refuses unknown options. `wasms validate` counts problems per folder. Explorer: GraphQL and SOAP matrix cells no longer open the REST composer; bare roots such as `$statusCode` are stored correctly.
 - Types: `types.fixtures.ts` and `types.test.ts` check one typed example document per type against the hand-written types and the schemas.
 - The Pages workflow builds before testing.
 

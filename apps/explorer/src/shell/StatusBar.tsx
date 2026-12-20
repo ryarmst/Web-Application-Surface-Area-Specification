@@ -6,6 +6,7 @@ export function StatusBar() {
   const appStatus = useExplorer((s) => s.appStatus);
   const validation = useExplorer((s) => s.validation);
   const unsaved = useExplorer((s) => s.unsaved.size);
+  const suppressions = useExplorer((s) => s.suppressions);
   const notice = useNotice();
   if (!app) {
     return (
@@ -16,6 +17,8 @@ export function StatusBar() {
   }
   const { graph, summary, backend } = app;
   const { counts } = validation;
+  const suppressed = new Set(suppressions.map((s) => s.key));
+  const analysis = validation.analysis.filter((r) => !suppressed.has(r.key)).length;
   return (
     <footer className="statusbar" aria-label="Status">
       <span title={backend.readOnly ? "Read-only" : "Writable"}>
@@ -45,6 +48,7 @@ export function StatusBar() {
           <span className={counts.error ? "v-error" : ""}>{counts.error} errors</span>
           <span className={counts.mapped ? "v-mapped" : ""}>{counts.mapped} mapped</span>
           <span className={counts["scan-ready"] ? "v-scan-ready" : ""}>{counts["scan-ready"]} scan-ready</span>
+          {analysis > 0 && <span>{analysis} analysis</span>}
         </a>
       )}
       <span className="spacer" />

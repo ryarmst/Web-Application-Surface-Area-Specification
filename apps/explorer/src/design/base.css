@@ -2009,6 +2009,99 @@ kbd {
   font-size: var(--fs-xl);
 }
 
+.glossary-entry > * {
+  min-width: 0;
+}
+
+.glossary-entry td {
+  white-space: normal;
+}
+
+.glossary-entry a,
+.glossary-popover a {
+  color: var(--accent);
+}
+
+.glossary-entry .lead {
+  color: var(--fg-1);
+  font-size: var(--fs-md);
+}
+
+.glossary-entry h2 {
+  margin-bottom: var(--sp-1);
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+}
+
+.glossary-entry code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.glossary-values th,
+.glossary-fields th {
+  white-space: nowrap;
+}
+
+.glossary-fields td.mono {
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+
+.glossary-fields tr.selected {
+  background: var(--accent-tint);
+}
+
+.glossary-refs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-3);
+}
+
+.glossary-refs ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glossary-refs li {
+  padding: 2px 0;
+}
+
+/* Definitions on hover (plan 9): labels are underlined; badges keep their look. */
+[data-term] {
+  cursor: help;
+}
+
+dt[data-term],
+td > span[data-term] {
+  text-decoration: underline dotted var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.glossary-popover {
+  position: fixed;
+  z-index: 300;
+  display: grid;
+  gap: var(--sp-1);
+  width: 360px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-float);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-float);
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+}
+
+.glossary-popover p {
+  margin: 0;
+}
+
+.glossary-popover code {
+  font-family: var(--font-mono);
+}
+
 .instances {
   display: grid;
   gap: var(--sp-2);
@@ -3012,4 +3105,186 @@ strong.fail {
 }
 .sign-in-needed code {
   font-family: var(--font-mono);
+}
+
+/* ----- validator (plan 7) ----- */
+
+.view-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+
+.view-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.analysis-evidence {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.confidence-high {
+  color: var(--sev-high);
+}
+.confidence-medium {
+  color: var(--sev-medium);
+}
+.confidence-low {
+  color: var(--sev-info);
+}
+
+.validator-table .group-row th {
+  padding-top: var(--sp-2);
+  text-align: left;
+  font-weight: 600;
+}
+
+.validator-table tr.suppressed td {
+  opacity: 0.6;
+}
+
+.validator-table .suppress-row td {
+  background: var(--bg-2);
+}
+
+.validator-table .suppress-row input {
+  flex: 1 1 auto;
+  max-width: 520px;
+}
+
+/* Messages wrap, so the table fits the view rather than scrolling sideways. */
+.validator-table td {
+  height: auto;
+  padding-top: var(--sp-1);
+  padding-bottom: var(--sp-1);
+  white-space: normal;
+}
+
+.validator-table td:nth-child(1),
+.validator-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.validator-table .row-actions > div {
+  flex-wrap: wrap;
+}
+
+.view-toolbar .filter {
+  flex: 1 1 200px;
+  min-width: 120px;
+  max-width: 360px;
+}
+
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.view-toolbar select {
+  width: auto;
+  max-width: 240px;
+}
+
+/* ----- graph lenses, views of one object, legend (plan 5.3, 5.5) ----- */
+
+.gnode.lens {
+  border-color: var(--lens) !important;
+  box-shadow: inset 3px 0 0 var(--lens);
+}
+
+.gnode.operation.lod.lens {
+  background: var(--lens);
+}
+
+.gnode.st-missing {
+  border: 1.5px dashed var(--d-denied) !important;
+}
+
+.gnode.st-warn {
+  border-color: var(--d-unauthenticated) !important;
+}
+
+.card-note {
+  overflow: hidden;
+  color: var(--fg-2);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-note.st-missing {
+  color: var(--d-denied);
+}
+
+.card-note.st-warn {
+  color: var(--d-unauthenticated);
+}
+
+.step-badge {
+  flex: none;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--fg-2);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.gnode.zone.closed:has(.zone-note) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.zone-note {
+  overflow: hidden;
+  padding: 0 var(--sp-2) 0 28px;
+  color: var(--fg-3);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gedge.e-order path.react-flow__edge-path {
+  stroke: var(--fg-3);
+  stroke-width: 1.4;
+}
+
+.gedge.e-flow path.react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+
+.graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+  color: var(--fg-2);
+  font-size: var(--fs-xs);
+}
+
+.graph-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
 }

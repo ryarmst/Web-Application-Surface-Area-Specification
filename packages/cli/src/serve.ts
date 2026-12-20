@@ -7,7 +7,7 @@ import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Graph, OBJECT_TYPES, exportOrder, exportPathFor, hashEntry, isId, renderIndex, typeOfId, validateDocument, validateExchange, type Exchange, type WasmsDocument } from "@wasms/core";
+import { Graph, OBJECT_TYPES, exportOrder, exportPathFor, hashEntry, isId, parseSuppressions, renderIndex, typeOfId, validateDocument, validateExchange, type Exchange, type WasmsDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
 
 export interface ServeOptions {
@@ -394,6 +394,9 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
             if (!name) return;
             const rel = folder ? join(folder, String(name)) : String(name);
             if (!folder && FOLDERS.includes(String(name))) return add(String(name)); // a type folder appeared
+            if (!folder && String(name) === ".wasms") return add(".wasms");
+            // In .wasms only the suppressions are the application's; settings and trash are the workspace's.
+            if (folder === ".wasms") return void (String(name) === "suppressions.json" && changed(rel));
             if (String(name).startsWith(".")) return;
             // Documents may sit in subfolders of a type folder (loadFolder reads them too).
             if (folder && !rel.endsWith(".json")) {
@@ -418,6 +421,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         }
       };
       add("");
+      add(".wasms");
       for (const folder of FOLDERS.slice(1)) void addTree(folder);
       watches.set(slug, entry);
       w = entry;
@@ -631,6 +635,32 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         const text = await readFile(join(dir, "evidence", `${arg.slice(7)}.json`), "utf8").catch(() => undefined);
         return text === undefined ? send(res, 404, { error: "No such exchange." }) : send(res, 200, JSON.parse(text) as unknown);
       }
+    }
+    // Accepted analysis results (docs/analysis-rules.md), kept with the application so they can be committed.
+    if (what === "suppressions" && rest.length === 1) {
+      const file = join(dir, ".wasms", "suppressions.json");
+      if (method === "GET") {
+        const text = await readFile(file, "utf8").catch(() => undefined);
+        if (text === undefined) return send(res, 200, { suppressions: [] });
+        try {
+          return send(res, 200, { suppressions: parseSuppressions(JSON.parse(text)) });
+        } catch {
+          throw new HttpError(422, ".wasms/suppressions.json is not valid JSON.");
+        }
+      }
+      if (method === "PUT") {
+        const body = (await readBody(req)) as { suppressions?: unknown } | undefined;
+        if (!Array.isArray(body?.suppressions)) throw new HttpError(400, "Expected a suppressions list.");
+        const list = parseSuppressions(body);
+        if (list.length !== body.suppressions.length) throw new HttpError(400, "Every suppression needs a key and a rule.");
+        await realInside(dir, file);
+        await mkdir(dirname(file), { recursive: true });
+        const text = `${JSON.stringify({ suppressions: list }, null, 2)}\n`;
+        wrote(file, text);
+        await writeAtomic(file, text);
+        return send(res, 200, { saved: list.length });
+      }
+      throw new HttpError(405, "Method not allowed.");
     }
     if (what === "wire" && arg && method === "GET") {
       if (!HASH.test(arg)) throw new HttpError(400, "Invalid hash.");

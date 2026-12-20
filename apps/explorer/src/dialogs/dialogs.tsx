@@ -402,14 +402,27 @@ function PrincipalStateDialog({ principalId, onClose }: { principalId?: string; 
 
 // ----- Finding -----
 
-/** Raises a Finding from an object or a validation result, prefilled (plan 6, item 4). */
-export function openRaiseFinding(id: string, result?: LintFinding): void {
-  openDialog((close) => <RaiseFinding id={id} result={result} onClose={close} />);
+/** What a quick fix fills in on top of the usual prefill (an analysis rule's kind, code and targets). */
+export interface FindingPreset {
+  kind?: "behavior" | "vulnerability";
+  code?: string;
+  targetRefs?: string[];
 }
 
-function RaiseFinding({ id, result, onClose }: { id: string; result?: LintFinding; onClose(): void }) {
+/** Raises a Finding from an object or a validation result, prefilled (plan 6, item 4). */
+export function openRaiseFinding(id: string, result?: Pick<LintFinding, "rule" | "message">, preset?: FindingPreset): void {
+  openDialog((close) => <RaiseFinding id={id} result={result} preset={preset} onClose={close} />);
+}
+
+function RaiseFinding({ id, result, preset, onClose }: { id: string; result?: Pick<LintFinding, "rule" | "message">; preset?: FindingPreset; onClose(): void }) {
   const graph = useExplorer((s) => s.app?.graph)!;
-  const [doc, setDoc] = useState<Doc>(() => findingFrom(graph, { id, result }));
+  const [doc, setDoc] = useState<Doc>(() => {
+    const draft = findingFrom(graph, { id, result });
+    if (preset?.kind) setFindingKind(draft, preset.kind);
+    if (preset?.code) draft.code = preset.code;
+    if (preset?.targetRefs?.length) draft.targetRefs = preset.targetRefs;
+    return draft;
+  });
   const put = (k: string, v: unknown) => setDoc((d) => {
       const next = { ...d };
       if (v === undefined || v === "") delete next[k];
@@ -470,16 +483,16 @@ function RaiseFinding({ id, result, onClose }: { id: string; result?: LintFindin
 
 // ----- Observation and parameter drawers -----
 
-export function openAddObservation(interactionId: string, stateRef?: string): void {
-  openDialog((close) => <AddObservation interactionId={interactionId} stateRef={stateRef} onClose={close} />);
+export function openAddObservation(interactionId: string, stateRef?: string, disposition?: Disposition): void {
+  openDialog((close) => <AddObservation interactionId={interactionId} stateRef={stateRef} disposition={disposition} onClose={close} />);
 }
 
-function AddObservation({ interactionId, stateRef: initial, onClose }: { interactionId: string; stateRef?: string; onClose(): void }) {
+function AddObservation({ interactionId, stateRef: initial, disposition: preset, onClose }: { interactionId: string; stateRef?: string; disposition?: Disposition; onClose(): void }) {
   const graph = useExplorer((s) => s.app?.graph)!;
   const interaction = graph.get(interactionId) as Interaction;
   const tested = new Set((interaction.observations ?? []).map((o) => o.stateRef));
   const [stateRef, setStateRef] = useState(initial ?? graph.states.find((s) => !tested.has(s.id))?.id ?? graph.states[0]?.id);
-  const [disposition, setDisposition] = useState<string>();
+  const [disposition, setDisposition] = useState<string | undefined>(preset);
   const [status, setStatus] = useState("");
   const create = () => {
     const obs = newObservation({

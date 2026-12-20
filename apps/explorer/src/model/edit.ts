@@ -330,7 +330,7 @@ function evidenceOf(obj: Doc | undefined): string[] {
  * Observation (its Interaction and evidence), any other object, or a
  * validation result (its rule as the code and its message as the behaviour).
  */
-export function findingFrom(graph: Graph, source: { id: string; result?: LintFinding }): Doc {
+export function findingFrom(graph: Graph, source: { id: string; result?: Pick<LintFinding, "rule" | "message"> }): Doc {
   const { id, result } = source;
   const obs = graph.observation(id);
   const fields: Doc = { kind: "behavior", status: "observed", targetRefs: [id] };

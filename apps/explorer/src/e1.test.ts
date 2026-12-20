@@ -197,9 +197,23 @@ describe("actions", () => {
   const ctx = { graph, slug: "simple-spa", select, copy: vi.fn() };
 
   it("lists the read-only actions for each type", () => {
-    expect(actionsFor(LOGIN, ctx).map((a) => a.id)).toEqual(["inspect", "compose", "curl", "focus", "matrix", "expand", "validator", "copy-id", "copy-json"]);
+    expect(actionsFor(LOGIN, ctx).map((a) => a.id)).toEqual(["inspect", "compose", "curl", "focus", "matrix", "expand", "validator", "glossary", "copy-id", "copy-json"]);
     expect(actionsFor(REST, ctx).map((a) => a.id)).toContain("surface");
     expect(actionsFor("int_00000000000000000000000000", ctx)).toEqual([]);
+  });
+
+  it("opens the graph's views of one object (plan E5)", () => {
+    const ids = (id: string) => actionsFor(id, ctx).map((a) => a.id);
+    const state = graph.all("state").find((s) => (s as { authSchemeRef?: string }).authSchemeRef)!;
+    expect(ids(state.id)).toEqual(expect.arrayContaining(["auth-chain", "authz-lens"]));
+    expect(ids((state as { authSchemeRef: string }).authSchemeRef)).toContain("auth-chain");
+    const workflow = graph.all("workflow")[0]!;
+    expect(ids(workflow.id)).toEqual(expect.arrayContaining(["sequence", "workflow-lens"]));
+    expect(ids(graph.all("shape")[0]!.id)).toContain("data-flow");
+    actionsFor(workflow.id, ctx).find((a) => a.id === "sequence")!.run();
+    expect(window.location.hash).toBe(`#/app/simple-spa/graph?sel=${workflow.id}&seq=${workflow.id}`);
+    actionsFor(state.id, ctx).find((a) => a.id === "glossary")!.run();
+    expect(window.location.hash).toBe(`#/glossary/type.state?sel=${state.id}`);
   });
 
   it("navigates and copies", async () => {

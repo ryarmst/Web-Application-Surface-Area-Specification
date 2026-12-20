@@ -49,6 +49,9 @@ npm run validate && npm run lint
 # Print the authorization matrix for the Acme Store example
 npx wasms matrix examples/simple-spa
 
+# Look for likely problems: privilege inversions, untested state changes, stale evidence
+npx wasms analyze examples/simple-spa
+
 # Launch the interactive browser explorer
 npm run dev
 

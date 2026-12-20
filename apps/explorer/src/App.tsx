@@ -15,6 +15,7 @@ import { TopBar, VIEW_TABS } from "./shell/TopBar";
 import { explorerStore, useExplorer } from "./store/explorer";
 import { layoutStore, useLayout, type PaneId } from "./store/layout";
 import { AppsView } from "./views/apps/AppsView";
+import { GlossaryHover } from "./components/GlossaryHover";
 import { GlossaryView } from "./views/glossary/GlossaryView";
 
 const LAST_APP = "wasms-explorer-last-app";
@@ -128,7 +129,7 @@ export default function App() {
 
   let body;
   if (route.page === "apps") body = <AppsView />;
-  else if (route.page === "glossary") body = <GlossaryView term={route.term} sel={route.query.sel} />;
+  else if (route.page === "glossary") body = <GlossaryView term={route.term} sel={route.query.sel} field={route.query.field} />;
   else if (route.page === "app") {
     body =
       appStatus === "error" ? (
@@ -150,6 +151,7 @@ export default function App() {
       <ContextMenuHost />
       <CommandPalette />
       <DialogHost />
+      <GlossaryHover />
     </div>
   );
 }
@@ -180,6 +182,7 @@ export function PopoutApp({ pane }: { pane: string }) {
       {pane === "explorer" ? <ModelExplorer /> : <Inspector />}
       <ContextMenuHost />
       <DialogHost />
+      <GlossaryHover />
     </div>
   );
 }

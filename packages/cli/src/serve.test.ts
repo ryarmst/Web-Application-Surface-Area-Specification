@@ -240,6 +240,16 @@ describe("wasms serve: applications", () => {
     expect(await readFile(join(root, "ws", ".wasms", "trash", ".gitignore"), "utf8")).toMatch(/^\*$/m);
   });
 
+  it("keeps an application's suppressions in its own .wasms folder, where they can be committed", async () => {
+    expect((await call("/api/apps/simple-spa/suppressions")).json()).toEqual({ suppressions: [] });
+    const list = [{ key: "WASMS-A006:int_01M8QEDC0X000000000000000X", rule: "WASMS-A006", reason: "Tested by hand" }];
+    expect((await call("/api/apps/simple-spa/suppressions", { method: "PUT", body: { suppressions: list } })).status).toBe(200);
+    expect((await call("/api/apps/simple-spa/suppressions")).json()).toEqual({ suppressions: list });
+    expect(JSON.parse(await readFile(join(root, "ws", "simple-spa", ".wasms", "suppressions.json"), "utf8"))).toEqual({ suppressions: list });
+    expect((await call("/api/apps/simple-spa/suppressions", { method: "PUT", body: { suppressions: [{ rule: "x" }] } })).status).toBe(400);
+    expect((await call("/api/apps/simple-spa/suppressions", { method: "PUT", body: {} })).status).toBe(400);
+  });
+
   it("opens a saved file in the configured editor", async () => {
     expect((await call("/api/apps/simple-spa/open", { method: "POST", body: { path: `interactions/${LOGIN}.json` } })).json()).toEqual({ opened: true });
     await until(async () => (await readFile(edited, "utf8").catch(() => "")).endsWith(`${LOGIN}.json`));
@@ -270,6 +280,13 @@ describe("wasms serve: outside changes", () => {
     await new Promise((r) => setTimeout(r, 300));
     await writeFile(join(root, "ws", "simple-spa", "interactions", "orders", "nested.json"), "{}");
     await until(() => events.join("").includes("interactions/orders/nested.json"));
+
+    // Suppressions changed by another program (a git pull, say) are reported; the server's own write is not.
+    await call("/api/apps/simple-spa/suppressions", { method: "PUT", body: { suppressions: [{ key: "WASMS-A006:x", rule: "WASMS-A006" }] } });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(events.join("")).not.toContain(".wasms/suppressions.json");
+    await writeFile(join(root, "ws", "simple-spa", ".wasms", "suppressions.json"), JSON.stringify({ suppressions: [] }));
+    await until(() => events.join("").includes(".wasms/suppressions.json"));
     req.destroy();
   });
 

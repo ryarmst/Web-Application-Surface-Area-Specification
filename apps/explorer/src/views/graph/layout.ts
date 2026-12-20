@@ -12,7 +12,8 @@ export function sizeOf(node: VNode): { width: number; height: number } {
     case "root":
       return { width: 220, height: 46 };
     default:
-      return { width: 210, height: 46 };
+      // Room for a third line: a chain node's note, or a lens's.
+      return { width: node.note || node.sub ? 230 : 210, height: node.note ? 62 : 46 };
   }
 }
 
@@ -45,10 +46,11 @@ export function toElk(view: GraphViewModel): ElkNode {
   const elk = new Map<string, ElkNode>();
   // Focus mode places nodes in columns by hop, referrers on the left and referenced objects on the
   // right. Partitions must not be negative, so they start at the deepest hop on the left.
-  const partitioned = view.nodes.some((n) => n.hops !== undefined);
+  // Sequence, auth chain and data flow give each node its column.
+  const partitioned = view.nodes.some((n) => n.hops !== undefined || n.column !== undefined);
   const deepest = Math.max(0, ...view.nodes.map((n) => n.hops ?? 0));
   for (const n of view.nodes) {
-    const partition = partitioned ? { "elk.partitioning.partition": String(deepest + (n.side ?? 0) * (n.hops ?? 0)) } : undefined;
+    const partition = partitioned ? { "elk.partitioning.partition": String(n.column ?? deepest + (n.side ?? 0) * (n.hops ?? 0)) } : undefined;
     elk.set(
       n.id,
       n.frame
@@ -70,7 +72,8 @@ export function toElk(view: GraphViewModel): ElkNode {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.spacing.nodeNode": "14",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "56",
+      // Views of one object label their edges, which needs room between the columns.
+      "elk.layered.spacing.nodeNodeBetweenLayers": view.nodes.some((n) => n.column !== undefined) ? "90" : "56",
       "elk.layered.spacing.edgeNodeBetweenLayers": "20",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       // Model order keeps the overview in document order; in focus mode it costs seconds at scale

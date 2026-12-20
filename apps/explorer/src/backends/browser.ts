@@ -1,4 +1,4 @@
-import { exportPathFor, type Exchange, type WasmsDocument } from "@wasms/core";
+import { exportPathFor, type Exchange, type Suppression, type WasmsDocument } from "@wasms/core";
 import { countDocuments, slugify, type AppDocuments, type AppImport, type AppSummary, type WorkspaceBackend } from "./types";
 
 const DB_NAME = "wasms-explorer";
@@ -140,8 +140,9 @@ export class BrowserBackend implements WorkspaceBackend {
 
   async deleteApp(slug: string): Promise<void> {
     const db = await this.#db;
-    const tx = db.transaction(["apps", "documents", "exchanges", "wires"], "readwrite");
+    const tx = db.transaction(["apps", "documents", "exchanges", "wires", "kv"], "readwrite");
     tx.objectStore("apps").delete(slug);
+    tx.objectStore("kv").delete(`suppressions:${slug}`);
     for (const store of ["documents", "exchanges", "wires"]) {
       const s = tx.objectStore(store);
       for (const key of await request(s.index("slug").getAllKeys(bySlug(slug)))) s.delete(key);
@@ -204,6 +205,15 @@ export class BrowserBackend implements WorkspaceBackend {
     const db = await this.#db;
     const r = await request(db.transaction("wires").objectStore("wires").get([slug, wireRef]) as IDBRequest<WireRecord | undefined>);
     return r?.wire;
+  }
+
+  /** Kept in the settings store under the application's slug, so the database needs no new version. */
+  async getSuppressions(slug: string): Promise<Suppression[]> {
+    return (await this.getSetting<Suppression[]>(`suppressions:${slug}`)) ?? [];
+  }
+
+  saveSuppressions(slug: string, suppressions: Suppression[]): Promise<void> {
+    return this.setSetting(`suppressions:${slug}`, suppressions);
   }
 
   /** Small settings (layouts, preferences) kept beside the applications (plan D8). */

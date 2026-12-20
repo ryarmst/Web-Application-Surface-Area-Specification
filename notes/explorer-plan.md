@@ -1,6 +1,6 @@
 # Explorer plan: from viewer to workbench
 
-Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0, E1, E2 and E3 built on branch `explorer-workbench` (2026-12-19), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
+Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0 to E5 built on branch `explorer-workbench` (2026-12-19 and 2026-12-20), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
 
 - The graph filters shared with the Surface Table, moved from E1 to E2, are still not built.
 - Quick capture opens with `Shift+N`, not `⌘⇧N`, because browsers reserve `Ctrl+Shift+N`.
@@ -27,6 +27,28 @@ E3 differs from the plan in these ways:
   - Under the server, the explorer opens the workspace's own application first. A single-application server lists no examples and offers no copy, import or delete.
   - `.wasms/settings/` and `.wasms/trash/` get their own `.gitignore`, but `.wasms/` as a whole does not, so the suppressions file (D6) can be committed.
   - Not adopted: storing pane layouts in localStorage again (this phase asks for them on disk), and removing detached windows or other E2 features.
+
+E4 differs from the plan in these ways:
+
+- Suppressions (D6) are kept per application, in `<application>/.wasms/suppressions.json`, not in one workspace file. A model folder then carries its own suppressions when it is copied, committed or analysed on its own with `wasms analyze`. When the server holds one application, this is the workspace file D6 describes. In browser storage they sit in the settings store under the application's slug, and the bundled examples cannot record any. Zip exports include them.
+- The validation worker runs the analysis rules that need only the model, after every edit (about 25 ms on the scale fixture, against 70 ms for lint). A001 and A013 load every exchange that an Observation links, so they run when **Check evidence** is chosen, and the Validator says when the model has changed since. Without exchanges they do not run at all.
+- A001 judges an exchange by the Observation's own signature when it has one, and by the Interface's default signatures only when it has none. An Observation's signature can say a 404 means `denied`, which the Interface's defaults would read as `not-found`.
+- A006 and A016 leave out sign-in and sign-out Interactions (an Observation with an `authenticate` or `deauthenticate` outcome) as well as those in authentication Workflows. A011 does not report a session without a refresh Workflow when a login Workflow establishes it, since running that again renews the session. A016 looks for an anti-CSRF companion token on the Auth Scheme or a `csrf-protection` Finding, not for CSRF-token parameters.
+- A001 also judges an Observation of a State without an Auth Scheme (Anonymous) by the Interface's Auth Schemes. A016 counts only a companion token with `purpose` `csrf` or no purpose as CSRF protection.
+- The Validator and the matrix mount their first 200 rows and offer **Show more** and **Show all**: on the scale fixture, mounting every row took about a second for each view and for each filter change.
+- `wasms serve` reports changes to `.wasms/suppressions.json` made by other programs, and the explorer reads the suppressions again.
+- On the four examples, analysis reports only the two state-changing Acme Store Interactions without a negative test (A006).
+- The Validator's level and group filters are one control (All, Structure, Completeness, Scan readiness, Analysis). Completeness and scan readiness stay separate groups, as the lint levels are.
+- The composer's GraphQL and SOAP requests show where each parameter goes (for example `body › json`) and list values that remain for run time. **Copy as cURL** copies the request built from the model, not edits made to the raw text. The per-object "Copy as cURL" action now covers GraphQL and SOAP too. REST and document requests stay on `@wasms/rest-transformer`: `@wasms/materialize` builds the same requests, but writes JSON bodies on one line and unresolved values without braces, which reads worse in the editable raw request. A `doNotFuzz` parameter can still be given a value in the composer.
+
+E5 differs from the plan in these ways:
+
+- The auth chain, the Workflow sequence and data flow are graph modes beside Overview and Focus (`chain=`, `seq=` and `flow=` in the route), each drawn for one State, Workflow or Shape. The plan's lens list also named them, but they replace the drawing rather than colour it. The lenses that colour the overview are authorization (as one State), workflow (one Workflow's Interactions), validation, provenance and review.
+- The auth chain marks what is missing: a `$session` name the login Workflow does not output, a session identifier the State never sends (from A011), and a session that expires with no way to renew it.
+- These one-object views keep a readable zoom and start at the drawing's left end, rather than shrinking to fit the window; the minimap shows the rest.
+- SVG and PNG export draw the current graph from its laid-out positions in the current theme's colours. PNG is drawn at twice the size, within the browser's canvas limits.
+- Glossary concepts are in `docs/glossary.json`. Rule entries take their details from the tables in `docs/lint-rules.md` and `docs/analysis-rules.md`, and a test checks that every rule has a row. A concept can name its values (dispositions, provenance origins, readiness levels), and a hover term can point at one of them (`concept.disposition#denied`) or at one field of a type (`field.state.authSchemeRef`).
+- Hover definitions are on Inspector field labels, disposition marks (except the compact ones in the matrix and graph), lint level, severity and confidence badges, and Validator rule ids. They show after a short delay or on keyboard focus.
 
 This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
 

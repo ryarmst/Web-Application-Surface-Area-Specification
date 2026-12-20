@@ -16,6 +16,8 @@ npx wasms lint examples/simple-spa --level scan-ready
 - `wasms validate` exits with status `1` if any document or evidence exchange fails its JSON Schema.
 - `wasms lint` runs schema validation plus graph checks, and exits with status `1` **only on `error`-level findings** (`mapped` and `scan-ready` findings are informational and never block CI or saving drafts).
 
+Separately from these two layers, `wasms analyze` runs heuristic [analysis rules](analysis-rules.md) that point at likely problems in the model or in the application, such as privilege inversions. Their results can be wrong, carry a confidence, and can be suppressed with a reason.
+
 ---
 
 ## Layer 1: Structural JSON Schemas

@@ -2,8 +2,12 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  ANALYSIS_RULES,
   Graph,
   LINT_RULES,
+  analyzeGraph,
+  applySuppressions,
+  parseSuppressions,
   OBJECT_TYPES,
   WASMS_VERSION,
   lintGraph,
@@ -12,6 +16,7 @@ import {
   validateDocument,
   validateExchange,
   worstLevel,
+  type GraphProblem,
   type LintFinding,
   type LintLevel,
   type ObjectType,
@@ -30,13 +35,20 @@ Usage:
       --level error|mapped|scan-ready     Highest readiness level to report (default: scan-ready)
       --json                              Machine-readable output
       --secrets <file>                    Report any of these secret values (one per line) found in the graph
+  wasms analyze <graph-dir>... [options]  Heuristic analysis rules (docs/analysis-rules.md)
+      --rule <id>                         Only this rule (repeatable), e.g. --rule WASMS-A004
+      --stale-after <days>                Evidence age reported by WASMS-A013 (default: 90)
+      --suppressions <file>               Accepted results (default: <graph-dir>/.wasms/suppressions.json)
+      --show-suppressed                   Also list suppressed results
+      --strict                            Exit 1 when any result is not suppressed
+      --json                              Machine-readable output
   wasms matrix <graph-dir>                Print the authorization matrix (State x Interaction)
   wasms materialize <graph-dir> <int_id> [obs_id] [--state <st_id>]
                                           Print the request template as JSON (docs/materialization.md)
   wasms index <graph-dir>                 Regenerate index.md (id -> name)
   wasms migrate <0.5-dir> <out-dir>       Convert a WASMS 0.5 graph to 0.6
   wasms new-id <type> [count]             Mint identifiers, e.g. wasms new-id interaction 3
-  wasms rules                             List lint rules
+  wasms rules                             List lint and analysis rules
   wasms serve <workspace> [--port <n>]    Serve the explorer over a folder of applications (127.0.0.1 only)
       --ui <dir>                          The built explorer (default: apps/explorer/dist in this repository)
       --editor <command>                  Command for "Open in editor" (default: $WASMS_EDITOR, then $EDITOR)
@@ -64,7 +76,12 @@ async function validate(dirs: string[]): Promise<number> {
         errors++;
       }
     }
-    const evidence = await loadEvidence(dir);
+    const evidenceProblems: GraphProblem[] = [];
+    const evidence = await loadEvidence(dir, evidenceProblems);
+    for (const p of evidenceProblems) {
+      console.log(`${dir}: ${p.message}`);
+      errors++;
+    }
     for (const [hash, ex] of evidence) {
       for (const e of validateExchange(ex).errors) {
         console.log(`${dir}/evidence/${hash}${e.path}: ${e.message}`);
@@ -103,8 +120,8 @@ async function lint(args: string[]): Promise<number> {
   let status = 0;
   for (const dir of dirs) {
     const { graph, problems } = await loadFolder(dir);
+    const evidence = await loadEvidence(dir, problems);
     for (const p of problems) graph.problems.push(p);
-    const evidence = await loadEvidence(dir);
     const findings = lintGraph(graph, { level, evidence: new Set(evidence.keys()), ...(secretValues ? { secretValues } : {}) });
     if (worstLevel(findings) === "error") status = 1;
     if (json) all.push(...findings.map((f) => ({ ...f, graph: dir })));
@@ -113,6 +130,71 @@ async function lint(args: string[]): Promise<number> {
       const count = (l: LintLevel) => findings.filter((f) => f.level === l).length;
       console.log(`${dir}: ${count("error")} error(s), ${count("mapped")} mapped warning(s), ${count("scan-ready")} scan-ready note(s)`);
     }
+  }
+  if (json) console.log(JSON.stringify(all, null, 2));
+  return status;
+}
+
+async function analyze(args: string[]): Promise<number> {
+  const switches = new Set(["json", "strict", "show-suppressed"]);
+  const set = new Set<string>();
+  const rules: string[] = [];
+  let staleAfterDays: number | undefined;
+  let suppressionsFile: string | undefined;
+  const dirs: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const match = /^--([a-z-]+)(?:=(.*))?$/.exec(arg);
+    if (!match) {
+      dirs.push(arg);
+      continue;
+    }
+    const name = match[1]!;
+    if (switches.has(name) && match[2] === undefined) {
+      set.add(name);
+      continue;
+    }
+    if (!["rule", "stale-after", "suppressions"].includes(name)) fail(`unknown option ${arg}\n${USAGE}`);
+    const value = match[2] ?? args[++i];
+    if (!value) fail(`--${name} needs a value`);
+    if (name === "rule") {
+      if (!ANALYSIS_RULES[value]) fail(`unknown analysis rule ${value}; see wasms rules`);
+      rules.push(value);
+    } else if (name === "stale-after") {
+      staleAfterDays = Number(value);
+      if (!(staleAfterDays >= 0)) fail("--stale-after needs a number of days");
+    } else suppressionsFile = value;
+  }
+  const [json, strict, showSuppressed] = ["json", "strict", "show-suppressed"].map((s) => set.has(s));
+  if (!dirs.length) fail(USAGE);
+  let status = 0;
+  const all: unknown[] = [];
+  for (const dir of dirs) {
+    const { graph, problems } = await loadFolder(dir);
+    const exchanges = await loadEvidence(dir, problems);
+    // Files that cannot be read are left out of the analysis, so say which.
+    for (const p of problems) console.error(`${dir}: ${p.message}`);
+    const file = suppressionsFile ?? join(dir, ".wasms", "suppressions.json");
+    let suppressions: ReturnType<typeof parseSuppressions> = [];
+    try {
+      suppressions = parseSuppressions(JSON.parse(await readFile(file, "utf8")));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT" || suppressionsFile) fail(`cannot read ${file}: ${(err as Error).message}`);
+    }
+    const results = analyzeGraph(graph, { exchanges, ...(rules.length ? { rules } : {}), ...(staleAfterDays !== undefined ? { staleAfterDays } : {}) });
+    const { active, suppressed } = applySuppressions(results, suppressions);
+    if (active.length && strict) status = 1;
+    if (json) {
+      all.push(...active.map((r) => ({ ...r, graph: dir, source: graph.sourceOf(r.id) ?? graph.sourceOf(graph.observation(r.id)?.interaction.id ?? "") })));
+      if (showSuppressed) all.push(...suppressed.map((r) => ({ ...r, graph: dir, suppressed: true })));
+      continue;
+    }
+    const where = (id: string) => join(dir, graph.sourceOf(id) ?? graph.sourceOf(graph.observation(id)?.interaction.id ?? "") ?? id);
+    for (const r of active) console.log(`${r.confidence.padEnd(6)} ${r.rule} ${where(r.id)}${r.path ?? ""}: ${r.message}${r.suggestion ? ` (${r.suggestion})` : ""}`);
+    if (showSuppressed) for (const r of suppressed) console.log(`suppressed ${r.rule} ${where(r.id)}: ${r.message}${r.suppression.reason ? ` [${r.suppression.reason}]` : ""}`);
+    // With --rule, suppressions of the other rules were not checked.
+    const stale = suppressions.filter((s) => (!rules.length || rules.includes(s.rule)) && !results.some((r) => r.key === s.key));
+    console.log(`${dir}: ${active.length} result(s), ${suppressed.length} suppressed${stale.length ? `, ${stale.length} suppression(s) no longer match` : ""}`);
   }
   if (json) console.log(JSON.stringify(all, null, 2));
   return status;
@@ -171,6 +253,8 @@ async function main(): Promise<number> {
       return validate(args);
     case "lint":
       return lint(args);
+    case "analyze":
+      return analyze(args);
     case "matrix":
       if (!args[0]) fail(USAGE);
       return matrix(args[0]);
@@ -205,6 +289,7 @@ async function main(): Promise<number> {
       return serveCommand(args);
     case "rules":
       for (const [id, r] of Object.entries(LINT_RULES)) console.log(`${id}  ${r.level.padEnd(10)}  ${r.title}`);
+      for (const [id, r] of Object.entries(ANALYSIS_RULES)) console.log(`${id}  ${r.confidence.padEnd(10)}  ${r.title}`);
       return 0;
     case undefined:
     case "-h":

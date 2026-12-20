@@ -1,15 +1,18 @@
 import { Handle, NodeToolbar, Position, useViewportStore, type Node, type NodeProps } from "@xyflow/react";
 import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
 import { Method } from "../../components/badges";
 import { TYPE_META } from "../../design/objectTypes";
 import type { Action } from "../../actions/actions";
 import type { Cell } from "../../model/describe";
+import { lensColorVar, type LensMark } from "./lenses";
 import { dotClass, type VNode } from "./model";
 
 export interface NodeData extends Record<string, unknown> {
   v: VNode;
   faded?: boolean;
+  /** The active lens's colour and note for this node. */
+  mark?: LensMark;
   /** Primary actions, shown in the hover toolbar. */
   toolbar?: Action[];
   /** Overview only: open or close an Interface. */
@@ -73,7 +76,13 @@ function cellText(cell: Cell): string {
 }
 
 const cls = (base: string, data: NodeData, selected: boolean) =>
-  `gnode ${base}${selected ? " selected" : ""}${data.faded ? " faded" : ""}${data.v.unverified ? " unverified" : ""}${data.v.hops === 0 ? " focus" : ""}`;
+  `gnode ${base}${selected ? " selected" : ""}${data.faded ? " faded" : ""}${data.v.unverified ? " unverified" : ""}${data.v.hops === 0 ? " focus" : ""}${data.mark?.cls ? ` lens ${data.mark.cls}` : ""}${data.v.status ? ` st-${data.v.status}` : ""}`;
+
+/** The lens colour, as a custom property the stylesheet reads. */
+const lensStyle = (data: NodeData) => (data.mark?.cls ? ({ "--lens": `var(${lensColorVar(data.mark.cls)})` } as CSSProperties) : undefined);
+
+/** A lens's note, or a chain node's own note. */
+const noteOf = (data: NodeData) => data.mark?.note ?? data.v.note;
 
 function Icon({ v }: { v: VNode }) {
   const I = TYPE_META[v.type].icon;
@@ -108,13 +117,14 @@ export const ZoneNode = memo(function ZoneNode({ data, selected, width }: NodePr
       <More v={v} />
     </div>
   );
+  const note = v.collapsed !== undefined && detail ? noteOf(data) : undefined;
   // Far out, an open frame's title is drawn at screen size in the layer above all nodes, so the
   // drawing keeps its landmarks: Interface titles inside their frame's top edge, Target Scopes above theirs.
   const landmark = v.frame && !detail;
   // Zone nodes are few (one per Target Scope and Interface), so following the zoom here is cheap.
   const zoom = useViewportStore((s) => s.transform[2]);
   return (
-    <div className={cls(`zone${v.frame ? " frame" : " closed"}`, data, selected)} data-id={v.id} title={v.label}>
+    <div className={cls(`zone${v.frame ? " frame" : " closed"}`, data, selected)} data-id={v.id} style={lensStyle(data)} title={v.label}>
       <Handles />
       {landmark ? (
         <NodeToolbar isVisible position={Position.Top} align="start" offset={v.type === "interface" ? -20 : 4} className="zone-landmark mono" style={{ maxWidth: Math.max(24, (width ?? 0) * zoom - 6) }}>
@@ -123,6 +133,7 @@ export const ZoneNode = memo(function ZoneNode({ data, selected, width }: NodePr
       ) : (
         header
       )}
+      {note && <div className="zone-note mono">{note}</div>}
       <Toolbar data={data} />
     </div>
   );
@@ -135,13 +146,13 @@ export const OperationNode = memo(function OperationNode({ data, selected }: Nod
   if (!detail) {
     const m = v.verb?.toLowerCase() ?? "";
     return (
-      <div className={`${cls("operation lod", data, selected)} ${METHOD_CLASS.has(m) ? `m-${m}` : ""}`} data-id={v.id}>
+      <div className={`${cls("operation lod", data, selected)} ${METHOD_CLASS.has(m) ? `m-${m}` : ""}`} data-id={v.id} style={lensStyle(data)}>
         <Handles />
       </div>
     );
   }
   return (
-    <div className={cls("operation", data, selected)} data-id={v.id} title={`${v.label}\n${v.verb} ${v.target}`}>
+    <div className={cls("operation", data, selected)} data-id={v.id} style={lensStyle(data)} title={`${v.label}\n${v.verb} ${v.target}${noteOf(data) ? `\n${noteOf(data)}` : ""}`}>
       <Handles />
       <Method verb={v.verb ?? ""} />
       <span className="mono op-target">{v.target || v.label}</span>
@@ -165,20 +176,22 @@ export const CardNode = memo(function CardNode({ data, selected }: NodeProps<Flo
   const detail = useDetail();
   if (!detail) {
     return (
-      <div className={cls(`${v.family} lod`, data, selected)} data-id={v.id}>
+      <div className={cls(`${v.family} lod`, data, selected)} data-id={v.id} style={lensStyle(data)}>
         <Handles />
       </div>
     );
   }
   return (
-    <div className={cls(v.family, data, selected)} data-id={v.id} title={v.label}>
+    <div className={cls(v.family, data, selected)} data-id={v.id} style={lensStyle(data)} title={[v.label, v.sub, noteOf(data)].filter(Boolean).join("\n")}>
       <Handles />
       <div className="card-line">
-        <Icon v={v} />
+        {v.badge ? <span className="step-badge mono">{v.badge}</span> : <Icon v={v} />}
         <span className="card-name">{v.label}</span>
         <More v={v} />
       </div>
-      {v.sub && <div className="card-sub mono">{v.sub}</div>}
+      {/* A lens's note takes the secondary line, so the node keeps the size it was laid out with. */}
+      {(data.mark?.note ?? v.sub) && <div className="card-sub mono">{data.mark?.note ?? v.sub}</div>}
+      {v.note && <div className={`card-note${v.status ? ` st-${v.status}` : ""}`}>{v.note}</div>}
       <Toolbar data={data} />
     </div>
   );

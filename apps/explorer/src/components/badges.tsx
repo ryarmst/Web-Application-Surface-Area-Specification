@@ -9,11 +9,14 @@ export function Method({ verb }: { verb: string }) {
   return <span className={`badge method ${METHOD_CLASS.has(key) ? `m-${key}` : ""}`}>{verb}</span>;
 }
 
-/** A disposition: glyph plus name, or the glyph alone in compact places (the name is then the tooltip). */
+/**
+ * A disposition: glyph plus name, or the glyph alone in compact places (the name is then the tooltip).
+ * The full mark shows the disposition's definition on hover; compact marks sit in dense grids and do not.
+ */
 export function DispositionMark({ value, compact = false }: { value: Disposition | undefined; compact?: boolean }) {
   if (!value) return <span className="disp d-none" title="no disposition recorded">–</span>;
   return (
-    <span className={`disp d-${value}`} title={value} aria-label={compact ? value : undefined}>
+    <span className={`disp d-${value}`} title={compact ? value : undefined} aria-label={compact ? value : undefined} data-term={compact ? undefined : `concept.disposition#${value}`}>
       <span aria-hidden="true">{DISPOSITION_GLYPH[value]}</span>
       {!compact && <span className="disp-name">{value}</span>}
     </span>
@@ -31,11 +34,19 @@ export function Untested({ compact = false }: { compact?: boolean }) {
 }
 
 export function LevelBadge({ level }: { level: LintLevel }) {
-  return <span className={`badge v-${level}`}>{level}</span>;
+  return (
+    <span className={`badge v-${level}`} data-term={`concept.readiness-level#${level}`}>
+      {level}
+    </span>
+  );
 }
 
 export function SeverityBadge({ severity }: { severity: string }) {
-  return <span className={`badge sev-${severity}`}>{severity}</span>;
+  return (
+    <span className={`badge sev-${severity}`} data-term="field.finding.severity">
+      {severity}
+    </span>
+  );
 }
 
 /** Monospace count with a label, e.g. "12 errors". */

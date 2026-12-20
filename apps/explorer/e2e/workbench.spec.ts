@@ -183,6 +183,17 @@ test.describe("applications", () => {
     await page.keyboard.press("Control+z");
     await expect(page.locator(".btn.save")).toHaveText(/Saved/);
 
+    // The matrix and the Validator mount their first 200 rows, and show the rest on request.
+    for (const [view, rows] of [["matrix", ".matrix tbody tr"], ["validator", ".validator-table tbody tr"]] as const) {
+      const start = Date.now();
+      await page.goto(`./#/app/${slug}/${view}`);
+      await expect(page.locator(rows).first()).toBeVisible();
+      console.log(`scale fixture: ${view} shown in ${Date.now() - start} ms`);
+      await expect(page.locator(rows)).toHaveCount(200);
+      await page.getByRole("button", { name: "Show 200 more" }).click();
+      await expect(page.locator(rows)).toHaveCount(400);
+    }
+
     // The graph with every Interface open, then panned (F7: 60 fps with up to 500 nodes on screen).
     await page.goto(`./#/app/${slug}/graph`);
     await expect(page.locator(".gnode.zone").first()).toBeVisible();

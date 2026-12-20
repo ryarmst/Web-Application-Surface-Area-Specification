@@ -87,6 +87,8 @@ export interface GraphSavedView {
   expanded: string[];
   actors: boolean;
   callouts: boolean;
+  /** The view of one object and the lens: seq, chain, flow, lens, as and wf from the route. */
+  query?: Record<string, string>;
 }
 
 export type Theme = "dark" | "light";

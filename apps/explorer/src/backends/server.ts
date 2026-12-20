@@ -1,4 +1,4 @@
-import type { Exchange, GraphProblem, Sourced, WasmsDocument } from "@wasms/core";
+import type { Exchange, GraphProblem, Sourced, Suppression, WasmsDocument } from "@wasms/core";
 import type { AppDocuments, AppImport, AppSummary, FileRead, WorkspaceBackend } from "./types";
 
 /** What `wasms serve` reports about itself once signed in. */
@@ -145,6 +145,14 @@ export class ServerBackend implements WorkspaceBackend {
       if (err instanceof ServerError && err.status === 404) return undefined;
       throw err;
     }
+  }
+
+  async getSuppressions(slug: string): Promise<Suppression[]> {
+    return (await call<{ suppressions: Suppression[] }>("GET", `${path(slug)}/suppressions`)).suppressions;
+  }
+
+  async saveSuppressions(slug: string, suppressions: Suppression[]): Promise<void> {
+    await call("PUT", `${path(slug)}/suppressions`, { suppressions });
   }
 
   async openInEditor(slug: string, file: string): Promise<void> {

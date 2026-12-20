@@ -1,13 +1,12 @@
-import { exportPathFor, typeOfId, type Finding, type Graph, type Interaction, type State } from "@wasms/core";
-import { transformHttpRequest } from "@wasms/rest-transformer";
+import { exportPathFor, typeOfId, type Finding, type Graph, type Interaction } from "@wasms/core";
 import { openAddObservation, openAddParameter, openCreate, openDelete, openEvidenceDiff, openPrincipalState, openRaiseFinding } from "../dialogs/lazy";
 import { setField } from "../editors/fields";
 import { FINDING_STATUS, type Doc } from "../model/edit";
 import { evidenceRefs } from "../model/vocab";
 import { objectOf } from "../model/describe";
 import { explorerStore } from "../store/explorer";
-import { appHref, navigate } from "../routing";
-import { toCurl } from "./curl";
+import { appHref, formatRoute, navigate } from "../routing";
+import { COMPOSABLE, composeRequest } from "../views/composer/compose";
 import { notify } from "./notice";
 
 /**
@@ -34,7 +33,6 @@ export interface ActionContext {
   writable?: boolean;
 }
 
-const COMPOSABLE = new Set(["rest", "document"]);
 
 const defaultCopy = (text: string) => navigator.clipboard?.writeText(text);
 
@@ -50,13 +48,7 @@ const copyWith = (copy: (text: string) => Promise<void> | void, what: string) =>
 
 /** A cURL command for an Interaction, from an Observation's Inputs when given. Unresolved values stay as placeholders. */
 export function curlFor(graph: Graph, interaction: Interaction, observationId?: string): string | undefined {
-  if (!COMPOSABLE.has(interaction.protocol)) return undefined;
-  const iface = graph.interfaceOf(interaction);
-  const targetScope = iface && graph.targetScopeOf(iface);
-  if (!targetScope) return undefined;
-  const observation = interaction.observations?.find((o) => o.id === observationId);
-  const state = observation ? (graph.get(observation.stateRef) as State | undefined) : undefined;
-  return toCurl(transformHttpRequest({ targetScope, interaction, observation, state, principals: graph.principals }).request);
+  return composeRequest(graph, { interaction, observationId })?.curl;
 }
 
 export function actionsFor(id: string, ctx: ActionContext): Action[] {
@@ -88,6 +80,20 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
   }
   out.push({ id: "focus", label: "Focus in graph", run: () => go("graph", [], { focus: obs ? interaction!.id : id }), primary: true, hint: "f" });
   if (type === "interaction" || type === "state") out.push({ id: "matrix", label: "Show in matrix", run: () => go("matrix") });
+  // The graph's views of one object, and its lenses (plan E5).
+  if (type === "state") {
+    out.push({ id: "auth-chain", label: "Trace auth chain", run: () => go("graph", [], { chain: id }) });
+    out.push({ id: "authz-lens", label: "Show authorization lens", run: () => go("graph", [], { lens: "authorization", as: id }) });
+  }
+  if (type === "authScheme") {
+    const state = graph.all("state").find((s) => (s as { authSchemeRef?: string }).authSchemeRef === id);
+    if (state) out.push({ id: "auth-chain", label: "Trace auth chain", run: () => go("graph", [], { chain: state.id }) });
+  }
+  if (type === "workflow") {
+    out.push({ id: "sequence", label: "Show as sequence", run: () => go("graph", [], { seq: id }) });
+    out.push({ id: "workflow-lens", label: "Show its Interactions in the graph", run: () => go("graph", [], { lens: "workflow", wf: id }) });
+  }
+  if (type === "shape") out.push({ id: "data-flow", label: "Show data flow", run: () => go("graph", [], { flow: id }) });
   if (obs) out.push({ id: "interaction", label: "Show its Interaction", run: () => select(obs.interaction.id) });
   if (type === "interface" || type === "targetScope") {
     out.push({ id: "surface", label: "Show its Interactions in the table", run: () => go("surface", [], { [type === "interface" ? "interface" : "scope"]: id }) });
@@ -101,6 +107,7 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
   out.push(
     { id: "expand", label: "Open expanded view", run: () => go("object", [id]), hint: "e" },
     { id: "validator", label: "Show in validator", run: () => go("validator") },
+    { id: "glossary", label: "Look up its type in the Glossary", run: () => navigate(formatRoute({ page: "glossary", term: `type.${type}`, query: { sel: id } })) },
     { id: "copy-id", label: "Copy id", run: () => copyWith(copy, "id")(id) },
     { id: "copy-json", label: "Copy JSON", run: () => copyWith(copy, "JSON")(JSON.stringify(objectOf(graph, id), null, 2)) },
   );

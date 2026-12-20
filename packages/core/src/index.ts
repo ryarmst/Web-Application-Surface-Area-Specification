@@ -10,6 +10,7 @@ export * from "./computed.js";
 export * from "./signature.js";
 export * from "./evidence.js";
 export * from "./lint.js";
+export * from "./analysis.js";
 export * from "./migrate.js";
 export { WASMS_VERSION, SCHEMA_BASE, schemas } from "./generated/schemas.js";
 export { registries } from "./generated/registries.js";

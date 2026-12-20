@@ -92,10 +92,22 @@ export async function writeFolder(graph: Graph, root: string, options: { clean?:
   return written;
 }
 
-export async function loadEvidence(root: string): Promise<Map<string, Exchange>> {
+/**
+ * Load the stored exchanges under `evidence/`. A file that is not JSON is
+ * reported in `problems` when it is given, and otherwise throws.
+ */
+export async function loadEvidence(root: string, problems?: GraphProblem[]): Promise<Map<string, Exchange>> {
   const out = new Map<string, Exchange>();
   for (const file of await listJson(join(root, "evidence"))) {
-    const ex = JSON.parse(await readFile(file, "utf8")) as Exchange;
+    let ex: Exchange;
+    try {
+      ex = JSON.parse(await readFile(file, "utf8")) as Exchange;
+    } catch (err) {
+      if (!problems) throw err;
+      const source = relative(root, file);
+      problems.push({ code: "parse-error", message: `${source}: ${(err as Error).message}`, source });
+      continue;
+    }
     out.set(ex.hash, ex);
   }
   return out;

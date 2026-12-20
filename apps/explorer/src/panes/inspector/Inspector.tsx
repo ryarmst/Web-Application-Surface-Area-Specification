@@ -102,11 +102,12 @@ function validationFor(graph: Graph, id: string, byId: Map<string, LintFinding[]
   return (byId.get(obs.interaction.id) ?? []).filter((f) => f.path?.startsWith(`/observations/${index}/`) || f.path === `/observations/${index}`);
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/** A labelled value; `term` is the Glossary entry or field shown when the label is hovered (plan 9). */
+function Field({ label, term, children }: { label: string; term?: string; children: ReactNode }) {
   if (children === undefined || children === null || children === "") return null;
   return (
     <>
-      <dt>{label}</dt>
+      <dt data-term={term}>{label}</dt>
       <dd>{children}</dd>
     </>
   );
@@ -116,6 +117,8 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
   const writable = useWritable();
   const obj = objectOf(graph, id) as Record<string, unknown> & { description?: string; provenance?: { origin: string; verified: boolean; confidence: number } };
   const type = typeOfId(id);
+  /** The hover definition of one of this type's fields. */
+  const f = (name: string) => `field.${type}.${name}`;
   const set = (path: string[], value: unknown, label?: string) => setField(id, path, value, label);
   // A value, or its inline editor when the application is writable; read-only rows with no value stay hidden.
   const ed = (view: ReactNode, edit: () => ReactNode) => (writable ? edit() : view);
@@ -130,28 +133,28 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
     const withEvidence = (i.observations ?? []).filter((o) => evidenceRefs(o as unknown as Doc).length).length;
     specific = (
       <>
-        <Field label="Operation">
+        <Field label="Operation" term={f("representation")}>
           <Method verb={verb} /> <span className="mono">{target}</span>
         </Field>
-        <Field label="Interface">{link(i.interfaceRef)}</Field>
-        <Field label="Protocol">{i.protocol}</Field>
-        <Field label="Safety">
+        <Field label="Interface" term={f("interfaceRef")}>{link(i.interfaceRef)}</Field>
+        <Field label="Protocol" term={f("protocol")}>{i.protocol}</Field>
+        <Field label="Safety" term={"concept.safety"}>
           {ed(i.safety, () => <SelectField label="Safety" value={i.safety} empty="not set" options={SAFETY} onChange={(v) => set(["safety"], v, "Set safety")} />)}
         </Field>
         {writable && (
-          <Field label="Fuzzing">
+          <Field label="Fuzzing" term={f("doNotFuzz")}>
             <CheckField label="Do not fuzz" checked={i.doNotFuzz === true} onChange={(v) => set(["doNotFuzz"], v || undefined, v ? "Exclude from fuzzing" : "Allow fuzzing")} />
           </Field>
         )}
-        <Field label="Group">
+        <Field label="Group" term={f("group")}>
           {ed(i.group, () => <TextField label="Group" value={i.group} options={groups} onCommit={(v) => set(["group"], v.trim(), "Set group")} />)}
         </Field>
-        <Field label="Review">
+        <Field label="Review" term={"concept.review-status"}>
           {ed(i.reviewStatus, () => <SelectField label="Review status" value={i.reviewStatus} empty="unreviewed (default)" options={REVIEW} onChange={(v) => set(["reviewStatus"], v, "Set review status")} />)}
         </Field>
-        <Field label="Observations">{i.observations?.length ?? 0}</Field>
-        <Field label="Controls">{links(graph.activeControls(i).map((c) => c.id))}</Field>
-        <Field label="Findings">{links(graph.findingsFor(i.id).map((f) => f.id))}</Field>
+        <Field label="Observations" term={f("observations")}>{i.observations?.length ?? 0}</Field>
+        <Field label="Controls" term={"type.control"}>{links(graph.activeControls(i).map((c) => c.id))}</Field>
+        <Field label="Findings" term={"type.finding"}>{links(graph.findingsFor(i.id).map((f) => f.id))}</Field>
       </>
     );
     if (writable)
@@ -180,15 +183,15 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
     const interactionId = graph.observation(id)!.interaction.id;
     specific = (
       <>
-        <Field label="Interaction">{link(interactionId)}</Field>
-        <Field label="State">{link(o.stateRef)}</Field>
-        <Field label="Disposition">
+        <Field label="Interaction" term={"type.interaction"}>{link(interactionId)}</Field>
+        <Field label="State" term={"concept.state-and-context"}>{link(o.stateRef)}</Field>
+        <Field label="Disposition" term={"concept.disposition"}>
           {ed(<DispositionMark value={o.disposition} />, () => <SelectField label="Disposition" value={o.disposition} empty="not set" options={DISPOSITIONS} onChange={(v) => set(["disposition"], v, "Set disposition")} />)}
         </Field>
-        <Field label="Status">
+        <Field label="Status" term={f("response")}>
           {ed(o.response?.status, () => <TextField label="Response status" type="number" className="narrow" value={o.response?.status} onCommit={(v) => set(["response", "status"], v ? Number(v) : undefined, "Set status")} />)}
         </Field>
-        <Field label="Contexts">{links(o.contextRefs)}</Field>
+        <Field label="Contexts" term={"concept.state-and-context"}>{links(o.contextRefs)}</Field>
       </>
     );
     if (writable)
@@ -205,48 +208,48 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
   } else if (type === "state") {
     specific = (
       <>
-        <Field label="Principal">{link(obj.principalRef)}</Field>
-        <Field label="Roles">{links(obj.roleRefs)}</Field>
-        <Field label="Auth Scheme">{link(obj.authSchemeRef)}</Field>
-        <Field label="Established by">{link((obj.establishedBy as { workflowRef?: string } | undefined)?.workflowRef)}</Field>
+        <Field label="Principal" term={f("principalRef")}>{link(obj.principalRef)}</Field>
+        <Field label="Roles" term={f("roleRefs")}>{links(obj.roleRefs)}</Field>
+        <Field label="Auth Scheme" term={f("authSchemeRef")}>{link(obj.authSchemeRef)}</Field>
+        <Field label="Established by" term={"concept.session"}>{link((obj.establishedBy as { workflowRef?: string } | undefined)?.workflowRef)}</Field>
       </>
     );
   } else if (type === "finding") {
     const kind = obj.kind === "vulnerability" ? "vulnerability" : "behavior";
     specific = (
       <>
-        <Field label="Kind">{String(obj.kind ?? "")}</Field>
-        <Field label="Severity">
+        <Field label="Kind" term={f("kind")}>{String(obj.kind ?? "")}</Field>
+        <Field label="Severity" term={f("severity")}>
           {kind === "vulnerability" && writable ? (
             <SelectField label="Severity" value={obj.severity as string} options={["critical", "high", "medium", "low", "info"]} onChange={(v) => v && set(["severity"], v, "Set severity")} />
           ) : typeof obj.severity === "string" ? (
             <SeverityBadge severity={obj.severity} />
           ) : undefined}
         </Field>
-        <Field label="Status">
+        <Field label="Status" term={f("status")}>
           {ed(String(obj.status ?? ""), () => <SelectField label="Status" value={obj.status as string} options={FINDING_STATUS[kind]} onChange={(v) => v && set(["status"], v, `Set status to ${v}`)} />)}
         </Field>
-        <Field label="Code">{String(obj.code ?? "")}</Field>
-        <Field label="Targets">{links(obj.targetRefs)}</Field>
+        <Field label="Code" term={f("code")}>{String(obj.code ?? "")}</Field>
+        <Field label="Targets" term={f("targetRefs")}>{links(obj.targetRefs)}</Field>
       </>
     );
   } else if (type === "interface") {
     specific = (
       <>
-        <Field label="Protocol">{String(obj.protocol)}</Field>
-        <Field label="Target Scope">{link(obj.targetScopeRef)}</Field>
-        <Field label="Interactions">{graph.interactionsOf(id).length}</Field>
+        <Field label="Protocol" term={f("protocol")}>{String(obj.protocol)}</Field>
+        <Field label="Target Scope" term={f("targetScopeRef")}>{link(obj.targetScopeRef)}</Field>
+        <Field label="Interactions" term={"type.interaction"}>{graph.interactionsOf(id).length}</Field>
       </>
     );
   } else if (type === "targetScope") {
     specific = (
       <>
-        <Field label="Base URL">{typeof obj.baseUrl === "string" ? <span className="mono">{obj.baseUrl}</span> : undefined}</Field>
-        <Field label="URL pattern">{typeof obj.urlRegex === "string" ? <span className="mono">{obj.urlRegex}</span> : undefined}</Field>
+        <Field label="Base URL" term={f("baseUrl")}>{typeof obj.baseUrl === "string" ? <span className="mono">{obj.baseUrl}</span> : undefined}</Field>
+        <Field label="URL pattern" term={f("urlRegex")}>{typeof obj.urlRegex === "string" ? <span className="mono">{obj.urlRegex}</span> : undefined}</Field>
       </>
     );
   } else if (typeof obj.type === "string") {
-    specific = <Field label="Type">{obj.type}</Field>;
+    specific = <Field label="Type" term={f("type")}>{obj.type}</Field>;
   }
   const p = obj.provenance;
   let file = source;
@@ -262,16 +265,16 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
       {tools && <div className="summary-tools">{tools}</div>}
       <dl className="fields">
         {writable && (
-          <Field label="Name">
+          <Field label="Name" term={f("name")}>
             <TextField label="Name" value={obj.name as string | undefined} placeholder={type === "observation" ? nameOf(graph, id) : undefined} onCommit={(v) => set(["name"], v.trim(), "Rename")} />
           </Field>
         )}
-        <Field label="Description">
+        <Field label="Description" term={f("description")}>
           {ed(obj.description, () => <TextField label="Description" multiline value={obj.description} placeholder="Add a description" onCommit={(v) => set(["description"], v, "Edit description")} />)}
         </Field>
         {specific}
         {p && (
-          <Field label="Provenance">
+          <Field label="Provenance" term={"concept.provenance"}>
             <span className={p.verified ? "" : "unverified"}>
               {p.origin} · {p.verified ? "verified" : "unverified"} · confidence <span className="mono">{p.confidence}</span>
             </span>

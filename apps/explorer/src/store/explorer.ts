@@ -1,4 +1,4 @@
-import { exportPathFor, Graph, typeOfId, validateDocument, type Exchange, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
+import { ANALYSIS_RULES, analyzeGraph, exportPathFor, Graph, typeOfId, validateDocument, type AnalysisResult, type Exchange, type Suppression, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
 import { notify } from "../actions/notice";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -24,6 +24,19 @@ export interface Validation {
   findings: LintFinding[];
   byId: Map<string, LintFinding[]>;
   counts: Record<LintLevel, number>;
+  /** Analysis results from the model alone (docs/analysis-rules.md), suppressed ones included. */
+  analysis: AnalysisResult[];
+  ms?: number;
+  message?: string;
+}
+
+/** The analysis rules that read stored exchanges (A001, A013), run when asked because every exchange must be loaded. */
+export interface EvidenceCheck {
+  status: "idle" | "running" | "done" | "failed";
+  results: AnalysisResult[];
+  /** The graph the check ran against; a different current graph means the results may be out of date. */
+  graph?: Graph;
+  exchanges?: number;
   ms?: number;
   message?: string;
 }
@@ -68,6 +81,9 @@ export interface ExplorerState {
   history: { undo: EditEntry[]; redo: EditEntry[] };
   saveStatus: "idle" | "saving" | "error";
   saveError?: string;
+  /** Accepted analysis results for the open application. */
+  suppressions: Suppression[];
+  evidenceCheck: EvidenceCheck;
 
   refreshApps(): Promise<AppSummary[]>;
   openApp(slug: string): Promise<void>;
@@ -98,6 +114,11 @@ export interface ExplorerState {
    * kept; a document changed both here and on disk keeps the edit, and saving overwrites the file.
    */
   reloadFromDisk(paths?: string[]): Promise<void>;
+  /** Loads every stored exchange and runs the evidence rules. */
+  checkEvidence(): Promise<void>;
+  /** Records results as accepted. Resolves false when the backend cannot store suppressions. */
+  suppress(results: AnalysisResult[], reason?: string): Promise<boolean>;
+  unsuppress(keys: string[]): Promise<void>;
 }
 
 /**
@@ -119,7 +140,8 @@ function warmSchemas(graph: Graph): void {
   idle(next);
 }
 
-const emptyValidation = (): Validation => ({ status: "idle", findings: [], byId: new Map(), counts: { error: 0, mapped: 0, "scan-ready": 0 } });
+const emptyValidation = (): Validation => ({ status: "idle", findings: [], analysis: [], byId: new Map(), counts: { error: 0, mapped: 0, "scan-ready": 0 } });
+const EVIDENCE_RULES = Object.keys(ANALYSIS_RULES).filter((id) => ANALYSIS_RULES[id]!.evidence);
 
 function summarise(findings: LintFinding[]): Pick<Validation, "byId" | "counts"> {
   const byId = new Map<string, LintFinding[]>();
@@ -146,7 +168,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
   return createStore<ExplorerState>()((set, get) => {
     const onResult = (result: FromWorker) => {
       if (result.type === "failed") set({ validation: { ...get().validation, status: "failed", message: result.message } });
-      else set({ validation: { status: "done", findings: result.findings, ...summarise(result.findings), ms: result.ms } });
+      else set({ validation: { status: "done", findings: result.findings, analysis: result.analysis, ...summarise(result.findings), ms: result.ms } });
     };
     const validation = () => (validator ??= new ValidationClient(onResult));
 
@@ -206,6 +228,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
       appsStatus: "idle",
       appStatus: "idle",
       validation: emptyValidation(),
+      suppressions: [],
+      evidenceCheck: { status: "idle", results: [] },
       ...fresh(),
 
       async refreshApps() {
@@ -230,7 +254,13 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
             appStatus: "ready",
             ...fresh(),
             validation: { ...emptyValidation(), status: "running" },
+            suppressions: [],
+            evidenceCheck: { status: "idle", results: [] },
           });
+          backend
+            .getSuppressions?.(slug)
+            .then((suppressions) => token === loadToken && set({ suppressions }))
+            .catch((err: unknown) => notify(`Suppressions could not be read: ${err instanceof Error ? err.message : String(err)}`));
           validation().load(
             loaded.documents.map((d) => d.doc),
             loaded.evidence,
@@ -239,7 +269,19 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           unwatch?.();
           unwatch = backend.watch?.(
             slug,
-            (paths) => void get().reloadFromDisk(paths),
+            (paths) => {
+              // Suppressions edited elsewhere (a git pull, say) are read again on their own.
+              const SUPPRESSIONS = ".wasms/suppressions.json";
+              if (paths?.includes(SUPPRESSIONS)) {
+                void backend
+                  .getSuppressions?.(slug)
+                  .then((suppressions) => get().app?.summary.slug === slug && set({ suppressions }))
+                  .catch((err: unknown) => notify(`Suppressions could not be read: ${err instanceof Error ? err.message : String(err)}`));
+                paths = paths.filter((p) => p !== SUPPRESSIONS);
+                if (!paths.length) return;
+              }
+              void get().reloadFromDisk(paths);
+            },
             (message) => notify(message),
           );
           const unreadable = loaded.problems?.filter((p) => p.code === "parse-error") ?? [];
@@ -254,7 +296,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         unwatch?.();
         unwatch = undefined;
         validator?.cancel();
-        set({ app: undefined, appStatus: "idle", validation: emptyValidation(), ...fresh() });
+        set({ app: undefined, appStatus: "idle", validation: emptyValidation(), suppressions: [], evidenceCheck: { status: "idle", results: [] }, ...fresh() });
       },
 
       applyChanges(upsert, remove = []) {
@@ -400,8 +442,57 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         const input = classifyFiles(files);
         if (!input.documents.length) throw new Error("None of the files is a WASMS document.");
         const summary = await workspace.createApp({ ...input, name });
+        if (input.suppressions?.length) await workspace.backend(summary.backend)?.saveSuppressions?.(summary.slug, input.suppressions);
         await get().refreshApps();
         return summary;
+      },
+
+      async checkEvidence() {
+        const app = get().app;
+        if (!app) return;
+        const token = loadToken;
+        set({ evidenceCheck: { ...get().evidenceCheck, status: "running" } });
+        try {
+          const started = performance.now();
+          const exchanges = new Map<string, Exchange>();
+          // Only exchanges an Observation links as evidence are read by the rules.
+          const stored = new Set(app.evidence);
+          const linked = [...new Set(app.graph.interactions.flatMap((i) => (i.observations ?? []).flatMap((o) => (o.evidence ?? []).map((link) => link.ref))))].filter((h) => stored.has(h));
+          // A few at a time: a large application has thousands of exchanges.
+          for (let i = 0; i < linked.length; i += 32) {
+            const batch = await Promise.all(linked.slice(i, i + 32).map((h) => app.backend.getExchange(app.summary.slug, h)));
+            for (const e of batch) if (e) exchanges.set(e.hash, e);
+          }
+          if (token !== loadToken) return;
+          const graph = get().app!.graph;
+          const results = analyzeGraph(graph, { rules: EVIDENCE_RULES, exchanges });
+          set({ evidenceCheck: { status: "done", results, graph, exchanges: exchanges.size, ms: Math.round(performance.now() - started) } });
+        } catch (err) {
+          if (token === loadToken) set({ evidenceCheck: { status: "failed", results: [], message: err instanceof Error ? err.message : String(err) } });
+        }
+      },
+
+      async suppress(results, reason) {
+        const app = get().app;
+        if (!app?.backend.saveSuppressions) return false;
+        const createdAt = new Date().toISOString();
+        const keys = new Set(results.map((r) => r.key));
+        const next = [
+          ...get().suppressions.filter((s) => !keys.has(s.key)),
+          ...results.map((r): Suppression => ({ key: r.key, rule: r.rule, id: r.id, ...(reason?.trim() ? { reason: reason.trim() } : {}), createdAt })),
+        ];
+        await app.backend.saveSuppressions(app.summary.slug, next);
+        if (get().app === app || get().app?.summary.slug === app.summary.slug) set({ suppressions: next });
+        return true;
+      },
+
+      async unsuppress(keys) {
+        const app = get().app;
+        if (!app?.backend.saveSuppressions) return;
+        const drop = new Set(keys);
+        const next = get().suppressions.filter((s) => !drop.has(s.key));
+        await app.backend.saveSuppressions(app.summary.slug, next);
+        if (get().app?.summary.slug === app.summary.slug) set({ suppressions: next });
       },
 
       async copyApp(slug, name) {
@@ -413,7 +504,9 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         const wires = (await Promise.all(wireRefs.map(async (ref) => ({ ref, wire: await source.getWire(slug, ref) }))))
           .filter((w): w is { ref: string; wire: Record<string, unknown> } => !!w.wire)
           .map(({ ref, wire }) => ({ ...wire, hash: ref }));
+        const suppressions = (await source.getSuppressions?.(slug)) ?? [];
         const summary = await workspace.createApp({ name: name ?? `${loaded.summary.name} (copy)`, documents: loaded.documents.map((d) => d.doc), exchanges, wires });
+        if (suppressions.length) await workspace.backend(summary.backend)?.saveSuppressions?.(summary.slug, suppressions);
         await get().refreshApps();
         return summary;
       },

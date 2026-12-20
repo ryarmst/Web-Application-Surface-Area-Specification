@@ -2,7 +2,7 @@
   "name": "@wasms/cli",
   "version": "0.6.0",
   "private": true,
-  "description": "wasms command-line tool: validate, lint, migrate, index, new-id, serve.",
+  "description": "wasms command-line tool: validate, lint, migrate, index, new-id, analyze, serve.",
   "type": "module",
   "bin": {
     "wasms": "./dist/cli.js"

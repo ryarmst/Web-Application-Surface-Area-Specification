@@ -147,7 +147,10 @@ npx wasms lint my-model --level scan-ready
 # 4. Print the authorization coverage matrix (State × Interaction)
 npx wasms matrix my-model
 
-# 5. Regenerate index.md (id → name lookup table for humans)
+# 5. Look for likely problems (heuristics; suppress accepted results with a reason)
+npx wasms analyze my-model
+
+# 6. Regenerate index.md (id → name lookup table for humans)
 npx wasms index my-model
 ```
 

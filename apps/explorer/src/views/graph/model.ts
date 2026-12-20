@@ -31,15 +31,28 @@ export interface VNode {
   side?: -1 | 0 | 1;
   /** Focus mode: a hub's neighbours that were not followed. */
   more?: number;
+  /** Sequence, auth chain and data flow: the column the node is placed in, left to right. */
+  column?: number;
+  /** A node that is not a document (a Workflow step, a `$session` value): the object it belongs to. */
+  ref?: string;
+  /** A short tag before the name, such as a step number. */
+  badge?: string;
+  /** A link in a chain that is missing or does not resolve, or that needs a look. */
+  status?: "missing" | "warn";
+  /** Why, or a second fact: shown under the name. */
+  note?: string;
 }
 
 export interface VEdge {
   id: string;
   source: string;
   target: string;
-  kind: Reference["kind"];
+  /** References, plus the order of Workflow steps and values passed between objects. */
+  kind: Reference["kind"] | "order" | "flow";
   /** Field names on the source that make this edge. */
   fields: string[];
+  /** Always drawn on the edge (the value a step passes on). */
+  label?: string;
 }
 
 export interface GraphViewModel {
@@ -119,7 +132,7 @@ export function describeNode(graph: Graph, id: string, cells?: Map<string, Cell>
 /** The object an id is drawn as: Observations are drawn as their Interaction. */
 const drawnAs = (graph: Graph, id: string) => graph.observation(id)?.interaction.id ?? id;
 
-const KIND_RANK: Record<Reference["kind"], number> = { containment: 0, reference: 1, derived: 2 };
+const KIND_RANK: Record<VEdge["kind"], number> = { containment: 0, reference: 1, derived: 2, order: 3, flow: 4 };
 
 interface EdgeOptions {
   /** Draw containment from parent to child (the overview, where containers sit on the left). */

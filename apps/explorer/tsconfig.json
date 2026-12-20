@@ -18,7 +18,8 @@
     "vitest.config.ts",
     "e2e",
     "playwright.config.ts",
-    "../../examples/**/*.json"
+    "../../examples/**/*.json",
+    "../../docs/glossary.json"
   ],
   "references": [
     {
