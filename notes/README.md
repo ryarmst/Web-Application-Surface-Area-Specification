@@ -21,6 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | M5 S1: store core | `m5-store` | Claude, main WASMS session | Built and committed; S2–S4 next |
+| M5 S3: evidence links, retention, purge | `claude/m5-evidence-4d54e1` (from `m5-store`) | Claude, S3 session | Built and committed; not merged into `m5-store` |
 
 ## Files
 

@@ -10,7 +10,7 @@ A store is a folder:
 
 | Path | Holds |
 | --- | --- |
-| `store.sqlite` | applications, current documents, changesets and each document's changes |
+| `store.sqlite` | applications, current documents, changesets and each document's changes, and which document refers to which exchange |
 | `evidence/<hex>.json` | exchanges, by hash, shared by every application that links them |
 | `wire/<hex>.json` | wire records, by hash |
 | `.gitignore` | keeps the store out of git; commit exported folders instead |
@@ -28,6 +28,8 @@ npx wasms store log simple-spa --doc st_01M8…        # one document's revision
 npx wasms store show chg_01MA…                       # what a changeset changed
 npx wasms store revert chg_01MA…                     # undo it with a new changeset
 npx wasms store export simple-spa out/simple-spa     # write the current state as a folder
+npx wasms evidence purge --dry-run                   # what the retention policy would remove
+npx wasms evidence purge --app simple-spa            # remove it
 ```
 
 `accept` and `reject` act on pending changesets. Pending changesets can only be made from code for now. The explorer's review queue comes in phase S2.
@@ -50,4 +52,18 @@ await store.close();
 - **The Application document** cannot be deleted, and an application holds exactly one.
 - Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.
 
-The `Store` interface in `src/types.ts` has no SQLite-specific parts, so a Postgres store could implement it later and run the same tests.
+## Evidence and retention
+
+Exchanges and wire records are files named by their hash, shared by every application that holds them. The database records which applications hold each one, and `evidence_links` records every reference to an exchange: the document, the JSON Pointer, the Observation (inside an Interaction) and whether it is an Observation's evidence entry (`sample`), a `provenance.evidence` entry or another reference. The links are rewritten for each document a write, accept or revert touches; a pending changeset's references are kept apart until it is accepted or rejected. `listEvidenceLinks(slug, hash?)` returns them.
+
+`purgeEvidence({ app?, dryRun?, meta? })`, behind `wasms evidence purge`, applies the retention policy of [ADR 0006](../../docs/decisions/0006-evidence.md) to each Observation's evidence:
+
+- **Kept:** the first and the latest exchange by `startedDateTime`; exchanges that mark a change of disposition; pinned exchanges (pinned on the exchange or on the evidence entry); exchanges a Finding refers to; exchanges a pending changeset refers to; and one representative of every other distinct exchange.
+- **Dropped:** an exchange whose request (method, URL, body) and response (status, body) match a kept one in the same Observation. Headers are ignored, since dates, request ids and cookies differ on every request.
+- **A change of disposition** shows across revisions, since an Observation has one disposition at a time. When a revision gives an Observation a new disposition, the exchanges that revision added mark the change, or the latest one it held if it added none. An evidence entry with `role: "disposition-change"` counts too. Other roles are labels only; the store works out first and latest itself.
+
+Dropped references leave their Observation (its `evidence` and `provenance.evidence`) in one changeset; a dropped exchange that no Observation of the Interaction still samples also leaves the Interaction's other provenance lists. Then each application drops the exchanges nothing refers to (unless pinned) and the wire records no exchange it keeps refers to, and files that no application holds are deleted, including those left by `deleteApp`. Only Observation samples are ever unlinked: references from Findings, Controls, technologies and other provenance keep their exchanges.
+
+Body caps and static-body skipping are not applied here: they belong to ingest (`toExchange` in `@wasms/core`), before the exchange is hashed. Trimming a stored exchange would change its hash and break every reference to it, so `putExchange` stores an exchange as it is given.
+
+The `Store` interface in `src/types.ts` has no SQLite-specific parts, so a Postgres store could implement it later and run the same tests. The retention policy itself is in `src/retention.ts`, apart from the database.

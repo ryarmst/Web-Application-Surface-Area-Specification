@@ -1,6 +1,6 @@
 # M5 plan: store, changesets and importers
 
-Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1 built** on branch `m5-store` (2026-12-20); S2 to S5 not started. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1 built** on branch `m5-store` (2026-12-20); **S3 built** on its own branch from `m5-store` (2026-12-20); S2, S4 and S5 not finished. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
 
 ## Goal
 
@@ -71,7 +71,7 @@ Live replay (sending the request again) belongs to the orchestrator and http-eng
 
 ### Evidence retention
 
-ADR 0006's policy, applied by the store: keep the first and latest exchange per Observation and every exchange where the disposition changed. Bodies are capped at 256 KiB, static and binary bodies are skipped, and exchanges that are pinned or linked to a Finding are never dropped. `wasms evidence purge` applies the policy and reports what it removed (`--dry-run` lists it). Wire records follow their exchange ([TODO-http-engine-integration.md](../TODO-http-engine-integration.md)).
+ADR 0006's policy, applied by the store: keep the first and latest exchange per Observation and every exchange where the disposition changed. Bodies are capped at 256 KiB and static and binary bodies are skipped at ingest (`toExchange`; see "S3 as built"), and exchanges that are pinned or linked to a Finding are never dropped. `wasms evidence purge` applies the policy and reports what it removed (`--dry-run` lists it). Wire records follow their exchange ([TODO-http-engine-integration.md](../TODO-http-engine-integration.md)).
 
 ## Phases
 
@@ -95,6 +95,19 @@ S1 comes first. After it, S3 and S4 touch different code and can run in parallel
 - Accepting a pending changeset, or reverting an applied one, is refused when a document changed in between, unless forced.
 - Folder import refuses a folder with an unreadable file instead of skipping it.
 - Deleting an application leaves its evidence files on disk; the purge command (S3) removes files nothing links.
+
+## S3 as built
+
+- `evidence_links` (store schema 2): one row per reference to an exchange, with the document, JSON Pointer, Observation, kind (`sample`, `provenance`, `reference`), role and pinned flag. A reference is a `sha256:` string under a key named `evidence`, the same test as `WASMS-L002`, so GraphQL document and client bundle hashes are not links. The links are rewritten for each document that `makeCurrent` writes (applied writes, accept, revert), held apart for pending changesets until accepted or rejected, and removed with the application by `deleteApp`. Opening a schema 1 store adds the table and fills it from current documents and pending changesets.
+- **Retention unit:** an Observation's `evidence` entries. Only these are ever unlinked. References from Findings, Controls, technologies and provenance outside the Observations keep their exchanges.
+- **Kept:** first and latest by `startedDateTime` (exchanges without one come after, in reference order); disposition changes; pinned (on the exchange or the evidence entry); linked to a Finding; referenced by a pending changeset, so accepting it later cannot leave a dangling reference; one representative of every other distinct exchange.
+- **Duplicates:** the same method, URL, request body, response status and response body (the original body's hash when it was truncated). Headers are left out. ADR 0006 names first, latest and disposition changes; reading "drop duplicates" as "keep one of each distinct exchange" means an exchange that shows something new is never dropped.
+- **Disposition change:** an Observation has one disposition at a time, so a change shows across the Interaction's revisions. When a revision gives an Observation a disposition different from the one before (not a first assignment), the exchanges that revision added mark the change, or the latest one it then held if it added none. A revision that deletes the Interaction resets this. An entry with `role: "disposition-change"` also counts. The other roles (`first`, `latest`, `representative`) are labels; the store works them out itself and does not rewrite them.
+- **Purge:** dropped references leave the Observation's `evidence` and `provenance.evidence` as one changeset (source `cli`, tool `wasms evidence purge`). A dropped exchange that no Observation of the Interaction still samples also leaves the Interaction's other provenance lists. Then the application drops exchanges no current or pending document refers to (unless pinned) and wire records that no exchange it keeps refers to; wire records follow their exchange, as ADR 0023 asks. Last, files no application holds are deleted, whatever `--app` says, which covers files left by `deleteApp`. `--dry-run` reports the same and writes nothing. The purge refuses with a conflict if a document changes between planning and writing.
+- **Body caps and static bodies:** applied at ingest by `toExchange` only, not by `putExchange`. Trimming changes the entry and therefore the hash, so the store cannot trim an exchange that documents already refer to, and a pinned exchange may be deliberately untrimmed.
+- `putExchange` with `pinned` on an exchange the application already holds now pins it (S1 ignored the second put).
+- `@wasms/store`: 11 new tests (32 in all); CLI: 2 new tests for `wasms evidence purge`.
+- **Limits:** reverting a purge changeset restores references whose files may already be deleted. A purge that runs while another process is between writing an evidence file and recording it could delete that file; every writer goes through one process today.
 
 ## Questions for Ryan
 

@@ -81,6 +81,7 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 
 ### Store (M5, in progress)
 - New package `@wasms/store` and command `wasms store`: a SQLite store holding many applications. Every write is a changeset with its source and actor; each document has a revision history; changesets can be reverted, or held pending and then accepted or rejected. Folder import and export are lossless for the current state, and evidence and wire records are stored by hash ([packages/store/README.md](packages/store/README.md)).
+- Evidence retention (S3): the store records which document and Observation refers to which exchange (`evidence_links`, store schema 2, migrated from 1 on open), and `wasms evidence purge [--app <slug>] [--dry-run]` applies ADR 0006's policy: duplicates leave their Observation in one changeset, then exchanges, wire records and files nothing holds are removed.
 
 ## Earlier versions
 

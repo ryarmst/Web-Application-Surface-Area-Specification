@@ -1,3 +1,4 @@
 export * from "./types.js";
 export { SqliteStore, documentText, type SqliteStoreOptions } from "./sqlite.js";
 export { exportFolder, importFolder, readFolder, slugify, type ExportOptions, type FolderContents, type ImportOptions, type ImportResult } from "./folder.js";
+export { dispositionChanges, duplicateKey, findEvidenceRefs, orderSamples, selectSamples, unlinkSamples, type EvidenceRef, type LinkKind, type Sample, type SampleDecision } from "./retention.js";

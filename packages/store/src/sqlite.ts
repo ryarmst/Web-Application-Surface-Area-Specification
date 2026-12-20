@@ -6,7 +6,9 @@
 //
 // Every write is a changeset. `changes` holds each document's part in one,
 // so a document's history is its applied changes in revision order.
-import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
+// `evidence_links` records which document (and which Observation) refers to
+// which exchange; it is rewritten for each document a write touches.
+import { mkdir, readFile, readdir, rename, rm, writeFile, stat } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import {
@@ -20,13 +22,16 @@ import {
   validateDocument,
   validateExchange,
   type Exchange,
+  type HarEntry,
   type Suppression,
   type WasmsDocument,
   type WireRecord,
 } from "@wasms/core";
+import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
 import {
   StoreError,
   type AppContents,
+  type AppPurge,
   type ApplyOptions,
   type ApplyResult,
   type Change,
@@ -36,13 +41,17 @@ import {
   type ChangesetStatus,
   type Conflict,
   type DocumentInput,
+  type EvidenceLink,
+  type ObservationRetention,
+  type PurgeOptions,
+  type PurgeReport,
   type Revision,
   type Store,
   type StoredApp,
   type StoredDocument,
 } from "./types.js";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
@@ -111,6 +120,24 @@ CREATE TABLE suppressions (
   app TEXT PRIMARY KEY REFERENCES applications(slug) ON DELETE CASCADE,
   body TEXT NOT NULL
 );
+`;
+
+/** Schema 2: references from documents to exchanges. The pending column is '' for the current state, or a pending changeset's id. */
+const DDL_LINKS = `
+CREATE TABLE evidence_links (
+  app TEXT NOT NULL REFERENCES applications(slug) ON DELETE CASCADE,
+  pending TEXT NOT NULL DEFAULT '',
+  doc_id TEXT NOT NULL,
+  pointer TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  observation TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  role TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (app, pending, doc_id, pointer)
+);
+CREATE INDEX evidence_links_hash ON evidence_links(app, hash);
 `;
 
 /** The text a document is stored and exported as. */
@@ -204,6 +231,33 @@ interface Planned {
   base: number;
 }
 
+interface LinkRow {
+  app: string;
+  pending: string;
+  doc_id: string;
+  pointer: string;
+  position: number;
+  hash: string;
+  observation: string;
+  kind: string;
+  role: string | null;
+  pinned: number;
+}
+
+interface ExchangeRow {
+  hash: string;
+  started: string | null;
+  pinned: number;
+  wire: string | null;
+}
+
+/** What a purge of one application removes, before it is written. */
+interface PurgePlan {
+  /** Interactions with exchanges removed from their Observations, and the revision they were planned from. */
+  rewrites: Array<{ id: string; revision: number; document: WasmsDocument }>;
+  result: AppPurge;
+}
+
 function toChangeset(row: ChangesetRow): Changeset {
   return {
     id: row.id,
@@ -252,12 +306,41 @@ export class SqliteStore implements Store {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
     if (version === 0) {
-      db.exec(`BEGIN; ${DDL} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+      db.exec(`BEGIN; ${DDL} ${DDL_LINKS} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
     } else if (version > SCHEMA_VERSION) {
       db.close();
       throw new StoreError("state", `The store in ${dir} was made by a newer version of WASMS (schema ${version}).`);
     }
-    return new SqliteStore(dir, db, options.now ?? (() => new Date()));
+    const store = new SqliteStore(dir, db, options.now ?? (() => new Date()));
+    if (version === 1) store.migrateFrom1();
+    return store;
+  }
+
+  /** Schema 1 to 2: adds evidence_links and fills it from current documents and pending changesets. */
+  private migrateFrom1(): void {
+    this.transaction(() => {
+      this.db.exec(DDL_LINKS);
+      for (const d of this.sql("SELECT app, id, body FROM documents WHERE body IS NOT NULL").all() as Array<{ app: string; id: string; body: string }>) this.linkDocument(d.app, "", d.id, d.body);
+      for (const c of this.sql("SELECT c.app, c.changeset, c.doc_id, c.body FROM changes c JOIN changesets s ON s.id = c.changeset WHERE s.status = 'pending' AND c.body IS NOT NULL").all() as Array<{
+        app: string;
+        changeset: string;
+        doc_id: string;
+        body: string;
+      }>)
+        this.linkDocument(c.app, c.changeset, c.doc_id, c.body);
+      this.db.exec("PRAGMA user_version = 2");
+    });
+  }
+
+  /** Replaces a document's evidence links with those in `body` (null: none). Inside a transaction. */
+  private linkDocument(slug: string, pending: string, id: string, body: string | null): void {
+    this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ? AND doc_id = ?").run(slug, pending, id);
+    if (body === null) return;
+    findEvidenceRefs(JSON.parse(body) as WasmsDocument).forEach((r, position) => {
+      this.sql(
+        "INSERT OR IGNORE INTO evidence_links (app, pending, doc_id, pointer, position, hash, observation, kind, role, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(slug, pending, id, r.pointer, position, r.hash, r.observation ?? "", r.kind, r.role ?? null, r.pinned ? 1 : 0);
+    });
   }
 
   async close(): Promise<void> {
@@ -447,6 +530,8 @@ export class SqliteStore implements Store {
     ).run(id, slug, at, meta.source, meta.actor ?? null, meta.tool ?? null, meta.message ?? null, status, revertOf ?? null, puts, planned.length - puts);
     for (const p of planned) {
       this.sql("INSERT INTO changes (changeset, app, doc_id, revision, base_revision, body, path) VALUES (?, ?, ?, NULL, ?, ?, ?)").run(id, slug, p.id, p.base, p.body, p.path);
+      // A pending changeset's references hold their exchanges until it is accepted or rejected.
+      if (status === "pending") this.linkDocument(slug, id, p.id, p.body);
     }
     if (status === "applied") this.makeCurrent(slug, id, planned, at);
     return toChangeset(this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as unknown as ChangesetRow);
@@ -461,6 +546,7 @@ export class SqliteStore implements Store {
         "INSERT INTO documents (app, id, type, revision, body, path) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (app, id) DO UPDATE SET revision = excluded.revision, body = excluded.body, path = excluded.path",
       ).run(slug, p.id, p.type, revision, p.body, p.path);
       this.sql("UPDATE changes SET revision = ? WHERE changeset = ? AND doc_id = ?").run(revision, changeset, p.id);
+      this.linkDocument(slug, "", p.id, p.body);
     }
     this.sql("UPDATE applications SET updated_at = ? WHERE slug = ?").run(at, slug);
   }
@@ -511,6 +597,7 @@ export class SqliteStore implements Store {
       if (conflicts.length && !options.force) return { conflicts };
       const planned = rows.map((c) => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: c.body, path: c.path!, base: c.base_revision }));
       this.makeCurrent(row.app, id, planned, at);
+      this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
       this.sql("UPDATE changesets SET status = 'applied' WHERE id = ?").run(id);
       return { changeset: toChangeset(this.changesetRow(id)), conflicts };
     });
@@ -520,6 +607,7 @@ export class SqliteStore implements Store {
     return this.transaction(() => {
       const row = this.changesetRow(id);
       if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
+      this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
       this.sql("UPDATE changesets SET status = 'rejected' WHERE id = ?").run(id);
       return toChangeset(this.changesetRow(id));
     });
@@ -591,7 +679,10 @@ export class SqliteStore implements Store {
   }
 
   private linkExchange(slug: string, e: Exchange): void {
-    this.sql("INSERT OR IGNORE INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+    // Putting an exchange again with pinned set pins it; nothing unpins it here.
+    this.sql(
+      "INSERT INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (app, hash) DO UPDATE SET pinned = max(pinned, excluded.pinned)",
+    ).run(
       slug,
       e.hash,
       e.entry.request.method ?? null,
@@ -638,6 +729,167 @@ export class SqliteStore implements Store {
   async listWires(slug: string): Promise<string[]> {
     this.requireApp(slug);
     return (this.sql("SELECT hash FROM wires WHERE app = ? ORDER BY hash").all(slug) as Array<{ hash: string }>).map((r) => r.hash);
+  }
+
+  async listEvidenceLinks(slug: string, hash?: string): Promise<EvidenceLink[]> {
+    this.requireApp(slug);
+    const rows = (
+      hash
+        ? this.sql("SELECT * FROM evidence_links WHERE app = ? AND hash = ? ORDER BY pending, doc_id, position").all(slug, hash)
+        : this.sql("SELECT * FROM evidence_links WHERE app = ? ORDER BY pending, doc_id, position").all(slug)
+    ) as unknown as LinkRow[];
+    return rows.map((r) => ({
+      hash: r.hash,
+      doc: r.doc_id,
+      pointer: r.pointer,
+      ...(r.observation && { observation: r.observation }),
+      kind: r.kind as EvidenceLink["kind"],
+      ...(r.role !== null && { role: r.role }),
+      pinned: r.pinned === 1,
+      ...(r.pending && { pending: r.pending }),
+    }));
+  }
+
+  // Retention -------------------------------------------------------------------
+
+  async purgeEvidence(options: PurgeOptions = {}): Promise<PurgeReport> {
+    const dryRun = options.dryRun === true;
+    const slugs = options.app ? [this.requireApp(options.app).slug] : (this.sql("SELECT slug FROM applications ORDER BY slug").all() as Array<{ slug: string }>).map((r) => r.slug);
+    const meta: ChangeMeta = options.meta ?? { source: "cli", tool: "wasms evidence purge", message: "Apply the evidence retention policy" };
+    const apps: AppPurge[] = [];
+    const removed = new Set<string>(); // `${slug} ${hash}` of exchange and wire rows dropped (for a dry run's file count)
+    for (const slug of slugs) {
+      const plan = await this.planPurge(slug);
+      if (!dryRun) {
+        const changeset = this.commitPurge(slug, plan, meta);
+        if (changeset) plan.result.changeset = changeset;
+      }
+      for (const h of [...plan.result.exchanges, ...plan.result.wires]) removed.add(`${slug} ${h}`);
+      apps.push(plan.result);
+    }
+    const files = await this.orphanFiles(removed);
+    if (!dryRun) {
+      for (const h of files.evidence) await rm(join(this.location, "evidence", `${h.slice(7)}.json`), { force: true });
+      for (const h of files.wire) await rm(join(this.location, "wire", `${h.slice(7)}.json`), { force: true });
+    }
+    return { dryRun, apps, files };
+  }
+
+  /** Works out what a purge removes from one application, without writing. */
+  private async planPurge(slug: string): Promise<PurgePlan> {
+    const links = this.sql("SELECT * FROM evidence_links WHERE app = ? ORDER BY doc_id, position").all(slug) as unknown as LinkRow[];
+    const held = new Map((this.sql("SELECT hash, started, pinned, wire FROM exchanges WHERE app = ?").all(slug) as unknown as ExchangeRow[]).map((r) => [r.hash, r]));
+    const pinned = new Set([...[...held.values()].filter((r) => r.pinned === 1).map((r) => r.hash), ...links.filter((l) => l.pinned === 1).map((l) => l.hash)]);
+    const finding = new Set(links.filter((l) => typeOfId(l.doc_id) === "finding").map((l) => l.hash));
+    const pending = new Set(links.filter((l) => l.pending !== "").map((l) => l.hash));
+    const time = (hash: string) => {
+      const t = Date.parse(held.get(hash)?.started ?? "");
+      return Number.isNaN(t) ? undefined : t;
+    };
+
+    // The exchanges each Observation samples, in reference order, that the application holds.
+    const groups = new Map<string, Map<string, Array<{ hash: string; order: number }>>>();
+    for (const l of links) {
+      if (l.pending !== "" || l.kind !== "sample" || !l.observation || !held.has(l.hash)) continue;
+      if (!groups.has(l.doc_id)) groups.set(l.doc_id, new Map());
+      const byObs = groups.get(l.doc_id)!;
+      if (!byObs.has(l.observation)) byObs.set(l.observation, []);
+      const list = byObs.get(l.observation)!;
+      if (!list.some((s) => s.hash === l.hash)) list.push({ hash: l.hash, order: l.position });
+    }
+
+    const keys = new Map<string, string>();
+    const keyOf = async (hash: string) => {
+      if (!keys.has(hash)) {
+        // An unreadable exchange counts as distinct, so it is never dropped as a duplicate.
+        const exchange = await readFile(join(this.location, "evidence", `${hash.slice(7)}.json`), "utf8").then((t) => JSON.parse(t) as Exchange, () => undefined);
+        keys.set(hash, exchange?.entry ? await duplicateKey(exchange as Exchange & { entry: HarEntry }) : hash);
+      }
+      return keys.get(hash)!;
+    };
+
+    const observations: ObservationRetention[] = [];
+    const drops = new Map<string, Map<string, Set<string>>>();
+    for (const [doc, byObs] of groups) {
+      if (![...byObs.values()].some((s) => s.length > 1)) continue;
+      const history = (this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision IS NOT NULL ORDER BY revision").all(slug, doc) as Array<{ body: string | null }>).map((r) =>
+        r.body ? (JSON.parse(r.body) as WasmsDocument) : null,
+      );
+      const changes = dispositionChanges(history, time);
+      for (const [observation, entries] of byObs) {
+        if (entries.length < 2) continue;
+        const samples: Sample[] = [];
+        for (const e of entries) {
+          const t = time(e.hash);
+          samples.push({
+            hash: e.hash,
+            order: e.order,
+            ...(t !== undefined && { time: t }),
+            // With two exchanges or fewer, both are first or latest.
+            ...(entries.length > 2 && { duplicateKey: await keyOf(e.hash) }),
+            protectedBy: [...(pinned.has(e.hash) ? (["pinned"] as const) : []), ...(finding.has(e.hash) ? (["finding"] as const) : []), ...(pending.has(e.hash) ? (["pending"] as const) : [])],
+            dispositionChange: changes.get(observation)?.has(e.hash) ?? false,
+          });
+        }
+        const decisions = selectSamples(samples);
+        const dropped = decisions.filter((d) => !d.keep);
+        observations.push({
+          doc,
+          observation,
+          kept: decisions.filter((d) => d.keep).map((d) => ({ hash: d.hash, reasons: d.reasons })),
+          dropped: dropped.map((d) => ({ hash: d.hash, duplicateOf: d.duplicateOf! })),
+        });
+        if (!dropped.length) continue;
+        if (!drops.has(doc)) drops.set(doc, new Map());
+        drops.get(doc)!.set(observation, new Set(dropped.map((d) => d.hash)));
+      }
+    }
+
+    const rewrites: PurgePlan["rewrites"] = [];
+    for (const [doc, byObs] of drops) {
+      const row = this.sql("SELECT revision, body FROM documents WHERE app = ? AND id = ?").get(slug, doc) as { revision: number; body: string };
+      rewrites.push({ id: doc, revision: row.revision, document: unlinkSamples(JSON.parse(row.body) as WasmsDocument, byObs) });
+    }
+
+    // What is still referenced once the rewrites are made: pending references, documents left alone, and the rewritten documents.
+    const rewritten = new Set(rewrites.map((r) => r.id));
+    const referenced = new Set(links.filter((l) => l.pending !== "" || !rewritten.has(l.doc_id)).map((l) => l.hash));
+    for (const r of rewrites) for (const ref of findEvidenceRefs(r.document)) referenced.add(ref.hash);
+    const exchanges = [...held.keys()].filter((h) => !referenced.has(h) && !pinned.has(h)).sort();
+    const gone = new Set(exchanges);
+    const keptWires = new Set([...held.values()].filter((r) => !gone.has(r.hash) && r.wire).map((r) => r.wire!));
+    const wires = (this.sql("SELECT hash FROM wires WHERE app = ? ORDER BY hash").all(slug) as Array<{ hash: string }>).map((r) => r.hash).filter((h) => !keptWires.has(h));
+    return { rewrites, result: { slug, observations, exchanges, wires } };
+  }
+
+  /** Writes a purge plan: the rewritten documents as one changeset, then drops exchange and wire rows. */
+  private commitPurge(slug: string, plan: PurgePlan, meta: ChangeMeta): Changeset | undefined {
+    const app = this.requireApp(slug);
+    const at = this.now().toISOString();
+    return this.transaction(() => {
+      const conflicts = plan.rewrites.map((r) => ({ id: r.id, expected: r.revision, current: this.currentRevision(slug, r.id) })).filter((c) => c.expected !== c.current);
+      if (conflicts.length) throw new StoreError("conflict", `Documents changed while the purge was planned (${conflicts.map((c) => c.id).join(", ")}). Run it again.`, conflicts);
+      const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), []);
+      const changeset = this.record(slug, planned, meta, at, "applied");
+      for (const h of plan.result.exchanges) this.sql("DELETE FROM exchanges WHERE app = ? AND hash = ?").run(slug, h);
+      for (const h of plan.result.wires) this.sql("DELETE FROM wires WHERE app = ? AND hash = ?").run(slug, h);
+      return changeset;
+    });
+  }
+
+  /** Evidence and wire files that no application holds, leaving out the rows in `removed` (`${slug} ${hash}`). */
+  private async orphanFiles(removed: Set<string>): Promise<PurgeReport["files"]> {
+    const exchanges = (this.sql("SELECT app, hash, wire FROM exchanges").all() as Array<{ app: string; hash: string; wire: string | null }>).filter((r) => !removed.has(`${r.app} ${r.hash}`));
+    const wires = (this.sql("SELECT app, hash FROM wires").all() as Array<{ app: string; hash: string }>).filter((r) => !removed.has(`${r.app} ${r.hash}`));
+    const heldEvidence = new Set(exchanges.map((r) => r.hash));
+    const heldWires = new Set([...wires.map((r) => r.hash), ...exchanges.filter((r) => r.wire).map((r) => r.wire!)]);
+    const orphans = async (folder: "evidence" | "wire", held: Set<string>) =>
+      (await readdir(join(this.location, folder)).catch(() => [] as string[]))
+        .filter((name) => /^[0-9a-f]{64}\.json$/.test(name))
+        .map((name) => `sha256:${name.slice(0, 64)}`)
+        .filter((h) => !held.has(h))
+        .sort();
+    return { evidence: await orphans("evidence", heldEvidence), wire: await orphans("wire", heldWires) };
   }
 
   // Suppressions --------------------------------------------------------------

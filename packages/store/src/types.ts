@@ -112,6 +112,64 @@ export interface AppContents {
   suppressions?: Suppression[];
 }
 
+/** A reference from a document to an exchange (the store's `evidence_links`). */
+export interface EvidenceLink {
+  hash: string;
+  /** The document that refers to the exchange. */
+  doc: string;
+  /** JSON Pointer of the reference in the document. */
+  pointer: string;
+  /** The Observation the reference sits in, inside an Interaction. */
+  observation?: string;
+  /** `sample`: an Observation's evidence entry; `provenance`: a provenance list; `reference`: anything else. */
+  kind: "sample" | "provenance" | "reference";
+  role?: string;
+  /** The Observation evidence entry is pinned. */
+  pinned: boolean;
+  /** Set when the reference is in a pending changeset, not the current state. */
+  pending?: string;
+}
+
+export interface PurgeOptions {
+  /** Only this application. Evidence and wire files no application holds are deleted either way. */
+  app?: string;
+  /** Work out and report what would be removed, and change nothing. */
+  dryRun?: boolean;
+  /** Recorded on the changeset that unlinks dropped exchanges (default: source cli, tool `wasms evidence purge`). */
+  meta?: ChangeMeta;
+}
+
+/** Why an exchange stays in an Observation. */
+export type KeepReason = "first" | "latest" | "disposition-change" | "representative" | "pinned" | "finding" | "pending";
+
+export interface ObservationRetention {
+  /** The Interaction. */
+  doc: string;
+  observation: string;
+  kept: Array<{ hash: string; reasons: KeepReason[] }>;
+  /** Exchanges removed from the Observation, each with the kept exchange it duplicates. */
+  dropped: Array<{ hash: string; duplicateOf: string }>;
+}
+
+export interface AppPurge {
+  slug: string;
+  /** Every Observation holding more than one exchange the application has. */
+  observations: ObservationRetention[];
+  /** Exchanges the application no longer holds: dropped and not referenced elsewhere, or referenced by nothing. */
+  exchanges: string[];
+  /** Wire records the application no longer holds: no exchange it keeps refers to them. */
+  wires: string[];
+  /** The changeset that removed the dropped references (absent on a dry run or when nothing was dropped). */
+  changeset?: Changeset;
+}
+
+export interface PurgeReport {
+  dryRun: boolean;
+  apps: AppPurge[];
+  /** Files deleted (or, on a dry run, to be deleted) because no application holds them. Hashes. */
+  files: { evidence: string[]; wire: string[] };
+}
+
 export interface Store {
   readonly location: string;
   close(): Promise<void>;
@@ -144,6 +202,14 @@ export interface Store {
   putWire(slug: string, wire: WireRecord): Promise<void>;
   getWire(slug: string, hash: string): Promise<WireRecord | undefined>;
   listWires(slug: string): Promise<string[]>;
+  /** References from the application's documents (current and pending) to exchanges, optionally to one exchange. */
+  listEvidenceLinks(slug: string, hash?: string): Promise<EvidenceLink[]>;
+  /**
+   * Applies the retention policy (ADR 0006): removes duplicate exchanges from
+   * Observations as one changeset, drops exchanges and wire records nothing
+   * refers to, and deletes files no application holds.
+   */
+  purgeEvidence(options?: PurgeOptions): Promise<PurgeReport>;
 
   getSuppressions(slug: string): Promise<Suppression[]>;
   setSuppressions(slug: string, suppressions: Suppression[]): Promise<void>;

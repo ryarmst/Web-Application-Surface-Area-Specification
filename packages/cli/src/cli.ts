@@ -25,6 +25,7 @@ import {
 import { loadEvidence, loadFolder, renderIndex, writeFolder } from "@wasms/core/node";
 import { materialize } from "@wasms/materialize";
 import { serveCommand } from "./serve.js";
+import { EVIDENCE_USAGE, evidenceCommand } from "./evidence.js";
 import { STORE_USAGE, storeCommand } from "./store.js";
 import { writeFile } from "node:fs/promises";
 
@@ -54,6 +55,7 @@ Usage:
       --ui <dir>                          The built explorer (default: apps/explorer/dist in this repository)
       --editor <command>                  Command for "Open in editor" (default: $WASMS_EDITOR, then $EDITOR)
 ${STORE_USAGE}
+${EVIDENCE_USAGE}
 
 Exit status: 1 when errors are found, 2 on usage errors.`;
 
@@ -291,6 +293,8 @@ async function main(): Promise<number> {
       return serveCommand(args);
     case "store":
       return storeCommand(args);
+    case "evidence":
+      return evidenceCommand(args);
     case "rules":
       for (const [id, r] of Object.entries(LINT_RULES)) console.log(`${id}  ${r.level.padEnd(10)}  ${r.title}`);
       for (const [id, r] of Object.entries(ANALYSIS_RULES)) console.log(`${id}  ${r.confidence.padEnd(10)}  ${r.title}`);
