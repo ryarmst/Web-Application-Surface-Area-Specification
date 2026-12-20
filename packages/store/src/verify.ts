@@ -1,0 +1,39 @@
+// `wasms verify` on a store: offline verification (core's verifyGraph) written as one changeset.
+import { Graph, verifyGraph, type Exchange, type VerifyReport, type WasmsDocument } from "@wasms/core";
+import type { ApplyResult, ChangeMeta, Store } from "./types.js";
+
+export interface VerifyAppOptions {
+  /** Work out and report what would be marked, and write nothing. */
+  dryRun?: boolean;
+  /** Queue the changeset for review instead of applying it. */
+  pending?: boolean;
+  /** Recorded on the changeset (default: source cli, tool `wasms verify`). */
+  meta?: ChangeMeta;
+}
+
+export interface VerifyAppResult {
+  report: VerifyReport;
+  /** Documents the changeset writes (or, on a dry run, would write). */
+  documents: WasmsDocument[];
+  changeset?: ApplyResult["changeset"];
+}
+
+/** Verifies an application's facts from its stored evidence and corroboration. */
+export async function verifyApp(store: Store, slug: string, options: VerifyAppOptions = {}): Promise<VerifyAppResult> {
+  const graph = new Graph((await store.listDocuments(slug)).map((d) => d.document));
+  const exchanges = new Map<string, Exchange>();
+  for (const hash of await store.listEvidence(slug)) {
+    const e = await store.getExchange(slug, hash);
+    if (e) exchanges.set(hash, e);
+  }
+  const { documents, report } = verifyGraph(graph, { exchanges });
+  if (options.dryRun || !documents.length) return { report, documents };
+  const meta: ChangeMeta = options.meta ?? { source: "cli", tool: "wasms verify" };
+  const result = await store.apply(
+    slug,
+    { put: documents },
+    { ...meta, message: meta.message ?? `Verify ${report.verified.length} fact${report.verified.length === 1 ? "" : "s"} from evidence and corroboration` },
+    { pending: !!options.pending },
+  );
+  return { report, documents, ...(result.changeset && { changeset: result.changeset }) };
+}

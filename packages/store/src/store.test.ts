@@ -159,7 +159,13 @@ describe("changesets and history", () => {
 
   it("holds a pending changeset until it is accepted", async () => {
     const role = await first("simple-spa", "role");
-    const { changeset } = await store.apply("simple-spa", { put: [{ ...role, name: "Proposed" }] }, { source: "llm", actor: "model" }, { pending: true });
+    const { changeset } = await store.apply(
+      "simple-spa",
+      // A language model's write leaves what it changes unverified (the provenance write rules).
+      { put: [{ ...role, name: "Proposed", provenance: { ...role.provenance!, verified: false } } as WasmsDocument] },
+      { source: "llm", actor: "model" },
+      { pending: true },
+    );
     expect(changeset?.status).toBe("pending");
     expect((await store.getDocument("simple-spa", role.id))?.document).toEqual(role);
     expect((await store.getApp("simple-spa"))?.counts.pending).toBe(1);
@@ -184,7 +190,13 @@ describe("changesets and history", () => {
 
   it("rejects a pending changeset", async () => {
     const role = await first("simple-spa", "role");
-    const { changeset } = await store.apply("simple-spa", { put: [{ ...role, name: "Proposed" }] }, { source: "llm" }, { pending: true });
+    const { changeset } = await store.apply(
+      "simple-spa",
+      // A language model's write leaves what it changes unverified (the provenance write rules).
+      { put: [{ ...role, name: "Proposed", provenance: { ...role.provenance!, verified: false } } as WasmsDocument] },
+      { source: "llm" },
+      { pending: true },
+    );
     expect((await store.rejectChangeset(changeset!.id)).status).toBe("rejected");
     expect((await store.getDocument("simple-spa", role.id))?.revision).toBe(1);
     expect(await store.listChangesets("simple-spa", { status: "pending" })).toEqual([]);

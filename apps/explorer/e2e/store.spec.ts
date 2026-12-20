@@ -67,7 +67,8 @@ test.beforeAll(async ({ browser }) => {
     await importer.importIntoStore(store, "shopfront", entries, { format: "har", pending: true, sourceRef: "shopfront-session.har" });
     // Two more queued by other programs: a model's suggestion and a scanner's write-back.
     const login = (await store.getDocument("simple-spa", LOGIN))!.document;
-    llm = (await store.apply("simple-spa", { put: [{ ...login, name: "Sign in (suggested)" }] }, { source: "llm", actor: "model", message: "Suggest a clearer name" }, { pending: true })).changeset!.id;
+    // A model may not leave what it changes verified (ADR 0026).
+    llm = (await store.apply("simple-spa", { put: [{ ...login, name: "Sign in (suggested)", provenance: { ...(login as { provenance?: object }).provenance, verified: false } }] }, { source: "llm", actor: "model", message: "Suggest a clearer name" }, { pending: true })).changeset!.id;
     scan = (await store.apply("simple-spa", { put: [{ ...login, description: "Seen by the scanner" }] }, { source: "scan", tool: "http-engine", message: "Scan write-back" }, { pending: true })).changeset!.id;
   });
   const { startServer } = (await import(join(REPO, "packages/cli/dist/serve.js"))) as { startServer(o: Record<string, unknown>): Promise<Running> };

@@ -28,6 +28,8 @@ import { serveCommand } from "./serve.js";
 import { EVIDENCE_USAGE, evidenceCommand } from "./evidence.js";
 import { STORE_USAGE, storeCommand } from "./store.js";
 import { IMPORT_USAGE, importCommand } from "./import.js";
+import { EXPORT_USAGE, exportCommand } from "./export.js";
+import { VERIFY_USAGE, verifyCommand } from "./verify.js";
 import { writeFile } from "node:fs/promises";
 
 const USAGE = `wasms ${WASMS_VERSION}
@@ -62,6 +64,8 @@ Usage:
 ${STORE_USAGE}
 ${EVIDENCE_USAGE}
 ${IMPORT_USAGE}
+${EXPORT_USAGE}
+${VERIFY_USAGE}
 
 Exit status: 1 when errors are found, 2 on usage errors.`;
 
@@ -303,6 +307,10 @@ async function main(): Promise<number> {
       return evidenceCommand(args);
     case "import":
       return importCommand(args);
+    case "export":
+      return exportCommand(args, (s) => console.error(s));
+    case "verify":
+      return verifyCommand(args);
     case "rules":
       for (const [id, r] of Object.entries(LINT_RULES)) console.log(`${id}  ${r.level.padEnd(10)}  ${r.title}`);
       for (const [id, r] of Object.entries(ANALYSIS_RULES)) console.log(`${id}  ${r.confidence.padEnd(10)}  ${r.title}`);

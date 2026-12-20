@@ -137,6 +137,33 @@ Built 2026-12-20 on branch `claude/m5-serve-9d48c2` (from `m5-store`). Details: 
 - **Tests:** `@wasms/store` 3 new tests (settings, history fields, `documentAt`; 38 in all); CLI 11 new (`serve-store.test.ts`; 41 in all); explorer 8 new unit tests (`s2.test.ts`) and 8 Playwright tests (`e2e/store.spec.ts`: edit, schema refusal, history and revert, reject, forced accept, a pending HAR import accepted, a write by another program).
 - **Limits:** saves are last-write-wins, as for folders: a save does not check the revision it was based on, so an edit made in the explorer while another program changed the same document overwrites it (the status bar says so on reload). Revisions are diffed as JSON text lines, not by field.
 
+## S5 as built
+
+Built 2026-12-20 on branch `claude/m5-openapi-e35fbc` (from `m5-store`). Details: [packages/import/README.md](../packages/import/README.md#openapi) and [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
+
+- **OpenAPI import:** `wasms import openapi <file> --app <slug> [--base-url] [--store] [--pending] [--out]`, with `planOpenApi` (pure), `importOpenApiIntoStore` and `importOpenApiIntoFolder` in `@wasms/import`. It reads OpenAPI 3.0 and 3.1, JSON or YAML, through the `yaml` package (no YAML parser was in the tree; `yaml` has no dependencies). The import creates Target Scopes, a `rest` Interface, Interactions, Shapes and Auth Schemes, all `origin: documented`, `verified: false`.
+  - An operation whose signature matches an existing Interaction (from traffic or by hand) fills in what the model lacks and adds the spec to `provenance.corroboratedBy`. An Interaction from an earlier spec import is refreshed instead. Importing the same spec again changes nothing.
+  - A spec has no States, so documented responses and per-operation security are kept on the Interaction under `extensions["x-wasms-openapi"]`, for export.
+- **OpenAPI export:** `wasms export openapi <folder> | --app <slug> [--out file.json|.yaml]`, `exportOpenApi(graph)`. It writes OpenAPI 3.1 from `rest` Interactions, with documented responses plus statuses only Observations show. It reports what it leaves out: other protocols, a second Interaction on the same method and path, discriminators, and States, Findings and the rest.
+  - On the examples: simple-spa gives 7 operations (its home page is a `document` Interaction), oauth-flow gives 2 (two token grants share `POST /oauth2/token`), and graphql-api and soap-service give none.
+  - The bookshop test spec round-trips: the same operations, parameters, bodies, responses and security, and importing the export gives the same Interactions.
+- **Offline verification:** `verifyGraph` in `@wasms/core`, `verifyApp` in `@wasms/store`, and `wasms verify <folder> | --app <slug> [--dry-run] [--pending]`, which writes one `cli` changeset.
+  - **Evidence:** an Observation whose linked exchanges all pass is verified. The Observation's own signature decides; without one, the Interface's default signature for its disposition; without that, its recorded status and content type. Nothing WASMS-A001 reports may contradict it. A001 and verification now share `judgeEvidence`, and A001's results are unchanged.
+  - **Corroboration:** two independent sources, meaning `provenance.source` plus `corroboratedBy`, plus, for an Interaction, its Observations that carry their own `observed` or `manual` provenance. Sources must be named and different, and not both inferences.
+  - Verification never unmarks a fact. It reports contradictions instead.
+- **Schema:** `provenance.corroboratedBy` (optional; origin, source, sourceRef, evidence).
+- **Write rules** (`checkWriteRules`, called from the store's `plan`, so from `apply` and `createApp`):
+  - `llm`: may not create or change a fact (a document or an Observation) and leave it verified, whether by its own flag or the one it inherits.
+  - `scan`: may verify facts recorded before it, not facts it creates.
+  - `manual`, `explorer`, `cli` and `import`: may set `verified`.
+  - `import` is open because `wasms store import` (folder import) uses it to carry models as authored. The traffic and OpenAPI importers write `verified: false` themselves.
+- **Results:**
+  - On the examples, with every verified flag cleared, verification marks all 7 evidence-backed Observations and nothing else. On the examples as they are, it gives those 7 Observations their own provenance, since until now they were verified only through their Interaction.
+  - On the shopfront capture with the spec imported over it, a dry run would mark 72 facts. For imported Observations the evidence check is weak: the importer proposed their signature from the same exchange, so what it adds is A001's contradiction checks.
+- **Tests:** 5 in `@wasms/core`, 6 in `@wasms/store` (write rules and `verifyApp`), 10 in `@wasms/import` (OpenAPI) and 3 for the CLI.
+  - Two S1 store tests had an `llm` changeset rename a verified Role. They now propose `verified: false`, as the rules require.
+- **Accepted by Ryan 2026-12-20:** ADR 0026 as written (the rules table, `import` left open, origin `observed` for Observations verified by evidence); the `provenance.corroboratedBy` schema field; the `x-wasms-openapi` extension for documented responses; the `yaml` dependency. The weak evidence check on importer-derived Observations stays as described above for now.
+
 ## Questions for Ryan
 
 1. ~~**Database**~~: SQLite, decided 2026-12-20.

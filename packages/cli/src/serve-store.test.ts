@@ -148,7 +148,8 @@ describe("wasms serve --store", () => {
     const role = ofType(docs, "role");
     const principal = ofType(docs, "principal");
     const first = (await other.apply("oauth-flow", { put: [{ ...role, name: "Queued" }] }, { source: "import", tool: "wasms import har" }, { pending: true })).changeset!;
-    const second = (await other.apply("oauth-flow", { put: [{ ...principal, name: "Queued too" }] }, { source: "llm" }, { pending: true })).changeset!;
+    // An llm write may not leave what it changes verified (ADR 0026).
+    const second = (await other.apply("oauth-flow", { put: [{ ...principal, name: "Queued too", provenance: { ...(principal as { provenance?: object }).provenance, verified: false } }] }, { source: "llm" }, { pending: true })).changeset!;
     await other.close();
 
     const pending = (await call("/api/store/apps/oauth-flow/changesets?status=pending")).json() as Array<{ id: string }>;

@@ -1,7 +1,19 @@
 // `wasms import har|burp <file>`: traffic into a store or an application folder (notes/m5-plan.md, phase S4).
 import { userInfo } from "node:os";
 import { basename, resolve } from "node:path";
-import { ImportError, importIntoFolder, importIntoStore, readCapture, type ImportFormat, type ImportReport } from "@wasms/import";
+import { readFile } from "node:fs/promises";
+import {
+  ImportError,
+  importIntoFolder,
+  importIntoStore,
+  importOpenApiIntoFolder,
+  importOpenApiIntoStore,
+  parseOpenApi,
+  readCapture,
+  type ImportFormat,
+  type ImportReport,
+  type OpenApiReport,
+} from "@wasms/import";
 import { SqliteStore, StoreError } from "@wasms/store";
 
 export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [options]
@@ -11,9 +23,14 @@ export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [option
       --pending                           Queue the changeset for review instead of applying it
       --keep-static                       Also import images, fonts, stylesheets, scripts and media
       --name <name>                       Application name when the import creates it
-      --actor <name> --message <text>     Recorded with the changeset (default actor: the user name)`;
+      --actor <name> --message <text>     Recorded with the changeset (default actor: the user name)
+  wasms import openapi <file> --app <slug> [options]
+                                          Import an OpenAPI 3.0 or 3.1 document (JSON or YAML): Interfaces,
+                                          Interactions, Shapes and Auth Schemes with origin documented.
+                                          Takes --store, --out, --pending, --name, --actor and --message, and
+      --base-url <url>                    the base URL to use when the spec's servers are relative or missing`;
 
-const VALUED = new Set(["--app", "--store", "--out", "--name", "--actor", "--message"]);
+const VALUED = new Set(["--app", "--store", "--out", "--name", "--actor", "--message", "--base-url"]);
 const FLAGS = new Set(["--pending", "--keep-static"]);
 
 const plural = (n: number, noun: string) => `${n} ${n === 1 ? noun : noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`}`;
@@ -56,7 +73,7 @@ export async function importCommand(args: string[], log: (s: string) => void = c
   const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
   const file = positional[0];
   const slug = text("--app");
-  if ((format !== "har" && format !== "burp") || !file || positional.length > 1 || (!slug && !text("--out"))) {
+  if ((format !== "har" && format !== "burp" && format !== "openapi") || !file || positional.length > 1 || (!slug && !text("--out"))) {
     log(`Usage:\n${IMPORT_USAGE}`);
     return 2;
   }
@@ -66,6 +83,11 @@ export async function importCommand(args: string[], log: (s: string) => void = c
   }
   if (text("--out") && flags.has("--pending")) {
     log("--pending needs a store; a folder has no review queue.");
+    return 2;
+  }
+  if (format === "openapi") return importOpenApi(file, flags, log);
+  if (text("--base-url")) {
+    log("--base-url applies to wasms import openapi only.");
     return 2;
   }
   const common = {
@@ -90,6 +112,62 @@ export async function importCommand(args: string[], log: (s: string) => void = c
     try {
       const result = await importIntoStore(store, slug!, entries, { ...common, pending: flags.has("--pending") });
       printReport(result.report, log);
+      const c = result.changeset;
+      if (!c) log(`${slug} already holds everything in ${file}`);
+      else log(`${result.createdApp ? "created" : "changed"} ${slug}: changeset ${c.id} ${c.status}, ${c.counts.put} written`);
+      return 0;
+    } finally {
+      await store.close();
+    }
+  } catch (err) {
+    if (err instanceof ImportError || err instanceof StoreError) {
+      log(err.message);
+      if (err instanceof StoreError && err.code === "invalid" && Array.isArray(err.details))
+        for (const d of err.details as Array<{ id?: string; errors?: Array<{ path: string; message: string }> }>) for (const e of d.errors ?? []) log(`  ${d.id ?? ""}${e.path}: ${e.message}`);
+      return 1;
+    }
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      log(`No such file: ${file}`);
+      return 1;
+    }
+    throw err;
+  }
+}
+
+function printOpenApiReport(report: OpenApiReport, log: (s: string) => void): void {
+  log(`read ${plural(report.operations, "operation")}; ${report.matched} matched Interactions already in the model`);
+  log(`created: ${list(report.created)}`);
+  log(`updated: ${list(report.updated)}`);
+  for (const note of report.notes) log(`note: ${note}`);
+}
+
+async function importOpenApi(file: string, flags: Map<string, string | true>, log: (s: string) => void): Promise<number> {
+  const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
+  if (flags.has("--keep-static")) {
+    log("--keep-static applies to traffic imports only.");
+    return 2;
+  }
+  const slug = text("--app");
+  const options = {
+    sourceRef: basename(file),
+    ...(text("--name") && { name: text("--name") }),
+    ...(text("--base-url") && { baseUrl: text("--base-url") }),
+    actor: text("--actor") ?? userInfo().username,
+    ...(text("--message") && { message: text("--message") }),
+  };
+  try {
+    const spec = parseOpenApi(await readFile(file, "utf8"));
+    const out = text("--out");
+    if (out) {
+      const result = await importOpenApiIntoFolder(resolve(out), spec, { ...options, ...(slug && { slug }) });
+      printOpenApiReport(result.report, log);
+      log(result.written.length ? `wrote ${plural(result.written.length, "file")} to ${out}` : `${out} already holds everything in ${file}`);
+      return 0;
+    }
+    const store = await SqliteStore.open(resolve(text("--store") ?? process.env.WASMS_STORE ?? ".wasms/store"), { create: true });
+    try {
+      const result = await importOpenApiIntoStore(store, slug!, spec, { ...options, pending: flags.has("--pending") });
+      printOpenApiReport(result.report, log);
       const c = result.changeset;
       if (!c) log(`${slug} already holds everything in ${file}`);
       else log(`${result.createdApp ? "created" : "changed"} ${slug}: changeset ${c.id} ${c.status}, ${c.counts.put} written`);

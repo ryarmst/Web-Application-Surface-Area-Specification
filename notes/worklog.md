@@ -4,8 +4,10 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-20 | M5 S2: `wasms serve --store`, the explorer's `store` backend (saves as changesets), document history in the Inspector, and the changeset review queue (**Changes** view); store schema 3 (`settings`). | (not committed) |
-| 2026-12-20 | M5 S3 and S4 merged into `m5-store`. | (this commit) |
+| 2026-12-20 | M5 S2 and S5 merged into `m5-store`. | (this commit) |
+| 2026-12-20 | M5 S2: `wasms serve --store`, the explorer's `store` backend (saves as changesets), document history in the Inspector, and the changeset review queue (**Changes** view); store schema 3 (`settings`). Branch `claude/m5-serve-9d48c2`. | `1fc2b6a` |
+| 2026-12-20 | M5 S5: OpenAPI import and export (`wasms import openapi`, `wasms export openapi`), offline verification (`wasms verify`, `provenance.corroboratedBy`) and provenance write rules in the store (ADR 0026). Branch `claude/m5-openapi-e35fbc`. | `863d0be` |
+| 2026-12-20 | M5 S3 and S4 merged into `m5-store`. | `7d3b9fd` |
 | 2026-12-20 | M5 S4: `@wasms/import` (HAR and Burp XML import, session attribution, re-import) and `wasms import`; quick-capture matching moved to `@wasms/core`; shopfront fixtures. | `02e2fb3` |
 | 2026-12-20 | M5 S3: evidence links (store schema 2), the retention policy and `wasms evidence purge`. | `286a071` |
 | 2026-12-20 | M5 S1: `@wasms/store` (SQLite store, changesets, history, revert, lossless folder import and export) and `wasms store`. | `32240ad` |

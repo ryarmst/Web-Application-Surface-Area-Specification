@@ -114,8 +114,9 @@ Because WASMS models combine human testing, proxy captures, OpenAPI imports, and
 - **`confidence`** *(required)* — Number from `0` to `1`.
 - **`source` / `sourceRef`** *(optional)* — Tool, person, import batch, or scan run that created it.
 - **`evidence`** *(optional)* — Exchange hashes supporting the claim ([Evidence](evidence.md)).
+- **`corroboratedBy`** *(optional)* — Other sources that recorded the same claim independently, each with `origin` and `source` and optionally `sourceRef` and `evidence`. The OpenAPI importer adds itself to an Interaction first seen in traffic, for example. Two independent sources verify a claim; two language-model inferences are not independent.
 
-Nested objects inherit their parent document's provenance; Observations may override it with their own. **Audit history** (who edited which field and when) belongs to the database store, not the JSON documents ([ADR 0011](decisions/0011-provenance-and-verification.md)).
+Nested objects inherit their parent document's provenance; Observations may override it with their own. `wasms verify` marks claims verified offline, from evidence and corroboration, and the store refuses writes that break the provenance write rules: a language-model write never leaves what it creates or changes verified ([ADR 0026](decisions/0026-offline-verification-and-write-rules.md)). **Audit history** (who edited which field and when) belongs to the database store, not the JSON documents ([ADR 0011](decisions/0011-provenance-and-verification.md)).
 
 ---
 

@@ -28,8 +28,10 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
+import { checkWriteRules } from "./rules.js";
 import {
   StoreError,
+  type ChangeSource,
   type AppContents,
   type AppPurge,
   type ApplyOptions,
@@ -432,7 +434,7 @@ export class SqliteStore implements Store {
     for (const w of wires) await this.writeEvidence("wire", w.hash, w);
     const changeset = this.transaction(() => {
       this.sql("INSERT INTO applications (slug, application_id, created_at, updated_at) VALUES (?, ?, ?, ?)").run(slug, applicationId, at, at);
-      const planned = this.plan(slug, applicationId, contents.documents, []);
+      const planned = this.plan(slug, applicationId, contents.documents, [], meta.source);
       const cs = this.record(slug, planned, meta, at, "applied");
       for (const e of exchanges) this.linkExchange(slug, e);
       for (const w of wires) this.sql("INSERT OR IGNORE INTO wires (app, hash) VALUES (?, ?)").run(slug, w.hash);
@@ -466,16 +468,20 @@ export class SqliteStore implements Store {
     const app = this.requireApp(slug);
     const at = this.now().toISOString();
     return this.transaction(() => {
-      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? []);
+      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source);
       const given = (change.put?.length ?? 0) + (change.delete?.length ?? 0);
       const changeset = this.record(slug, planned, meta, at, options.pending ? "pending" : "applied");
       return { ...(changeset && { changeset }), unchanged: given - planned.length };
     });
   }
 
-  /** Validates the input and works out what actually changes. Throws StoreError("invalid") with every problem. */
-  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[]): Planned[] {
+  /**
+   * Validates the input and works out what actually changes. Throws StoreError("invalid") with every problem.
+   * With a source, the provenance write rules (rules.ts) apply too.
+   */
+  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource): Planned[] {
     const invalid: Array<{ id: string; errors: Array<{ path: string; message: string }> }> = [];
+    const refused: typeof invalid = [];
     const seen = new Set<string>();
     const planned: Planned[] = [];
     const current = (id: string) => this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND id = ?").get(slug, id) as DocRow | undefined;
@@ -512,6 +518,11 @@ export class SqliteStore implements Store {
       const body = documentText(doc);
       const row = current(id);
       if (row?.body === body && row.path === path) continue;
+      const violations = source ? checkWriteRules(source, row?.body ? (JSON.parse(row.body) as WasmsDocument) : undefined, doc) : [];
+      if (violations.length) {
+        refused.push({ id, errors: violations.map((v) => ({ path: v.path, message: v.id === id ? v.message : `${v.id}: ${v.message}` })) });
+        continue;
+      }
       planned.push({ id, type, body, path, base: row?.revision ?? 0 });
     }
     for (const id of del) {
@@ -528,7 +539,16 @@ export class SqliteStore implements Store {
       if (!row?.body) continue; // already gone
       planned.push({ id, type: row.type, body: null, path: row.path, base: row.revision });
     }
+    if (refused.length && !invalid.length) {
+      const first = refused[0]!;
+      throw new StoreError(
+        "invalid",
+        `${refused.length} document${refused.length === 1 ? " breaks" : "s break"} the provenance write rules for source ${source} (${first.id}${first.errors[0]?.path ?? ""}: ${first.errors[0]?.message ?? ""}).`,
+        refused,
+      );
+    }
     if (invalid.length) {
+      invalid.push(...refused);
       const first = invalid[0]!;
       throw new StoreError(
         "invalid",

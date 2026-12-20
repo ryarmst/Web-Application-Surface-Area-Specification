@@ -1,0 +1,271 @@
+# A small OpenAPI 3.0 document written for the importer's tests. It covers the
+# parts of OpenAPI the importer maps: servers with variables, path-level and
+# referenced parameters, request bodies in several media types, allOf, oneOf,
+# nullable members, enums, formats, a recursive schema, security schemes and
+# operation-level security (a public operation).
+openapi: 3.0.3
+info:
+  title: Bookshop
+  version: 2.4.0
+  description: Books, authors and orders for a small online bookshop.
+servers:
+  - url: https://{host}/api/v2
+    variables:
+      host:
+        default: books.example.test
+security:
+  - bearerAuth: []
+tags:
+  - name: Books
+  - name: Orders
+paths:
+  /books:
+    get:
+      tags: [Books]
+      summary: List books
+      description: Books in the catalogue, a page at a time.
+      operationId: listBooks
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: genre
+          in: query
+          schema:
+            type: string
+            enum: [fiction, history, science]
+        - name: Accept
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of books.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Book"
+                  nextCursor:
+                    type: string
+                    nullable: true
+    post:
+      tags: [Books]
+      summary: Add a book
+      operationId: createBook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewBook"
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/NewBook"
+      responses:
+        "201":
+          description: The book was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+        "401":
+          description: No valid token.
+        "403":
+          description: Not an editor.
+  /books/{bookId}:
+    parameters:
+      - name: bookId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Books]
+      summary: Get a book
+      operationId: getBook
+      security: []
+      responses:
+        "200":
+          description: The book.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Book"
+        "404":
+          description: No such book.
+    delete:
+      tags: [Books]
+      summary: Remove a book
+      operationId: deleteBook
+      deprecated: true
+      responses:
+        "204":
+          description: Removed.
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Place an order
+      operationId: placeOrder
+      security:
+        - bearerAuth: []
+        - apiKey: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [bookId, qty]
+                    properties:
+                      bookId:
+                        type: string
+                        format: uuid
+                      qty:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                payment:
+                  oneOf:
+                    - $ref: "#/components/schemas/Card"
+                    - $ref: "#/components/schemas/Voucher"
+      responses:
+        "201":
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "401":
+          description: No valid token.
+  /me/password:
+    put:
+      summary: Change password
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, next]
+              properties:
+                current:
+                  type: string
+                  format: password
+                next:
+                  type: string
+                  format: password
+                  minLength: 12
+      responses:
+        "204":
+          description: Changed.
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Partner API key.
+  schemas:
+    NewBook:
+      type: object
+      required: [title, authorId]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        authorId:
+          type: string
+          format: uuid
+        genre:
+          type: string
+          enum: [fiction, history, science]
+        published:
+          type: string
+          format: date
+    Book:
+      allOf:
+        - $ref: "#/components/schemas/NewBook"
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            price:
+              type: number
+              minimum: 0
+            series:
+              $ref: "#/components/schemas/Series"
+    Series:
+      type: object
+      description: A series of books; a series may continue another.
+      required: [name]
+      properties:
+        name:
+          type: string
+        continues:
+          $ref: "#/components/schemas/Series"
+    Card:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+    Voucher:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9]{8}$"
+    Order:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, paid, shipped]
+        total:
+          type: number
+        note:
+          type: string
+          nullable: true

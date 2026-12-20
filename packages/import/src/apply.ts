@@ -8,6 +8,7 @@ import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasm
 import { ImportError, parseHar } from "./har.js";
 import { parseBurpXml } from "./burp.js";
 import { planImport, type ImportFormat, type ImportReport, type PlanOptions } from "./plan.js";
+import { OPENAPI_SOURCE, planOpenApi, type OpenApiDocument, type OpenApiPlanOptions, type OpenApiReport } from "./openapi.js";
 
 /** Reads a capture file as HAR entries. */
 export async function readCapture(file: string, format: ImportFormat): Promise<HarEntry[]> {
@@ -97,4 +98,70 @@ export async function importIntoFolder(dir: string, entries: HarEntry[], options
   const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
   const written = await writeFolder(graph, dir, { exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
   return { report: plan.report, written };
+}
+
+export interface OpenApiImportOptions extends Omit<OpenApiPlanOptions, "slug"> {
+  actor?: string;
+  message?: string;
+}
+
+export interface OpenApiStoreResult {
+  report: OpenApiReport;
+  /** Absent when the store already held everything the spec documents. */
+  changeset?: ApplyResult["changeset"];
+  createdApp: boolean;
+}
+
+/**
+ * Imports an OpenAPI document into an application in a store, as one changeset with
+ * source `import`; with `pending` it waits in the review queue.
+ */
+export async function importOpenApiIntoStore(store: Store, slug: string, spec: OpenApiDocument, options: OpenApiImportOptions & { pending?: boolean } = {}): Promise<OpenApiStoreResult> {
+  const app = await store.getApp(slug);
+  const existing: WasmsDocument[] = app ? (await store.listDocuments(slug)).map((d) => d.document) : [];
+  const plan = planOpenApi(existing, spec, { ...options, slug });
+  if (!plan.documents.length) return { report: plan.report, createdApp: false };
+  const meta: ChangeMeta = {
+    source: "import",
+    tool: OPENAPI_SOURCE,
+    ...(options.actor ? { actor: options.actor } : {}),
+    message: options.message ?? `Import ${options.sourceRef ?? "an OpenAPI document"} (${plan.report.operations} operations)`,
+  };
+  if (!app) {
+    const application = plan.documents.find((d) => d.id.startsWith("app_"));
+    if (!application) throw new ImportError("the plan has no Application for a new application");
+    if (!options.pending) {
+      const { changeset } = await store.createApp(slug, { documents: plan.documents }, meta);
+      return { report: plan.report, changeset, createdApp: true };
+    }
+    // As for traffic: a store creates an application with an applied changeset, so the rest is queued after it.
+    await store.createApp(slug, { documents: [application] }, { ...meta, message: `Create ${slug} for a pending import` });
+    const result = await store.apply(slug, { put: plan.documents.filter((d) => d !== application) }, meta, { pending: true });
+    return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
+  }
+  const result = await store.apply(slug, { put: plan.documents }, meta, { pending: !!options.pending });
+  return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
+}
+
+/** Imports an OpenAPI document into an application folder, creating it when it does not exist. */
+export async function importOpenApiIntoFolder(dir: string, spec: OpenApiDocument, options: OpenApiImportOptions & { slug?: string } = {}): Promise<{ report: OpenApiReport; written: string[] }> {
+  const existing = await readModel(dir);
+  const plan = planOpenApi(existing, spec, { ...options, slug: options.slug ?? basename(dir) });
+  if (!plan.documents.length) return { report: plan.report, written: [] };
+  const changed = new Map(plan.documents.map((d) => [d.id, d]));
+  const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
+  return { report: plan.report, written: await writeFolder(graph, dir) };
+}
+
+/** The documents of an application folder; none when the folder holds no application yet. */
+async function readModel(dir: string): Promise<WasmsDocument[]> {
+  const exists = await stat(join(dir, "application.json")).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) return [];
+  const { graph, problems } = await loadFolder(dir);
+  const all = [...problems, ...graph.problems];
+  if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
+  return graph.all();
 }

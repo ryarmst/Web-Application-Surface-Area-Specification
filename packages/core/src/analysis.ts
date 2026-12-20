@@ -6,6 +6,7 @@ import { scopeFromExchange } from "./evidence.js";
 import { effectiveMethod, type Graph } from "./graph.js";
 import { idTime } from "./ids.js";
 import { canonicalJson } from "./signature.js";
+import { judgeEvidence } from "./verify.js";
 import type {
   AuthScheme,
   Criterion,
@@ -241,23 +242,10 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
     if (on("WASMS-A001") && options.exchanges) {
       for (const o of observations) {
         if (!o.disposition) continue;
-        const state = graph.get(o.stateRef) as State | undefined;
-        // A State without an Auth Scheme (Anonymous, say) is judged by the Interface's.
-        const schemes = (state?.authSchemeRef ? [state.authSchemeRef] : (iface?.authSchemeRefs ?? [])).map((id) => graph.get(id) as AuthScheme | undefined).filter((s): s is AuthScheme => !!s);
         for (const link of o.evidence ?? []) {
           const exchange = options.exchanges.get(link.ref);
           if (!exchange?.entry.response) continue;
-          const scope = scopeFromExchange(exchange.entry);
-          const reasons: string[] = [];
-          // An Observation's own signature says how its disposition shows here (a 404 that means
-          // denied, say); the Interface's defaults judge only Observations without one.
-          const own = matches(o.response?.signature, scope);
-          if (own === false) reasons.push("it does not match the Observation's response signature");
-          const defaults = iface?.defaultSignatures ?? {};
-          const others = own === undefined ? (Object.keys(defaults) as Disposition[]).filter((d) => d !== o.disposition && matches(defaults[d], scope) === true) : [];
-          if (others.length && matches(defaults[o.disposition], scope) !== true) reasons.push(`it matches the Interface's ${others.join(" and ")} signature`);
-          const loggedOut = o.disposition !== "unauthenticated" ? schemes.find((s) => matches(s.unauthenticatedSignature, scope) === true) : undefined;
-          if (loggedOut) reasons.push(`it matches ${loggedOut.name}'s unauthenticated signature`);
+          const { reasons } = judgeEvidence(graph, interaction, o, exchange);
           if (reasons.length) {
             report("WASMS-A001", o.id, `${nameOf(o.id)} is recorded as ${o.disposition}, but exchange ${link.ref.slice(7, 19)}… says otherwise: ${reasons.join("; ")}.`, {
               detail: link.ref,

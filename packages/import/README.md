@@ -1,6 +1,6 @@
 # @wasms/import
 
-The HAR and Burp Suite importers from milestone M5, phase S4 ([notes/m5-plan.md](../../notes/m5-plan.md)). An importer reads captured traffic and turns it into Target Scopes, Interfaces, Interactions, States and Observations, with every request kept as evidence. The result is one changeset with source `import`, applied to a store or held for review, or written to an application folder when there is no store.
+The HAR and Burp Suite importers from milestone M5, phase S4, and the OpenAPI importer and exporter from phase S5 ([notes/m5-plan.md](../../notes/m5-plan.md)). An importer reads captured traffic and turns it into Target Scopes, Interfaces, Interactions, States and Observations, with every request kept as evidence. The result is one changeset with source `import`, applied to a store or held for review, or written to an application folder when there is no store.
 
 Requires Node.js 22.13 or later.
 
@@ -73,6 +73,57 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.
 
+## OpenAPI
+
+```bash
+npx wasms import openapi api.yaml --app shop                 # OpenAPI 3.0 or 3.1, JSON or YAML
+npx wasms import openapi api.json --app shop --base-url https://shop.test/api   # for relative servers
+npx wasms export openapi --app shop --out shop.openapi.yaml  # or a folder: wasms export openapi models/shop
+```
+
+`wasms import openapi` takes `--store`, `--out`, `--pending`, `--name`, `--actor` and `--message` as the traffic importers do. `planOpenApi(documents, spec, options)` is pure, like `planImport`. `importOpenApiIntoStore` and `importOpenApiIntoFolder` apply it, and `parseOpenApi` reads the file.
+
+**What an import produces.** Everything is written with `origin: documented` and `verified: false`.
+
+- **Target Scopes and Interfaces.** Each server URL becomes a Target Scope, with variables replaced by their defaults, and a `rest` Interface on it, unless the model already has a Target Scope that covers it. Operation and path-level servers are used where given. A relative server URL is joined to the model's only origin, or needs `--base-url`.
+- **Interactions**, one per operation:
+  - `summary` becomes the name (otherwise `METHOD /path`), `description` the description, the first tag the group, and `operationId` and the success response's media type go into the representation.
+  - Path, query, header and cookie parameters become parameters. Path-level and `$ref` parameters are resolved, and `Accept`, `Content-Type` and `Authorization` headers are left out, as OpenAPI says.
+  - The request body takes one media type: JSON first, then form, then multipart. Its top-level members become body parameters, as traffic import makes them. The other media types are listed under `extensions["x-wasms-openapi"].otherRequestTypes`.
+- **Shapes.**
+  - Schemas become inline Shapes. `format: uuid`, `date-time` and `date` give `uuid` and `datetime` Shapes, `binary` a `binary` Shape, and `password` (or `writeOnly`) a string with `tracking: secret`.
+  - `allOf` merges objects. A `oneOf` or `anyOf` of objects becomes one object whose members are all optional; other mixes become opaque, with a note. `nullable` and 3.1's `type: [x, "null"]` make a required member `nullable`. An optional member stays `optional`.
+  - A component schema referenced from a parameter or a request body member becomes a standalone Shape (`shapeRef`), named after the component. In responses, which live under an extension that references are not followed into, component schemas are copied inline. The exception is one that refers to itself, which stays a standalone Shape.
+- **Responses.** A spec has no States, so it creates no Observations. Its responses (status, description, media type, body Shape) and each operation's security are kept on the Interaction under `extensions["x-wasms-openapi"]`, and `wasms export openapi` writes them back.
+- **Auth Schemes.** Security schemes map as follows:
+  - HTTP bearer and basic, OAuth 2.0 and OpenID Connect become `bearer-token`, `basic`, `oauth2` and `oidc` schemes. OAuth flows fill `oauth2.tokenEndpoint`, `authorizationEndpoint` and `grantTypes`.
+  - An API key in a header or query parameter becomes `api-key`, and an API key cookie becomes `session-cookie`.
+  - A scheme whose operations document a 401 gets `unauthenticatedSignature: $statusCode == 401`.
+  - An Auth Scheme already in the model with the same session identifier is reused.
+
+**Over a model built from traffic, and re-import.** An operation whose signature matches an Interaction already on the Target Scope ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)) does not create one:
+
+- **From traffic or by hand:** the Interaction keeps its name, path template, parameters and Observations. The spec fills in what it lacks: a description, the `operationId`, the response media type, the group, parameters the traffic never sent, and parameter descriptions. It also adds `{ origin: documented, source: "wasms import openapi" }` to `provenance.corroboratedBy`, so `wasms verify` counts the Interaction as recorded by two independent sources. Auth Schemes and Shapes the spec matches are corroborated the same way.
+- **From an earlier import of a spec:** the Interaction is refreshed from the spec, keeping its id, Observations and review status.
+
+Importing the same spec twice changes nothing. On the shopfront capture, the spec in `test/fixtures/shopfront.openapi.json` matches 17 of its 18 operations. The 18th, `PUT /cart/items/{sku}`, is one the capture never used.
+
+**Export** (`exportOpenApi(graph)`) is one-way and lossy: it covers REST only ([plan-0.6.md](../../notes/plan-0.6.md), F24).
+
+- Each `rest` Interaction becomes an OpenAPI 3.1 operation. Body parameters are rebuilt into a request body schema from their body paths.
+- Responses are the documented ones, plus a response for each status only the Observations show, with the Observations' body Shape.
+- Security comes from the operation's recorded security, or else the Interface's Auth Schemes. It is optional (`{}`) when an anonymous State was allowed.
+- Standalone Shapes become `components/schemas`.
+- The Target Scope with most operations gives `servers`; paths on other Target Scopes get their own `servers`.
+- The report lists what is left out: `document`, `graphql`, `soap` and `websocket` Interactions, a second Interaction on the same method and path (WASMS tells them apart by discriminator or request type), discriminators, Auth Scheme types with no OpenAPI form, and the States, Principals, Roles, Findings, Workflows, Entities and Observations OpenAPI has no place for.
+
+A spec imported and exported comes back with the same operations, parameters, request bodies, responses and security. The YAML test spec `test/fixtures/bookshop.openapi.yaml` checks this, and importing the export gives the same Interactions again. Lost on the way:
+
+- descriptions on `$ref`s, and the names of component schemas used only in responses (they come back inline);
+- the bodies of request media types other than the one modelled;
+- examples beyond five, `readOnly` and `writeOnly`, and string formats other than those above (kept as `format`, but not checked);
+- whether an optional member may also be null.
+
 ## Tests
 
-`test/fixtures/` holds real traffic from the `shopfront` test application (`~/projects/wasms-targets`): `shopfront-session.har` (an anonymous visitor, then Alice and Bob signed in, 66 requests), `shopfront-revisit.har` (a later, overlapping capture) and `shopfront-burp.xml` (six of Bob's requests as a Burp export). `test/record-shopfront.mjs` recorded them; run it against a freshly restarted shopfront to record them again.
+`test/fixtures/bookshop.openapi.yaml` (OpenAPI 3.0, YAML) exercises the spec mapping, and `test/fixtures/shopfront.openapi.json` (OpenAPI 3.1, JSON) documents the shopfront API for importing over its traffic. Both were written for these tests. `test/fixtures/` also holds real traffic from the `shopfront` test application (`~/projects/wasms-targets`): `shopfront-session.har` (an anonymous visitor, then Alice and Bob signed in, 66 requests), `shopfront-revisit.har` (a later, overlapping capture) and `shopfront-burp.xml` (six of Bob's requests as a Burp export). `test/record-shopfront.mjs` recorded them; run it against a freshly restarted shopfront to record them again.
