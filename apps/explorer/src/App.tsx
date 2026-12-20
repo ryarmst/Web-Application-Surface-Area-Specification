@@ -122,7 +122,7 @@ export default function App() {
       if (window.location.hash && window.location.hash !== "#/") return;
       const last = localStorage.getItem(LAST_APP);
       // Under wasms serve, the workspace's own applications come before the bundled examples.
-      const start = apps.find((a) => a.slug === last) ?? apps.find((a) => a.backend === "server") ?? apps.find((a) => a.slug === "simple-spa") ?? apps[0];
+      const start = apps.find((a) => a.slug === last) ?? apps.find((a) => a.backend === "server" || a.backend === "store") ?? apps.find((a) => a.slug === "simple-spa") ?? apps[0];
       navigate(start ? appHref(start.slug, "surface") : "#/apps", { replace: true });
     });
   }, [refreshApps]);

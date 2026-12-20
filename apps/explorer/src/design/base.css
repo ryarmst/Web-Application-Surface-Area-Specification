@@ -3296,3 +3296,249 @@ strong.fail {
   min-width: 120px;
   max-width: 220px;
 }
+
+/* ----- Store: document history and the changeset review queue (M5 S2) ----- */
+
+.change-author {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+
+.change-author .tag {
+  margin-left: 0;
+}
+
+.tag.source-explorer,
+.tag.change-changed {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.tag.source-import,
+.tag.source-scan,
+.tag.change-added,
+.tag.status-applied {
+  color: var(--d-allowed);
+  border-color: var(--d-allowed);
+}
+
+.tag.source-llm,
+.tag.status-pending {
+  color: var(--v-mapped);
+  border-color: var(--v-mapped);
+}
+
+.tag.change-deleted,
+.tag.status-rejected,
+.tag.status-reverted {
+  color: var(--v-error);
+  border-color: var(--v-error);
+}
+
+.history-list {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  max-height: 40%;
+  overflow: auto;
+}
+
+.history-list li {
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.history-list li:last-child {
+  border-bottom: none;
+}
+
+.history-list li.on {
+  background: var(--accent-tint);
+}
+
+.history-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  width: 100%;
+  text-align: left;
+}
+
+.history-message {
+  margin: 2px 0 0;
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+}
+
+.revision-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-2);
+}
+
+.revision-header h4 {
+  margin: 0;
+}
+
+.revision-tools,
+.changeset-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.conflict-note {
+  flex-basis: 100%;
+}
+
+.conflict-note ul {
+  margin: var(--sp-1) 0 var(--sp-2);
+  padding-left: var(--sp-4);
+}
+
+.json-diff pre {
+  margin: 0;
+  padding: var(--sp-1) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  overflow-x: auto;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.diff-line {
+  padding: 0 var(--sp-2) 0 0;
+  white-space: pre;
+}
+
+.diff-sign {
+  display: inline-block;
+  width: 2ch;
+  text-align: center;
+  color: var(--fg-3);
+}
+
+.diff-add {
+  color: var(--d-allowed);
+}
+
+.diff-remove {
+  color: var(--v-error);
+}
+
+.diff-line.diff-add {
+  background: color-mix(in srgb, var(--d-allowed) 14%, transparent);
+  color: var(--fg-1);
+}
+
+.diff-line.diff-remove {
+  background: color-mix(in srgb, var(--v-error) 14%, transparent);
+  color: var(--fg-1);
+}
+
+.diff-skip {
+  padding: 2px var(--sp-2);
+  font-size: var(--fs-xs);
+}
+
+.diff-stat {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-xs);
+}
+
+.changes-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.changes-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.changes-toolbar h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+/* The list above the selected changeset: the view sits between the side panes, so it is often narrow. */
+.changes-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.changes-list,
+.changeset-detail {
+  overflow: auto;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.changes-list {
+  flex: none;
+  max-height: 38%;
+  border-bottom: 1px solid var(--line);
+}
+
+.changeset-detail {
+  flex: 1;
+}
+
+.changes-table tbody tr {
+  cursor: pointer;
+}
+
+.changeset-detail h3 {
+  margin: 0 0 var(--sp-1);
+}
+
+.changeset-meta {
+  margin: 0 0 var(--sp-2);
+}
+
+.changeset-actions {
+  margin: var(--sp-2) 0;
+}
+
+.change-list {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+}
+
+.change-item {
+  margin-bottom: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.change-item summary {
+  padding: var(--sp-1) var(--sp-2);
+  cursor: pointer;
+}
+
+.change-item .tag:first-child {
+  margin-left: 0;
+}
+
+.change-item .json-diff {
+  padding: 0 var(--sp-2) var(--sp-2);
+}

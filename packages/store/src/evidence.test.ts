@@ -120,7 +120,7 @@ describe("evidence links", () => {
     expect(await store.listEvidenceLinks("app", e.hash)).toEqual([expect.objectContaining({ pending: pending.changeset!.id })]);
     await store.close();
     const check = new DatabaseSync(join(dir, "store", "store.sqlite"));
-    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
     check.close();
     store = await SqliteStore.open(join(dir, "store"));
   });

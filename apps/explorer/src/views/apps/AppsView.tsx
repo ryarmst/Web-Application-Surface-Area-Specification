@@ -19,7 +19,7 @@ async function readFiles(files: FileList): Promise<Array<{ path: string; json: u
   return out;
 }
 
-const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Workspace folder", bundled: "Example" };
+const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Workspace folder", store: "Store", bundled: "Example" };
 
 /**
  * Application management (plans E0 and E3): list applications with their
@@ -41,7 +41,7 @@ export function AppsView() {
   const writable = workspace.writable;
   const session = serverSession();
   const onServer = writable?.kind === "server";
-  const where = onServer ? "the workspace folder" : "this browser";
+  const where = workspace.copyTarget;
 
   const run = async (work: () => Promise<string | void>) => {
     setBusy(true);
@@ -91,11 +91,19 @@ export function AppsView() {
         </div>
       </header>
       <p className="page-note">
+        {session?.store && (
+          <>
+            Applications in the store at <code className="mono">{session.store.location}</code> keep every save as a changeset: each object's history is in the Inspector, and changesets waiting for review are under Changes.
+            {session.store.apps && ` This server shows only ${session.store.apps.join(", ")} from the store, so it cannot create or delete applications there.`}{" "}
+          </>
+        )}
         {onServer ? (
           <>
             Applications are folders in <code className="mono">{session?.root}</code>. Saving writes their JSON files, and files changed by other programs reload here. Imports and copies become new folders.
             {session?.single && " This server was started on one application folder, so it cannot create others: serve the folder above it to manage several."}
           </>
+        ) : session?.store ? (
+          session.store.apps ? null : "Imports and copies become new applications in the store."
         ) : writable ? (
           "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an export folder (application.json and one folder per object type) or individual JSON files."
         ) : (
@@ -187,7 +195,7 @@ export function AppsView() {
                       <button className="btn small" disabled={busy} onClick={() => setRenaming(a.slug)}>
                         Rename
                       </button>
-                      {!session?.single && (
+                      {(a.backend === "store" ? !session?.store?.apps : !session?.single) && (
                         <button
                           className="btn small danger"
                           disabled={busy}
@@ -195,10 +203,12 @@ export function AppsView() {
                             const question =
                               a.backend === "server"
                                 ? `Delete ${a.name}? Its folder is moved to .wasms/trash in the workspace, where you can restore it.`
-                                : `Delete ${a.name} from this browser? This cannot be undone.`;
+                                : a.backend === "store"
+                                  ? `Delete ${a.name} from the store? Its current state is exported to the store's trash folder, where wasms store import can bring it back; its history is deleted.`
+                                  : `Delete ${a.name} from this browser? This cannot be undone.`;
                             if (window.confirm(question)) void run(async () => {
                                 await deleteApp(a.slug);
-                                return a.backend === "server" ? `Moved ${a.name} to .wasms/trash.` : `Deleted ${a.name}.`;
+                                return a.backend === "server" ? `Moved ${a.name} to .wasms/trash.` : a.backend === "store" ? `Deleted ${a.name} from the store; its current state is in the store's trash folder.` : `Deleted ${a.name}.`;
                               });
                           }}
                         >

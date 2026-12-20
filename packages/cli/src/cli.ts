@@ -55,6 +55,10 @@ Usage:
   wasms serve <workspace> [--port <n>]    Serve the explorer over a folder of applications (127.0.0.1 only)
       --ui <dir>                          The built explorer (default: apps/explorer/dist in this repository)
       --editor <command>                  Command for "Open in editor" (default: $WASMS_EDITOR, then $EDITOR)
+      --store <dir>                       Serve a store's applications too; with no <workspace>, the store is
+                                          served alone ($WASMS_STORE, then .wasms/store). Edits are changesets.
+      --app <slug>                        Serve only this application of the store (repeatable)
+      --actor <name>                      Who the store's changesets name (default: the current user)
 ${STORE_USAGE}
 ${EVIDENCE_USAGE}
 ${IMPORT_USAGE}

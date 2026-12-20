@@ -10,7 +10,7 @@ A store is a folder:
 
 | Path | Holds |
 | --- | --- |
-| `store.sqlite` | applications, current documents, changesets and each document's changes, and which document refers to which exchange |
+| `store.sqlite` | applications, current documents, changesets and each document's changes, which document refers to which exchange, and store-wide settings such as explorer layouts |
 | `evidence/<hex>.json` | exchanges, by hash, shared by every application that links them |
 | `wire/<hex>.json` | wire records, by hash |
 | `.gitignore` | keeps the store out of git; commit exported folders instead |
@@ -32,7 +32,9 @@ npx wasms evidence purge --dry-run                   # what the retention policy
 npx wasms evidence purge --app simple-spa            # remove it
 ```
 
-`accept` and `reject` act on pending changesets. Pending changesets can only be made from code for now. The explorer's review queue comes in phase S2.
+`accept` and `reject` act on pending changesets, which `wasms import --pending` and code make.
+
+`npx wasms serve` (or `wasms serve --store <dir> [--app <slug>]`) opens the store in the explorer: saves become changesets with source `explorer`, the Inspector shows each document's history, and the **Changes** view is the review queue for pending changesets ([apps/explorer/README.md](../../apps/explorer/README.md#editing-a-store-with-wasms-serve---store)).
 
 ## From code
 
@@ -51,6 +53,8 @@ await store.close();
 - **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced.
 - **The Application document** cannot be deleted, and an application holds exactly one.
 - Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.
+- **`history(slug, id)`** lists a document's applied revisions, newest first, with each changeset's source, actor, tool, message and status (`reverted` once undone). **`documentAt(slug, id, revision)`** reads one revision (null for a deletion or revision 0).
+- **`getSetting(name)` and `setSetting(name, value)`** keep store-wide JSON settings outside the model (store schema 3), as `.wasms/settings/` does for a folder workspace.
 
 ## Evidence and retention
 

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-/** Views inside an application. `object` is the expanded editor. */
-export const APP_VIEWS = ["surface", "graph", "matrix", "composer", "validator", "object"] as const;
+/** Views inside an application. `object` is the expanded editor; `changes` is a store's review queue (`changes/<changeset>`). */
+export const APP_VIEWS = ["surface", "graph", "matrix", "composer", "validator", "object", "changes"] as const;
 export type AppView = (typeof APP_VIEWS)[number];
 
 export type Route =

@@ -3,12 +3,14 @@ import type { AppDocuments, AppImport, AppSummary, FileRead, WorkspaceBackend } 
 
 /** What `wasms serve` reports about itself once signed in. */
 export interface ServerSession {
-  /** The workspace folder on disk. */
-  root: string;
+  /** The workspace folder on disk; absent when the server holds only a store. */
+  root?: string;
   /** The server holds one application folder rather than a folder of them. */
   single: boolean;
   /** An editor command is configured; otherwise "Open in editor" uses a vscode:// link. */
   editor: boolean;
+  /** The store served with `--store`, and the applications it was limited to with `--app`. */
+  store?: { location: string; apps?: string[] };
 }
 
 /** An error the server returned, with its message. */
@@ -27,7 +29,8 @@ export function servedLocally(): boolean {
   return typeof document !== "undefined" && !!document.querySelector('meta[name="wasms-server"]');
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Calls the `wasms serve` API at /api/<path>; rejects with a ServerError for an error status. */
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/${path}`, {
     method,
     credentials: "same-origin",
@@ -83,9 +86,10 @@ export class ServerBackend implements WorkspaceBackend {
   readonly label = "Workspace folder";
   readonly readOnly = false;
 
-  /** A server started on one application folder cannot create others. */
+  /** A server started on one application folder, or with no folder (only a store), cannot create folders. */
   get canCreate(): boolean {
-    return !serverSession()?.single;
+    const s = serverSession();
+    return !s || (!!s.root && !s.single);
   }
 
   listApps(): Promise<AppSummary[]> {
@@ -162,27 +166,32 @@ export class ServerBackend implements WorkspaceBackend {
 
   /** Server-Sent Events for files changed by other programs; reports the changed paths. */
   watch(slug: string, onChange: (paths?: string[]) => void, onLost?: (message: string) => void): () => void {
-    const source = new EventSource(`/api/${path(slug)}/events`);
-    // EventSource retries a dropped connection by itself; once it gives up, or the session is
-    // gone (the server restarted), say so rather than going quiet.
-    source.addEventListener("error", () => {
-      void call("GET", "session").then(
-        () => {
-          if (source.readyState === EventSource.CLOSED) onLost?.("Stopped following changes on disk. Reload the page to follow them again.");
-        },
-        (err: unknown) => {
-          source.close();
-          onLost?.(err instanceof ServerError && err.status === 401 ? "wasms serve was restarted or this browser is signed out: open the address it printed." : "Lost the connection to wasms serve. Is it still running?");
-        },
-      );
-    });
-    source.addEventListener("change", (event) => {
-      try {
-        onChange((JSON.parse((event as MessageEvent<string>).data) as { paths: string[] }).paths);
-      } catch {
-        onChange();
-      }
-    });
-    return () => source.close();
+    return watchEvents(`/api/${path(slug)}/events`, onChange, onLost);
   }
+}
+
+/** Follows a `wasms serve` event stream: `change` events, with the changed paths when the server knows them. */
+export function watchEvents(url: string, onChange: (paths?: string[]) => void, onLost?: (message: string) => void): () => void {
+  const source = new EventSource(url);
+  // EventSource retries a dropped connection by itself; once it gives up, or the session is
+  // gone (the server restarted), say so rather than going quiet.
+  source.addEventListener("error", () => {
+    void call("GET", "session").then(
+      () => {
+        if (source.readyState === EventSource.CLOSED) onLost?.("Stopped following changes on disk. Reload the page to follow them again.");
+      },
+      (err: unknown) => {
+        source.close();
+        onLost?.(err instanceof ServerError && err.status === 401 ? "wasms serve was restarted or this browser is signed out: open the address it printed." : "Lost the connection to wasms serve. Is it still running?");
+      },
+    );
+  });
+  source.addEventListener("change", (event) => {
+    try {
+      onChange((JSON.parse((event as MessageEvent<string>).data) as { paths?: string[] }).paths);
+    } catch {
+      onChange();
+    }
+  });
+  return () => source.close();
 }

@@ -3,8 +3,8 @@ import { OBJECT_TYPES, parseSuppressions, typeOfId, type Exchange, type GraphPro
 /** Types stored as their own files; Observations live inside Interactions. */
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
 
-/** Where an application's files live. */
-export type BackendKind = "bundled" | "browser" | "server";
+/** Where an application's files live. `store`: a WASMS store served by `wasms serve --store`, where every save is a changeset. */
+export type BackendKind = "bundled" | "browser" | "server" | "store";
 
 export interface AppSummary {
   /** Unique within its backend; part of the URL (`#/app/<slug>/…`). */
@@ -12,7 +12,7 @@ export interface AppSummary {
   name: string;
   backend: BackendKind;
   readOnly: boolean;
-  counts: { documents: number; interactions: number; states: number; findings: number; evidence: number };
+  counts: { documents: number; interactions: number; states: number; findings: number; evidence: number; /** Changesets waiting for review (store backend). */ pending?: number };
   createdAt?: string;
   updatedAt?: string;
   /** The application's folder on disk (server backend). */
@@ -44,6 +44,71 @@ export interface AppImport {
   wires?: Array<{ hash: string } & Record<string, unknown>>;
   /** Accepted analysis results (`.wasms/suppressions.json`), stored after the application is created. */
   suppressions?: Suppression[];
+}
+
+/** Who or what made a change in a store. */
+export type ChangeSource = "manual" | "explorer" | "cli" | "import" | "llm" | "scan";
+export type ChangesetStatus = "applied" | "pending" | "rejected" | "reverted";
+
+/** One write to a store (packages/store, `Changeset`). */
+export interface ChangesetInfo {
+  id: string;
+  app: string;
+  at: string;
+  source: ChangeSource;
+  actor?: string;
+  tool?: string;
+  message?: string;
+  status: ChangesetStatus;
+  revertOf?: string;
+  revertedBy?: string;
+  counts: { put: number; deleted: number };
+}
+
+/** One document's part in a changeset, with what it replaced and the document's revision now. */
+export interface ChangeDetail {
+  id: string;
+  /** The revision the change became (absent while pending or rejected). */
+  revision?: number;
+  /** The document's revision when the change was made. */
+  baseRevision: number;
+  /** Absent for a delete. */
+  document?: WasmsDocument;
+  path?: string;
+  /** For a pending change, the document at its base revision; for an applied one, what it replaced. Null: absent. */
+  before: WasmsDocument | null;
+  /** A pending change whose document has moved past `baseRevision` conflicts. */
+  currentRevision: number;
+}
+
+/** One version of a document from its history, newest first. */
+export interface RevisionInfo {
+  id: string;
+  revision: number;
+  changeset: string;
+  at: string;
+  source: ChangeSource;
+  actor?: string;
+  tool?: string;
+  message?: string;
+  status: ChangesetStatus;
+  revertedBy?: string;
+  revertOf?: string;
+  /** Absent when the revision deleted the document. */
+  document?: WasmsDocument;
+}
+
+/** A document changed by someone else since a changeset was made: accepting or reverting it would overwrite that. */
+export interface ConflictInfo {
+  id: string;
+  expected: number;
+  current: number;
+}
+
+/** The result of accepting or reverting: refused with conflicts (no changeset) unless forced. */
+export interface ChangesetResult {
+  changeset?: ChangesetInfo;
+  conflicts: ConflictInfo[];
 }
 
 /**
@@ -86,6 +151,17 @@ export interface WorkspaceBackend {
   saveSuppressions?(slug: string, suppressions: Suppression[]): Promise<void>;
   /** Reads the given files again, for reloading only what changed. */
   readFiles?(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }>;
+
+  // A store records every write (M5 S2). These exist only on the store backend.
+  /** Writes and deletes documents as one changeset. Preferred over saveDocuments and deleteDocuments where present. */
+  saveChanges?(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string): Promise<void>;
+  /** A document's applied revisions, newest first. */
+  history?(slug: string, id: string): Promise<RevisionInfo[]>;
+  listChangesets?(slug: string, status?: ChangesetStatus): Promise<ChangesetInfo[]>;
+  getChangeset?(slug: string, id: string): Promise<{ changeset: ChangesetInfo; changes: ChangeDetail[] }>;
+  acceptChangeset?(slug: string, id: string, force?: boolean): Promise<ChangesetResult>;
+  rejectChangeset?(slug: string, id: string): Promise<ChangesetResult>;
+  revertChangeset?(slug: string, id: string, force?: boolean): Promise<ChangesetResult>;
 }
 
 /** Splits a list of parsed JSON files into model documents, exchanges and wire records. */

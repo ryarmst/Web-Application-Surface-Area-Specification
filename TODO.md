@@ -18,7 +18,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 
 ## Open
 
-- [ ] Changeset review queue in the explorer (left from M7; needs M5's store)
+- [x] Changeset review queue in the explorer (left from M7; built in M5 S2: the **Changes** view under `wasms serve --store`)
 - [ ] Publish schemas at `https://wasms.dev/schemas/0.6/` (the URLs are ids today, not hosted)
 - [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
 - [ ] Analysis: per-Interaction authorization coverage (`WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)

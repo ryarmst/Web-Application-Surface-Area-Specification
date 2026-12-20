@@ -57,7 +57,14 @@ export interface Revision {
   at: string;
   source: ChangeSource;
   actor?: string;
+  tool?: string;
   message?: string;
+  /** The changeset's status now: `applied`, or `reverted` once a later changeset undid it. */
+  status: ChangesetStatus;
+  /** The changeset that undid this revision's changeset. */
+  revertedBy?: string;
+  /** The changeset this revision's changeset undid (it was a revert). */
+  revertOf?: string;
   /** Absent when this revision deleted the document. */
   document?: WasmsDocument;
 }
@@ -194,6 +201,8 @@ export interface Store {
   /** Restores what an applied changeset replaced, as a new changeset. Refused with conflicts unless `force`. */
   revertChangeset(id: string, meta: ChangeMeta, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
   history(slug: string, id: string): Promise<Revision[]>;
+  /** A document as it was at a revision: null when that revision deleted it or the revision is 0, undefined when there is no such revision. */
+  documentAt(slug: string, id: string, revision: number): Promise<WasmsDocument | null | undefined>;
 
   /** Stores an exchange (content-addressed) and links it to the application. */
   putExchange(slug: string, exchange: Exchange): Promise<void>;
@@ -213,6 +222,11 @@ export interface Store {
 
   getSuppressions(slug: string): Promise<Suppression[]>;
   setSuppressions(slug: string, suppressions: Suppression[]): Promise<void>;
+
+  /** Store-wide settings outside the model, such as explorer layouts (what `.wasms/settings/` holds for a folder workspace). */
+  getSetting(name: string): Promise<unknown>;
+  /** Stores a JSON value; undefined removes the setting. */
+  setSetting(name: string, value: unknown): Promise<void>;
 }
 
 export class StoreError extends Error {

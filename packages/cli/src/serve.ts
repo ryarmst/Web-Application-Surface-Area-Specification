@@ -1,5 +1,7 @@
 // `wasms serve <workspace>` (notes/archive/explorer-plan.md F4, D1, D6, D8): the explorer and a
 // JSON API over a folder of applications in the export layout, for one user on this machine.
+// `--store` adds (or, without a workspace, serves only) the applications in a store (M5 S2):
+// see serve-store.ts, mounted under /api/store/.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { watch, type FSWatcher } from "node:fs";
@@ -9,10 +11,18 @@ import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node
 import { fileURLToPath } from "node:url";
 import { Graph, OBJECT_TYPES, exportOrder, exportPathFor, hashEntry, isId, parseSuppressions, renderIndex, typeOfId, validateDocument, validateExchange, type Exchange, type WasmsDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
+import { HttpError, openEvents, readBody, send } from "./serve-http.js";
+import { openStoreApi, type StoreApi } from "./serve-store.js";
 
 export interface ServeOptions {
-  /** A folder of application folders, or one application folder. */
-  root: string;
+  /** A folder of application folders, or one application folder. Optional when `store` is given. */
+  root?: string;
+  /** A store folder (holding store.sqlite) whose applications are served too. */
+  store?: string;
+  /** Serve only these applications of the store. */
+  apps?: string[];
+  /** Recorded on the store's changesets; defaults to the user running the server. */
+  actor?: string;
   /** 0 picks a free port. */
   port?: number;
   /** The built explorer (apps/explorer/dist). Without it only the API is served. */
@@ -43,20 +53,9 @@ interface AppSummary {
   path: string;
 }
 
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly details?: unknown,
-  ) {
-    super(message);
-  }
-}
-
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
 const SETTING = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const MAX_BODY = 64 * 1024 * 1024;
 const SESSION_COOKIE = "wasms_session";
 const STORED_TYPES = OBJECT_TYPES.filter((t) => t.exportPath);
 const CONTENT_TYPES: Record<string, string> = {
@@ -150,22 +149,6 @@ async function countJson(dir: string): Promise<number> {
   return n;
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > MAX_BODY) throw new HttpError(413, "The request is too large.");
-    chunks.push(chunk);
-  }
-  if (!size) return undefined;
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
-  } catch {
-    throw new HttpError(400, "The request body is not JSON.");
-  }
-}
-
 function cookies(req: IncomingMessage): Map<string, string> {
   const out = new Map<string, string>();
   for (const part of (req.headers.cookie ?? "").split(";")) {
@@ -187,19 +170,37 @@ function editorCommand(command: string): [string, string[]] {
 }
 
 export async function startServer(options: ServeOptions): Promise<RunningServer> {
-  const root = resolve(options.root);
-  if (!(await exists(root))) throw new Error(`${root} does not exist.`);
+  if (!options.root && !options.store) throw new Error("Give a workspace folder, a store, or both.");
+  /** False when only a store is served: the folder routes then hold nothing. */
+  const folders = !!options.root;
+  const root = folders ? resolve(options.root!) : "";
+  if (folders && !(await exists(root))) throw new Error(`${root} does not exist.`);
   const log = options.log ?? (() => {});
-  const single = await exists(join(root, "application.json"));
+  const single = folders && (await exists(join(root, "application.json")));
+  const stored: StoreApi | undefined = options.store ? await openStoreApi({ dir: resolve(options.store), apps: options.apps, actor: options.actor, log }) : undefined;
   const ui = options.ui && (await exists(join(options.ui, "index.html"))) ? resolve(options.ui) : undefined;
   const editor = [options.editor, process.env.WASMS_EDITOR, process.env.EDITOR].map((e) => e?.trim()).find((e) => !!e);
   let token: string | undefined = options.token ?? randomBytes(24).toString("base64url");
   const sessions = new Set<string>();
   let port = 0;
+  /** What the explorer learns about this server once signed in. */
+  const about = {
+    ...(folders && { root }),
+    single,
+    editor: !!editor,
+    ...(stored && { store: { location: stored.location, ...(stored.only && { apps: stored.only }) } }),
+  };
+  if (folders && stored) {
+    // The explorer lists folder applications first, so a store application of the same name would be hidden.
+    const names = new Set((await appDirs()).map((a) => a.slug));
+    const clash = (await stored.slugs()).filter((s) => names.has(s));
+    if (clash.length) log(`the workspace folder and the store both hold ${clash.join(", ")}; the explorer shows the folder's.`);
+  }
 
   // ----- applications -----
 
   async function appDirs(): Promise<Array<{ slug: string; dir: string }>> {
+    if (!folders) return [];
     if (single) return [{ slug: slugify(basename(root)), dir: root }];
     const out: Array<{ slug: string; dir: string }> = [];
     for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -328,6 +329,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   }
 
   async function createApp(body: unknown): Promise<AppSummary> {
+    if (!folders) throw new HttpError(409, "This server holds a store and no workspace folder.");
     if (single) throw new HttpError(409, `This server holds one application (${root}). Serve its parent folder to create others.`);
     const input = body as { name?: string; documents?: unknown; exchanges?: unknown[]; wires?: Array<{ hash?: string }>; reserved?: string[] };
     const documents = checkDocuments(input?.documents ?? []);
@@ -452,11 +454,6 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   const allowedHosts = () => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const allowedOrigins = () => new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
 
-  function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {
-    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...headers });
-    res.end(body === undefined ? undefined : JSON.stringify(body));
-  }
-
   async function serveStatic(res: ServerResponse, pathname: string) {
     if (!ui) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -495,18 +492,18 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     const signedIn = !!session && sessions.has(session);
 
     if (parts[0] === "session") {
-      if (method === "GET") return send(res, signedIn ? 200 : 401, signedIn ? { root, single, editor: !!editor } : { error: "Not signed in." });
+      if (method === "GET") return send(res, signedIn ? 200 : 401, signedIn ? about : { error: "Not signed in." });
       if (method === "POST") {
         const offered = (await readBody(req) as { token?: unknown } | undefined)?.token;
         if (typeof offered !== "string" || !token || !sameSecret(offered, token)) {
-          if (signedIn) return send(res, 200, { root, single, editor: !!editor });
+          if (signedIn) return send(res, 200, about);
           throw new HttpError(403, "That sign-in address has been used, or is not for this server. Restart wasms serve for a new one.");
         }
         token = undefined; // one-time
         const id = randomBytes(32).toString("base64url");
         sessions.add(id);
         log("signed in");
-        return send(res, 200, { root, single, editor: !!editor }, { "Set-Cookie": `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/` });
+        return send(res, 200, about, { "Set-Cookie": `${SESSION_COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/` });
       }
       throw new HttpError(405, "Method not allowed.");
     }
@@ -516,6 +513,20 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     if (parts[0] === "settings" && parts.length === 2) {
       const name = parts[1]!;
       if (!SETTING.test(name)) throw new HttpError(400, "Invalid setting name.");
+      // With no workspace folder, settings live in the store's settings table.
+      if (!folders && stored) {
+        if (method === "GET") {
+          const value = await stored.getSetting(name);
+          return value === undefined ? send(res, 404, { error: "Not set." }) : send(res, 200, value);
+        }
+        if (method === "PUT") {
+          const body = await readBody(req);
+          if (body === undefined) throw new HttpError(400, "A setting needs a JSON body.");
+          await stored.setSetting(name, body);
+          return send(res, 204);
+        }
+        throw new HttpError(405, "Method not allowed.");
+      }
       const folder = join(root, ".wasms", "settings");
       const file = join(folder, `${name}.json`);
       if (method === "GET") {
@@ -537,6 +548,10 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       throw new HttpError(405, "Method not allowed.");
     }
 
+    if (parts[0] === "store") {
+      if (!stored) throw new HttpError(404, "This server holds no store.");
+      return stored.handle(req, res, parts.slice(1));
+    }
     if (parts[0] !== "apps") throw new HttpError(404, "Not found.");
     if (parts.length === 1) {
       if (method === "GET") return send(res, 200, await Promise.all((await appDirs()).map((a) => summary(a.slug, a.dir))));
@@ -705,10 +720,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       return send(res, 200, { opened: true });
     }
     if (what === "events" && method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Content-Type-Options": "nosniff" });
-      res.write(": watching\n\n");
-      const beat = setInterval(() => res.write(": keep-alive\n\n"), 25_000);
-      res.on("close", () => clearInterval(beat));
+      openEvents(res);
       subscribe(slug, dir, res);
       return;
     }
@@ -740,6 +752,9 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
   await new Promise<void>((done, failed) => {
     server.once("error", failed);
     server.listen(options.port ?? 4317, "127.0.0.1", () => done());
+  }).catch(async (err: unknown) => {
+    await stored?.close();
+    throw err;
   });
   port = (server.address() as { port: number }).port;
   const url = `http://127.0.0.1:${port}/#auth=${token}`;
@@ -752,33 +767,49 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
         for (const t of indexTimers.values()) clearTimeout(t);
         server.closeAllConnections();
         server.close(() => done());
-      }),
+      }).then(() => stored?.close()),
   };
 }
 
-/** `wasms serve <workspace> [--port <n>] [--ui <dir>] [--editor <command>]`; flags also take `--flag=value`. */
+/**
+ * `wasms serve [<workspace>] [--store <dir>] [--app <slug>]… [--port <n>] [--ui <dir>] [--editor <command>] [--actor <name>]`;
+ * flags also take `--flag=value`. With no workspace folder, the store is served: `--store`, then
+ * $WASMS_STORE, then .wasms/store, as for `wasms store`.
+ */
 export async function serveCommand(args: string[]): Promise<number> {
-  const usage = "Usage: wasms serve <workspace> [--port <n>] [--ui <dir>] [--editor <command>]";
+  const usage = "Usage: wasms serve [<workspace>] [--store <dir>] [--app <slug>]... [--port <n>] [--ui <dir>] [--editor <command>] [--actor <name>]";
   const flags = new Map<string, string>();
+  const apps: string[] = [];
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    const match = /^--(port|ui|editor)(?:=(.*))?$/.exec(arg);
+    const match = /^--(port|ui|editor|store|app|actor)(?:=(.*))?$/.exec(arg);
     if (match) {
       const value = match[2] ?? args[++i];
       if (value === undefined) {
         console.error(`--${match[1]} needs a value.\n${usage}`);
         return 2;
       }
-      flags.set(match[1]!, value);
+      if (match[1] === "app") apps.push(value);
+      else flags.set(match[1]!, value);
     } else if (arg.startsWith("--")) {
       console.error(`Unknown option ${arg}.\n${usage}`);
       return 2;
     } else positional.push(arg);
   }
   const root = positional[0];
-  if (!root || positional.length > 1) {
+  if (positional.length > 1) {
     console.error(usage);
+    return 2;
+  }
+  // A workspace folder alone serves folders, as before; a store is added only when asked for.
+  const store = flags.get("store") ?? (root ? undefined : (process.env.WASMS_STORE ?? ".wasms/store"));
+  if (apps.length && !store) {
+    console.error(`--app chooses applications of a store; give --store too.\n${usage}`);
+    return 2;
+  }
+  if (store && !(await exists(join(store, "store.sqlite")))) {
+    console.error(`No store in ${resolve(store)} (expected store.sqlite). Create one with wasms store init, or give a workspace folder.\n${usage}`);
     return 2;
   }
   const port = flags.has("port") ? Number(flags.get("port")) : undefined;
@@ -787,9 +818,10 @@ export async function serveCommand(args: string[]): Promise<number> {
     return 2;
   }
   const ui = flags.get("ui") ?? defaultUi();
-  const running = await startServer({ root, port, ui, editor: flags.get("editor"), log: (m) => console.error(`wasms serve: ${m}`) });
+  const running = await startServer({ root, store, apps, port, ui, editor: flags.get("editor"), actor: flags.get("actor"), log: (m) => console.error(`wasms serve: ${m}`) });
   if (!ui || !(await exists(join(ui, "index.html")))) console.error(`wasms serve: no explorer build at ${ui}; serving the API only.`);
-  console.log(`Serving ${resolve(root)}\nOpen ${running.url}\n(The link signs in once; keep this terminal open. Ctrl+C stops the server.)`);
+  const what = [root && resolve(root), store && `the store in ${resolve(store)}${apps.length ? ` (${apps.join(", ")})` : ""}`].filter(Boolean).join(" and ");
+  console.log(`Serving ${what}\nOpen ${running.url}\n(The link signs in once; keep this terminal open. Ctrl+C stops the server.)`);
   await new Promise<void>((done) => {
     const stop = () => void running.close().then(done);
     process.once("SIGINT", stop);

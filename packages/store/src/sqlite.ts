@@ -51,7 +51,7 @@ import {
   type StoredDocument,
 } from "./types.js";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
@@ -139,6 +139,16 @@ CREATE TABLE evidence_links (
 );
 CREATE INDEX evidence_links_hash ON evidence_links(app, hash);
 `;
+
+/** Schema 3: store-wide settings outside the model (what `.wasms/settings/` holds for a folder workspace). */
+const DDL_SETTINGS = `
+CREATE TABLE IF NOT EXISTS settings (
+  name TEXT PRIMARY KEY,
+  body TEXT NOT NULL
+);
+`;
+
+const SETTING = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** The text a document is stored and exported as. */
 export function documentText(doc: WasmsDocument): string {
@@ -306,13 +316,14 @@ export class SqliteStore implements Store {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
     if (version === 0) {
-      db.exec(`BEGIN; ${DDL} ${DDL_LINKS} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+      db.exec(`BEGIN; ${DDL} ${DDL_LINKS} ${DDL_SETTINGS} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
     } else if (version > SCHEMA_VERSION) {
       db.close();
       throw new StoreError("state", `The store in ${dir} was made by a newer version of WASMS (schema ${version}).`);
     }
     const store = new SqliteStore(dir, db, options.now ?? (() => new Date()));
     if (version === 1) store.migrateFrom1();
+    if (version === 1 || version === 2) store.migrateFrom2();
     return store;
   }
 
@@ -329,6 +340,14 @@ export class SqliteStore implements Store {
       }>)
         this.linkDocument(c.app, c.changeset, c.doc_id, c.body);
       this.db.exec("PRAGMA user_version = 2");
+    });
+  }
+
+  /** Schema 2 to 3: adds settings. */
+  private migrateFrom2(): void {
+    this.transaction(() => {
+      this.db.exec(DDL_SETTINGS);
+      this.db.exec("PRAGMA user_version = 3");
     });
   }
 
@@ -641,10 +660,23 @@ export class SqliteStore implements Store {
   async history(slug: string, id: string): Promise<Revision[]> {
     this.requireApp(slug);
     const rows = this.sql(
-      `SELECT c.doc_id, c.revision, c.body, s.id AS changeset, s.at, s.source, s.actor, s.message
+      `SELECT c.doc_id, c.revision, c.body, s.id AS changeset, s.at, s.source, s.actor, s.tool, s.message, s.status, s.revert_of, s.reverted_by
        FROM changes c JOIN changesets s ON s.id = c.changeset
        WHERE c.app = ? AND c.doc_id = ? AND c.revision IS NOT NULL ORDER BY c.revision DESC`,
-    ).all(slug, id) as Array<{ doc_id: string; revision: number; body: string | null; changeset: string; at: string; source: string; actor: string | null; message: string | null }>;
+    ).all(slug, id) as Array<{
+      doc_id: string;
+      revision: number;
+      body: string | null;
+      changeset: string;
+      at: string;
+      source: string;
+      actor: string | null;
+      tool: string | null;
+      message: string | null;
+      status: string;
+      revert_of: string | null;
+      reverted_by: string | null;
+    }>;
     return rows.map((r) => ({
       id: r.doc_id,
       revision: r.revision,
@@ -652,9 +684,21 @@ export class SqliteStore implements Store {
       at: r.at,
       source: r.source as Revision["source"],
       ...(r.actor !== null && { actor: r.actor }),
+      ...(r.tool !== null && { tool: r.tool }),
       ...(r.message !== null && { message: r.message }),
+      status: r.status as ChangesetStatus,
+      ...(r.reverted_by !== null && { revertedBy: r.reverted_by }),
+      ...(r.revert_of !== null && { revertOf: r.revert_of }),
       ...(r.body !== null && { document: JSON.parse(r.body) as WasmsDocument }),
     }));
+  }
+
+  async documentAt(slug: string, id: string, revision: number): Promise<WasmsDocument | null | undefined> {
+    this.requireApp(slug);
+    if (revision === 0) return null;
+    const row = this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision = ?").get(slug, id, revision) as { body: string | null } | undefined;
+    if (!row) return undefined;
+    return row.body === null ? null : (JSON.parse(row.body) as WasmsDocument);
   }
 
   // Evidence ------------------------------------------------------------------
@@ -903,5 +947,19 @@ export class SqliteStore implements Store {
   async setSuppressions(slug: string, suppressions: Suppression[]): Promise<void> {
     this.requireApp(slug);
     this.sql("INSERT INTO suppressions (app, body) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET body = excluded.body").run(slug, JSON.stringify(suppressions));
+  }
+
+  // Settings ------------------------------------------------------------------
+
+  async getSetting(name: string): Promise<unknown> {
+    if (!SETTING.test(name)) throw new StoreError("invalid", `Invalid setting name "${name}".`);
+    const row = this.sql("SELECT body FROM settings WHERE name = ?").get(name) as { body: string } | undefined;
+    return row ? (JSON.parse(row.body) as unknown) : undefined;
+  }
+
+  async setSetting(name: string, value: unknown): Promise<void> {
+    if (!SETTING.test(name)) throw new StoreError("invalid", `Invalid setting name "${name}".`);
+    if (value === undefined) this.sql("DELETE FROM settings WHERE name = ?").run(name);
+    else this.sql("INSERT INTO settings (name, body) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET body = excluded.body").run(name, JSON.stringify(value));
   }
 }

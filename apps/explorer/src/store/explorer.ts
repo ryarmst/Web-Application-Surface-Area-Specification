@@ -84,8 +84,15 @@ export interface ExplorerState {
   /** Accepted analysis results for the open application. */
   suppressions: Suppression[];
   evidenceCheck: EvidenceCheck;
+  /**
+   * Counts writes to a store-backed application (saves here, and writes by other programs the
+   * server reports), so document history and the review queue know to read again.
+   */
+  changesVersion: number;
 
   refreshApps(): Promise<AppSummary[]>;
+  /** Marks the store's changesets as changed, so history and the review queue read them again. */
+  bumpChanges(): void;
   openApp(slug: string): Promise<void>;
   closeApp(): void;
   applyChanges(upsert: WasmsDocument[], remove?: string[]): void;
@@ -230,7 +237,12 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
       validation: emptyValidation(),
       suppressions: [],
       evidenceCheck: { status: "idle", results: [] },
+      changesVersion: 0,
       ...fresh(),
+
+      bumpChanges() {
+        set({ changesVersion: get().changesVersion + 1 });
+      },
 
       async refreshApps() {
         set({ appsStatus: "loading" });
@@ -270,6 +282,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           unwatch = backend.watch?.(
             slug,
             (paths) => {
+              if (backend.history) get().bumpChanges();
               // Suppressions edited elsewhere (a git pull, say) are read again on their own.
               const SUPPRESSIONS = ".wasms/suppressions.json";
               if (paths?.includes(SUPPRESSIONS)) {
@@ -385,8 +398,16 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         }
         set({ saveStatus: "saving", saveError: undefined });
         try {
-          if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
-          if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
+          if (backend.saveChanges) {
+            // One changeset, described by the edits it holds (newest last).
+            const touched = new Set(baseline.keys());
+            const labels = [...new Set(get().history.undo.filter((e) => [...e.after.keys()].some((id) => touched.has(id))).map((e) => e.label))];
+            const message = labels.length > 4 ? `${labels.slice(-4).join("; ")} and ${labels.length - 4} more` : labels.join("; ");
+            await backend.saveChanges(app.summary.slug, { put: upsert, delete: remove }, message || undefined);
+          } else {
+            if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
+            if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
+          }
         } catch (err) {
           set({ saveStatus: "error", saveError: err instanceof Error ? err.message : String(err) });
           return false;
@@ -399,6 +420,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         for (const id of remove) if (!current.get(id)) next.delete(id);
         else next.set(id, null);
         set({ baseline: next, unsaved: new Set(next.keys()), saveStatus: "idle" });
+        if (backend.history) get().bumpChanges();
         emit({ kind: "saved", label: "Save", upsert, remove });
         notify(`Saved ${upsert.length + remove.length} ${upsert.length + remove.length === 1 ? "document" : "documents"}`);
         void get().refreshApps();
@@ -653,12 +675,13 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           if (dropped.length) validation().load([...graph.documents.values()].map((e) => e.doc), read.evidence);
           else validation().change(upsert, remove, added);
           const n = upsert.length + remove.length;
+          const where = current.backend.kind === "store" ? "in the store" : "on disk";
           if (newlyUnreadable.length) {
             notify(`${newlyUnreadable.map((p) => p.source).join(", ")} ${newlyUnreadable.length === 1 ? "is" : "are"} not valid JSON; showing the last version that could be read`);
           } else if (conflicts.length) {
             const names = conflicts.map((id) => (graph.get(id) as { name?: string } | undefined)?.name ?? id);
-            notify(`${names.join(", ")} changed on disk while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will overwrite the file.`);
-          } else if (n) notify(`Reloaded ${n} ${n === 1 ? "document" : "documents"} changed on disk`);
+            notify(`${names.join(", ")} changed ${where} while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will overwrite ${current.backend.kind === "store" ? "it" : "the file"}.`);
+          } else if (n) notify(`Reloaded ${n} ${n === 1 ? "document" : "documents"} changed ${where}`);
         };
 
         reloading = (async () => {

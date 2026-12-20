@@ -66,6 +66,28 @@ Under the server:
 
 The server listens on 127.0.0.1 only and refuses requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, which blocks DNS-rebinding attacks. Requests that change anything must also carry this server's `Origin`. Every API call needs the session cookie (`HttpOnly`, `SameSite=Strict`). Writes and deletes are refused when a symbolic link would take them outside the workspace.
 
+## Editing a store with `wasms serve --store`
+
+A WASMS store ([packages/store](../../packages/store/README.md)) keeps every application's history. `wasms serve` serves one as well as, or instead of, a workspace folder:
+
+```bash
+npx wasms serve                         # the store: $WASMS_STORE, then .wasms/store
+npx wasms serve --store <dir> [--app <slug>]...
+npx wasms serve <workspace> --store <dir>   # folders and a store side by side
+```
+
+`--app` (repeatable) serves only those applications; the explorer then cannot create or delete applications in the store. `--actor <name>` sets who the changesets name (default: the user running the server). Sign-in and the security rules are as for folders.
+
+Store applications are listed as **Store** and work like folder applications, with these differences:
+
+- **Save** writes every changed and deleted document as one changeset with source `explorer`, named by the edits it holds ("Set safety; Rename"). Documents that do not match their schema are refused as for folders, and nothing is written.
+- **History**, a tab in the Inspector, lists the selected document's revisions (an Observation shows its Interaction's): who made each, from which source and tool, when and why. A revision shows its changes against the one before, or its content. **Revert changeset** undoes the revision's whole changeset as a new changeset; if a document changed since, the explorer lists the conflict and offers to revert anyway.
+- **Changes**, a view tab with the number waiting, is the review queue. Saves in the explorer are applied at once; changesets made as pending (`wasms import --pending`, and later LLM writes) wait here. Each shows its documents as diffs against what its author saw, marks documents that changed since, and can be accepted or rejected. Accepting over a conflict needs **Accept anyway**. **All** lists every changeset, and applied ones can be reverted.
+- **Writes by other programs** (`wasms import`, `wasms store`, another server) are noticed within a second: the application reloads, keeping unsaved edits, and the history and queue read again.
+- **Delete** exports the application's current state to `<store>/trash/<slug>-<time>/` (import it again with `wasms store import`) and then deletes it with its history.
+- **Layouts** are kept in the store's `settings` table when no workspace folder is served; with one, they stay in its `.wasms/settings/`.
+- There is no **Open file in editor**: documents live in the database.
+
 ## Code layout
 
 | Folder | Contents |
@@ -76,7 +98,7 @@ The server listens on 127.0.0.1 only and refuses requests whose `Host` is not `1
 | `src/capture/` | Quick capture: request parsing (raw HTTP and cURL), matching and scaffolding |
 | `src/model/` | Pure editing functions (changesets, delete planning, Shape promotion) and display helpers |
 | `src/export/` | Zip export |
-| `src/backends/` | `WorkspaceBackend` and its bundled (examples), browser (IndexedDB) and server (`wasms serve`) implementations, and sign-in |
+| `src/backends/` | `WorkspaceBackend` and its bundled (examples), browser (IndexedDB), server (`wasms serve` folders) and store (`wasms serve --store`) implementations, and sign-in |
 | `src/store/` | The explorer store (Zustand), the persisted pane layout and where it is stored |
 | `src/validation/` | The validation worker, its main-thread client and the shared engine |
 | `src/shell/` | Top bar, status bar, panes, popout windows |

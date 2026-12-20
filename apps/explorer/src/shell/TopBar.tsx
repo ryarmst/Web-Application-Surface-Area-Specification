@@ -75,11 +75,11 @@ export function TopBar({ route }: { route: Route }) {
         onChange={(event) => event.target.value && navigate(appHref(event.target.value, view && view !== "object" ? view : "surface"))}
       >
         {!slug && <option value="">Choose an application…</option>}
-        {(["browser", "server", "bundled"] as const).map((kind) => {
+        {(["browser", "server", "store", "bundled"] as const).map((kind) => {
           const list = apps.filter((a) => a.backend === kind);
           if (!list.length) return null;
           return (
-            <optgroup key={kind} label={kind === "bundled" ? "Examples (read-only)" : kind === "browser" ? "In this browser" : "Workspace folder"}>
+            <optgroup key={kind} label={kind === "bundled" ? "Examples (read-only)" : kind === "browser" ? "In this browser" : kind === "store" ? "Store" : "Workspace folder"}>
               {list.map((a) => (
                 <option key={a.slug} value={a.slug}>
                   {a.name}
@@ -107,6 +107,17 @@ export function TopBar({ route }: { route: Route }) {
             </span>
           );
         })}
+        {slug && app?.summary.slug === slug && app.backend.listChangesets && (
+          // The review queue of a store-backed application (M5 S2).
+          <a href={appHref(slug, "changes", [], { sel })} className={view === "changes" ? "active" : ""} aria-current={view === "changes" ? "page" : undefined}>
+            Changes
+            {!!app.summary.counts.pending && (
+              <span className="tab-count" title={`${app.summary.counts.pending} waiting for review`}>
+                {app.summary.counts.pending}
+              </span>
+            )}
+          </a>
+        )}
         <a
           href={formatRoute({ page: "glossary", query: sel ? { sel } : {} })}
           className={route.page === "glossary" ? "active" : ""}

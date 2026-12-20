@@ -12,8 +12,10 @@ import { nameOf, objectOf, operationOf } from "../../model/describe";
 import { appHref, useRoute } from "../../routing";
 import { useExplorer, type LoadedApp } from "../../store/explorer";
 import { evidenceIn } from "./evidence";
+import { HistoryTab } from "./History";
 
-const TABS = ["Summary", "Relations", "Validation", "Evidence", "JSON"] as const;
+/** History appears for applications in a store, which records every revision (M5 S2). */
+const TABS = ["Summary", "Relations", "Validation", "Evidence", "History", "JSON"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -35,6 +37,8 @@ export function Inspector({ id: fixedId, expanded = false }: { id?: string; expa
   if (!id) return <EmptyState>{sel ? `${sel} is not in this application.` : "Select an object to inspect it."}</EmptyState>;
   const type = typeOfId(id)!;
   const findings = validationFor(graph, id, byId);
+  const tabs = TABS.filter((t) => t !== "History" || !!app.backend.history);
+  const current = tabs.includes(tab) ? tab : "Summary";
 
   return (
     <div className={`inspector${expanded ? " expanded" : ""}`}>
@@ -58,19 +62,20 @@ export function Inspector({ id: fixedId, expanded = false }: { id?: string; expa
         )}
       </header>
       <div className="tabs" role="tablist" aria-label="Inspector">
-        {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+        {tabs.map((t) => (
+          <button key={t} role="tab" aria-selected={current === t} className={current === t ? "on" : ""} onClick={() => setTab(t)}>
             {t}
             {t === "Validation" && <ValidationCount id={id} findings={findings} />}
           </button>
         ))}
       </div>
-      <div className="tab-body" role="tabpanel" aria-label={tab}>
-        {tab === "Summary" && <Summary graph={graph} id={id} source={graph.sourceOf(id)} />}
-        {tab === "Relations" && <Relations graph={graph} id={id} />}
-        {tab === "Validation" && <ValidationTab id={id} findings={findings} />}
-        {tab === "Evidence" && <EvidenceTab key={id} app={app} id={id} />}
-        {tab === "JSON" && <pre className="json">{JSON.stringify(objectOf(graph, id), null, 2)}</pre>}
+      <div className="tab-body" role="tabpanel" aria-label={current}>
+        {current === "Summary" && <Summary graph={graph} id={id} source={graph.sourceOf(id)} />}
+        {current === "Relations" && <Relations graph={graph} id={id} />}
+        {current === "Validation" && <ValidationTab id={id} findings={findings} />}
+        {current === "Evidence" && <EvidenceTab key={id} app={app} id={id} />}
+        {current === "History" && <HistoryTab key={id} app={app} id={id} />}
+        {current === "JSON" && <pre className="json">{JSON.stringify(objectOf(graph, id), null, 2)}</pre>}
       </div>
     </div>
   );

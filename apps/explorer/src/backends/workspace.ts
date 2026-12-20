@@ -1,6 +1,7 @@
 import { BrowserBackend } from "./browser";
 import { BundledBackend } from "./bundled";
 import { ServerBackend, servedLocally } from "./server";
+import { StoreBackend } from "./store";
 import type { AppImport, AppSummary, BackendKind, WorkspaceBackend } from "./types";
 
 /**
@@ -23,16 +24,17 @@ export class Workspace {
     return this.backends.find((b) => !b.readOnly && b.createApp && b.canCreate !== false);
   }
 
-  /** Every application; where two backends hold the same slug, the earlier backend's is listed. */
-  /** Where new applications and copies go, in words: "the workspace folder" or "this browser". */
+  /** Where new applications and copies go, in words: "the workspace folder", "the store" or "this browser". */
   get copyTarget(): string {
-    return this.writable?.kind === "server" ? "the workspace folder" : "this browser";
+    const kind = this.writable?.kind;
+    return kind === "server" ? "the workspace folder" : kind === "store" ? "the store" : "this browser";
   }
 
+  /** Every application; where two backends hold the same slug, the earlier backend's is listed. */
   async listApps(): Promise<AppSummary[]> {
-    // A server holding one application folder cannot copy examples in, so they would only be clutter.
-    const server = this.backend("server");
-    const shown = server && server.canCreate === false ? this.backends.filter((b) => b.kind !== "bundled") : this.backends;
+    // A server that cannot create applications (one folder, or chosen store applications) cannot copy examples in, so they would only be clutter.
+    const local = this.backends.some((b) => b.kind === "server" || b.kind === "store");
+    const shown = local && !this.writable ? this.backends.filter((b) => b.kind !== "bundled") : this.backends;
     const lists = await Promise.all(shown.map((b) => b.listApps().catch(() => [] as AppSummary[])));
     const seen = new Set<string>();
     return lists.flat().filter((a) => !seen.has(a.slug) && !!seen.add(a.slug));
@@ -53,11 +55,11 @@ export class Workspace {
 }
 
 /**
- * Served by `wasms serve`: the workspace folder, then the bundled examples (read-only, to copy
- * from). Hosted: the examples and this browser's storage.
+ * Served by `wasms serve`: the workspace folder, the store (`--store`), then the bundled examples
+ * (read-only, to copy from). Hosted: the examples and this browser's storage.
  */
 export function defaultWorkspace(): Workspace {
-  if (servedLocally()) return new Workspace([new ServerBackend(), new BundledBackend()]);
+  if (servedLocally()) return new Workspace([new ServerBackend(), new StoreBackend(), new BundledBackend()]);
   const backends: WorkspaceBackend[] = [new BundledBackend()];
   if (typeof indexedDB !== "undefined") backends.push(new BrowserBackend());
   return new Workspace(backends);

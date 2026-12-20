@@ -122,6 +122,21 @@ Built 2026-12-20 on branch `claude/m5-import-7b68c8` (from `m5-store`). Details:
 - Store gaps worked around: `createApp` cannot hold a changeset pending, so a pending import into a new application creates it from the Application alone and queues the rest; exchanges are stored at once even for a pending changeset, because evidence is not part of changesets.
 - **Accepted by Ryan 2026-12-20:** session hashes under `extensions["x-wasms-import"].sessionHashes` on each State (no schema field); the `inferPathTemplate` rule for ids such as `ord_7c1f00a1`; and both store workarounds above.
 
+## S2 as built
+
+Built 2026-12-20 on branch `claude/m5-serve-9d48c2` (from `m5-store`). Details: [apps/explorer/README.md](../apps/explorer/README.md#editing-a-store-with-wasms-serve---store).
+
+- **`wasms serve`** takes `--store <dir>`, `--app <slug>` (repeatable) and `--actor <name>`. With no workspace folder it serves the store found as `wasms store` finds it (`--store`, `$WASMS_STORE`, `.wasms/store`); with a folder, a store is added only with `--store`, so `wasms serve <folder>` behaves as before. The store API is a new module, `packages/cli/src/serve-store.ts`, under `/api/store/apps/…`; the HTTP helpers moved to `serve-http.ts`. Every write is a changeset with source `explorer`, tool `wasms serve` and the actor (default: the user running the server). Several applications are served; `--app` limits them and then the explorer cannot create or delete store applications.
+- **Explorer:** a fourth backend kind, `store` (`src/backends/store.ts`). A save sends all changed and deleted documents as one changeset (`saveChanges`, a new optional backend method), with the edits' labels as its message. Schema failures come back as 422, as for folders.
+- **History** is an Inspector tab for store applications: revisions newest first (who, source, tool, message, time, reverted or revert), each shown as a line diff against the revision before or as content, with **Revert changeset** (conflicts listed, then **Revert anyway**). An Observation shows its Interaction's history.
+- **Review queue:** a **Changes** view (`#/app/<slug>/changes[/<changeset>]`), with the pending count on its tab. It lists pending changesets (or all), shows each document as a diff against the revision its author saw, marks documents changed since (`conflict`), and accepts, rejects or reverts. An accept refused for conflicts lists them and offers **Accept anyway**.
+- **Writes by other programs:** the server polls each watched application once a second (latest changeset, pending count, update time, evidence count) and sends a change event; its own writes do not trigger one. The explorer reloads the application (unsaved edits are kept, as for folders) and the history and queue read again.
+- **Store:** schema 3 adds `settings` (store-wide, for explorer layouts when no workspace folder is served; migrated on open). `history` now gives each revision its changeset's tool, status, `revertOf` and `revertedBy`; `documentAt(slug, id, revision)` reads one revision. `plan`, `record` and `makeCurrent` are unchanged.
+- **Delete** of a store application exports its current state to `<store>/trash/<slug>-<time>/` first, then deletes it with its history.
+- **Item 6 not done:** the review queue does not need `createApp` to hold a changeset pending. The importer's workaround (create the application from its Application document, queue the rest) shows in the queue as one pending changeset with every other document, which reads well; `packages/import` is unchanged.
+- **Tests:** `@wasms/store` 3 new tests (settings, history fields, `documentAt`; 38 in all); CLI 11 new (`serve-store.test.ts`; 41 in all); explorer 8 new unit tests (`s2.test.ts`) and 8 Playwright tests (`e2e/store.spec.ts`: edit, schema refusal, history and revert, reject, forced accept, a pending HAR import accepted, a write by another program).
+- **Limits:** saves are last-write-wins, as for folders: a save does not check the revision it was based on, so an edit made in the explorer while another program changed the same document overwrites it (the status bar says so on reload). Revisions are diffed as JSON text lines, not by field.
+
 ## Questions for Ryan
 
 1. ~~**Database**~~: SQLite, decided 2026-12-20.

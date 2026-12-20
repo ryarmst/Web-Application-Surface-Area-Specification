@@ -9,6 +9,7 @@ const MatrixView = lazy(() => import("./matrix/MatrixView"));
 const ComposerView = lazy(() => import("./composer/ComposerView"));
 const ValidatorView = lazy(() => import("./validator/ValidatorView"));
 const ObjectView = lazy(() => import("./object/ObjectView"));
+const ChangesView = lazy(() => import("./changes/ChangesView"));
 
 export function ViewHost({ route }: { route: Extract<Route, { page: "app" }> }) {
   const graph = useExplorer((s) => s.app?.graph);
@@ -23,6 +24,7 @@ export function ViewHost({ route }: { route: Extract<Route, { page: "app" }> }) 
       {route.view === "composer" && <ComposerView graph={graph} slug={route.slug} interactionId={route.args[0]} observationId={route.args[1]} sel={sel} />}
       {route.view === "validator" && <ValidatorView graph={graph} sel={sel} />}
       {route.view === "object" && <ObjectView graph={graph} id={route.args[0] ?? sel} />}
+      {route.view === "changes" && <ChangesView slug={route.slug} changeset={route.args[0]} status={route.query.status} sel={sel} />}
     </Suspense>
   );
 }
