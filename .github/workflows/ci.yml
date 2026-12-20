@@ -28,6 +28,11 @@ jobs:
 
   explorer-e2e:
     runs-on: ubuntu-latest
+    # The Playwright image of the version in package-lock.json has Chromium and its system
+    # libraries, so the job does not depend on which Ubuntu release ubuntu-latest is.
+    container:
+      image: mcr.microsoft.com/playwright:v1.57.0-noble
+      options: --ipc=host
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,8 +43,6 @@ jobs:
       - run: npm run build
       - name: Generate the scale fixture
         run: npm run scale-fixture -w @wasms/explorer
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
       - name: Playwright tests
         run: npm run e2e -w @wasms/explorer
       - uses: actions/upload-artifact@v4
