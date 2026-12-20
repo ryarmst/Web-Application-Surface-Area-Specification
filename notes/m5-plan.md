@@ -1,0 +1,96 @@
+# M5 plan: store, changesets and importers
+
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. S1 in progress on branch `m5-store`. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+
+## Goal
+
+A model lives in a database. Importers, the explorer, the CLI and later the MCP server (M6), the Burp extension (M8) and the orchestrator all write to it, and every write is recorded with who made it and why. JSON folders stay the interchange format: import and export are lossless for the current state, so a model can still be diffed, reviewed and shared in git.
+
+## Database: SQLite now, Postgres later if needed
+
+**Decided 2026-12-20: SQLite for M5, behind a store interface that a Postgres implementation can fill later.** ADR 0002 already said "SQLite first".
+
+SQLite fits how WASMS is used today:
+
+- Testers take turns on a model, with last write wins (decided 2026-12-14). SQLite allows one writer at a time and any number of readers (WAL mode), which covers that. Imports of thousands of documents run as single transactions.
+- Every writer other than the CLI goes through one server process (`wasms serve` now, the MCP server in M6), so the database never needs network access of its own. The Burp extension and the orchestrator talk to that server, not to the database.
+- It needs no setup. `wasms import har capture.har` works on a laptop with nothing running, and CI and the unit tests use a temporary file. A store is one file plus an evidence folder, so it is easy to back up or hand over.
+- Model sizes are small for a database. The explorer's scale fixture (1,000 Interactions, about 4,900 objects) and models a hundred times larger fit easily. Evidence bodies are files on disk by hash (F1), so the database holds only metadata.
+- Node 22 includes SQLite (`node:sqlite`, SQLite 3.54 in the current `node:22` image, with JSON functions), so there is no native module to build. Node 22 marks it experimental and prints a warning once. `better-sqlite3` is the fallback if its API changes.
+
+Postgres would become worth its setup cost in any of these cases:
+
+- several people or tools write the same model at the same moment, from different machines, without a server in front;
+- WASMS runs as a central multi-team service holding many engagements, with per-user permissions in the database;
+- queries across many applications need indexed JSON searches at a scale SQLite handles poorly.
+
+None of these is planned before 1.0. To keep the switch cheap, the store code uses plain SQL (no SQLite-only features beyond JSON functions, which Postgres also has), keeps all SQL in one module, and runs its test suite through the store interface, so a Postgres version can run the same tests.
+
+## Design
+
+### Store layout
+
+A store is a folder holding `store.sqlite`, `evidence/<hex>.json` and `wire/<hex>.json`; the CLI defaults to `.wasms/store` in the current folder. A store holds many applications, and they share evidence files.
+
+| Table | Holds |
+| --- | --- |
+| `applications` | slug, Application id, created and updated times |
+| `documents` | current state: id, application, type, JSON text, revision number, deleted flag |
+| `changes` | each document's part in a changeset: id, revision (once applied), the revision it was based on, JSON (or null for a delete), path. A document's history is its applied changes. |
+| `changesets` | one per write: id, application, actor, source (`manual`, `import`, `llm`, `scan`, `explorer`), tool, message, time, status (`applied`, `pending`, `rejected`, `reverted`) |
+| `exchanges` | evidence metadata: hash, application, method, URL, status, content type, sizes, start time, pinned, retention state |
+| `evidence_links` | (S3) which Observation, Finding or Control refers to which exchange (derived on write, used by retention and purge) |
+| `wires` | wire records linked to each application |
+| `suppressions` | what `.wasms/suppressions.json` holds today, one list per application |
+| `settings` | (S2) what `.wasms/settings/` holds today |
+
+Every write goes through `apply(slug, { put, delete }, meta)`. The changeset validates every document against its schema, refuses the whole write if one fails (as `wasms serve` does now), bumps revisions, and records who made the change. Reverting a changeset writes a new changeset that restores the earlier revisions.
+
+### Packages and commands
+
+- **`@wasms/store`** (new package): the store interface, the SQLite implementation, import and export of folders, retention and purge.
+- **`@wasms/import`** (new package): HAR, Burp XML and OpenAPI importers, and OpenAPI export. Importers produce changesets and never touch the database directly, so they also work on a plain folder.
+- **CLI:** `wasms store init | list | import <folder> | export <app> <folder> | log <app> | show | accept | reject | revert <changeset>` , `wasms import har|burp|openapi <file> --app <slug>`, `wasms export openapi`, `wasms evidence purge [--dry-run]`.
+- **`wasms serve`:** serves a store as well as folders. The explorer gets a fourth backend kind, `store`, behind the existing `WorkspaceBackend` interface, plus document history and the changeset review queue left over from M7.
+
+### Importers
+
+- **HAR and Burp XML:** each request becomes an Exchange (`toExchange`). Exchanges are grouped by Interface (scheme, host and base path) and by Interaction signature, with `inferPathTemplate` turning `/orders/123` into `/orders/{orderId}`. JSON bodies give inferred Shapes. Each exchange is attributed to a State through the Auth Schemes' `sessionIdentifiers` (Q1). Unknown sessions go to an "Unattributed" State for the tester to assign. The result is a pending or applied changeset with provenance `origin: observed`, `verified: false`.
+- **Re-import:** a second import of overlapping traffic matches existing Interactions by signature and adds Observations and evidence, instead of creating duplicates.
+- **OpenAPI import** creates Interfaces, Interactions and Shapes with `origin: documented`. **OpenAPI export** is one-way and lossy (REST only, F24).
+
+### Verification
+
+ADR 0019 keeps request execution outside WASMS. M5 therefore verifies **offline**:
+
+- **Evidence:** an Observation whose linked exchanges all pass its response signature (the A001 check) can be marked verified.
+- **Corroboration:** a fact recorded by two independent sources (for example an import and a scan write-back) is verified.
+- **Rules:** writes from `llm` are never marked verified by their own source. A `manual` write may set `verified` directly.
+
+Live replay (sending the request again) belongs to the orchestrator and http-engine, which write their results back as a `scan` changeset.
+
+### Evidence retention
+
+ADR 0006's policy, applied by the store: keep the first and latest exchange per Observation and every exchange where the disposition changed. Bodies are capped at 256 KiB, static and binary bodies are skipped, and exchanges that are pinned or linked to a Finding are never dropped. `wasms evidence purge` applies the policy and reports what it removed (`--dry-run` lists it). Wire records follow their exchange ([TODO-http-engine-integration.md](../TODO-http-engine-integration.md)).
+
+## Phases
+
+Each phase ends with passing CI, tests for what it added, and a short demo.
+
+| Phase | Content | Done when |
+| --- | --- | --- |
+| **S1 Store core** | `@wasms/store`: schema, `applyChangeset`, history, revert, folder import and export, `wasms store` commands | Every example imports and exports back to identical files; history and revert pass their tests |
+| **S2 Serve and explorer** | `wasms serve` over a store; `store` backend in the explorer; document history in the Inspector; changeset review queue | The explorer edits a stored model, shows each document's history and accepts or rejects a pending changeset; Playwright covers it |
+| **S3 Evidence** | Evidence in the store, `evidence_links`, retention, `wasms evidence purge`, wire-record retention | Purge on a test store keeps exactly the exchanges the policy names |
+| **S4 HAR and Burp import** | `@wasms/import`: grouping by signature, path templates, Shape inference, session attribution, re-import | Importing a capture of a test application (one of the `~/projects/wasms-targets` applications, such as `shopfront`) gives Interactions, States and Observations that lint cleanly at the `mapped` level |
+| **S5 OpenAPI and verification** | OpenAPI import and export; offline verification; provenance write rules | Verification marks the examples' evidence-backed Observations verified, and the write rules are tested |
+
+S1 comes first. After it, S3 and S4 touch different code and can run in parallel sessions. S2 can run alongside S4 once S1 has settled the store interface.
+
+## Questions for Ryan
+
+1. ~~**Database**~~: SQLite, decided 2026-12-20.
+2. **Folders after M5:** keep folder workspaces as a full alternative to the store, editable in `wasms serve` as now (recommended, since git review of models depends on them), or make the store the only editable form, with folders used only for import and export?
+3. **Review queue default:** apply changesets at once and keep the queue optional (Q5, recommended), or hold changesets from importers and LLMs for review by default?
+4. **Verification:** confirm that M5 verifies offline only, and that live replay is the orchestrator's job.
+5. **Test traffic:** which application should S4's importer be tested against? A capture from one of the `wasms-targets` applications is assumed.

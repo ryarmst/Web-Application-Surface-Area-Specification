@@ -1,6 +1,6 @@
 # Reconciling Gemini's review with the 0.6 plan
 
-Reviewer: Claude (Opus 5.5), 2026-12-17. Source files: `gemini/overview.md`, `gemini/plan-0.6-critique.md` and `gemini/recommendations-for-0.6.md`, kept outside the repository. All outcomes below are already folded into [plan-0.6.md](plan-0.6.md).
+Reviewer: Claude (Opus 5.5), 2026-12-17. Source files: `gemini/overview.md`, `gemini/plan-0.6-critique.md` and `gemini/recommendations-for-0.6.md`, kept outside the repository. All outcomes below are already folded into [plan-0.6.md](../plan-0.6.md).
 
 **Timing caveat.** Gemini reviewed the plan *before* Ryan answered the ten open questions on 2026-12-17, so it treats Q1–Q10 as unresolved. Where its answers differ from Ryan's, Ryan's answer stands unless he revised it below.
 

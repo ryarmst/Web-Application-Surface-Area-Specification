@@ -1,5 +1,5 @@
 {
-  "$comment": "Concept entries for the explorer's Glossary (notes/explorer-plan.md section 9, D7). Object types, vocabulary terms and rules are generated from the schemas, registries and rule tables, so only ideas that span several types are written here. Keep each entry consistent with the doc it names.",
+  "$comment": "Concept entries for the explorer's Glossary (notes/archive/explorer-plan.md section 9, D7). Object types, vocabulary terms and rules are generated from the schemas, registries and rule tables, so only ideas that span several types are written here. Keep each entry consistent with the doc it names.",
   "concepts": [
     {
       "id": "disposition",

@@ -69,14 +69,14 @@ npx wasms serve my-workspace
 | [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…) and `object-types.json` |
 | [examples/](examples/README.md) | Four complete models: `simple-spa`, `graphql-api`, `soap-service`, `oauth-flow` |
 | [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, Criteria, computed functions, evidence, migration |
-| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`) |
+| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `analyze`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`) |
 | [packages/rest-transformer/](packages/rest-transformer/README.md) | Builds copyable raw HTTP requests from `rest` and `document` Interactions |
 | [packages/materialize/](packages/materialize/README.md) | Turns Interactions into engine-neutral request templates with a locator for every value ([docs/materialization.md](docs/materialization.md)) |
 | [test-vectors/](test-vectors/README.md) | Language-neutral cases for Criteria, expressions, computed functions and evidence hashing |
 | [apps/explorer/](apps/explorer/README.md) | React explorer and editor: Surface Table, graph, authorization matrix, request composer, validator; edits saved in the browser or, with `wasms serve`, to model folders |
 | [docs/](docs/README.md) | Human-readable specification, authoring guide, lint rules, and architecture decision records |
 | [scripts/generate.mjs](scripts/generate.mjs) | Generates ID patterns, the Shape Kind dispatcher, the schema catalog, and embedded bundles |
-| `notes/` | Non-normative design reviews and planning notes |
+| [notes/](notes/README.md) | Current status, plans, the work log and archived reviews (non-normative) |
 
 ---
 

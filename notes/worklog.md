@@ -1,0 +1,16 @@
+# Work log
+
+One entry per finished piece of work, newest first. The commit messages carry the detail (`git log --stat <commit>`).
+
+| Date | Work | Commits |
+| --- | --- | --- |
+| 2026-12-20 | Notes and docs brought up to date; finished plans and reviews moved to `notes/archive/`; this log and `notes/README.md` added. | (this commit) |
+| 2026-12-20 | CI: the explorer's Playwright tests run in the Playwright container. | `42857d3` |
+| 2026-12-20 | Graph filter shared with the Surface Table. Explorer work merged into `main` and deployed. | `47f2282` |
+| 2026-12-20 | Explorer E4 (analysis rules A001–A016, `wasms analyze`, Validator, suppressions, matrix and composer additions) and E5 (Glossary, hover definitions, graph modes and lenses, export), with fixes from Gemini's review. | `cc599ac`, `42178f9` |
+| 2026-12-19 | Explorer E3: `wasms serve`, the local server backend and application management, with review fixes. | `fb7f79b`, `6977079` |
+| 2026-12-19 | Explorer E0–E2: workbench shell, reference index, Surface Table, graph, authoring. | `5a895ae` |
+| 2026-12-17 | Scanner integration: sessions, Criteria, vectors, request templates. Fixes from the agent mapping experiment. | `3298798`, `4e9a319` |
+| 2026-12-17 | WASMS 0.6 (M0–M4): clean break from 0.5, core library, CLI, examples, docs, review fixes. | `a94f1d7`, `6344085`, `f516a1a` |
+| 2026-12-12 to 12-17 | 0.5 review, 0.6 decisions and plan, Gemini reconciliation. | `acd1665` |
+| 2026-07-21 to 07-29 | Versions 0.1 to 0.5. | `238f965` to `4fe89c5` |

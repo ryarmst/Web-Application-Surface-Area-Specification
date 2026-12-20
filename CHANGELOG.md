@@ -36,7 +36,7 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 
 ### Registries and tooling
 - Vocabulary registries in `registry/` (semantics, standard flows, finding codes, credential, auth scheme, control and client-trait types, context dimensions, sink types, technologies, encodings, computed functions). Unknown terms are allowed; the linter suggests registered ones.
-- New `@wasms/core` package (types, ids, validator, graph index, linter, signatures, expressions, evidence) and `@wasms/cli` (`wasms validate | lint | matrix | index | migrate | new-id | rules`).
+- New `@wasms/core` package (types, ids, validator, graph index, linter, signatures, expressions, evidence) and `@wasms/cli` (`wasms validate | lint | analyze | matrix | materialize | index | migrate | new-id | rules | serve`).
 - Lint rules have ids (`WASMS-Lnnn`) and are documented in [docs/lint-rules.md](docs/lint-rules.md).
 - Analysis rules (`WASMS-A001` to `WASMS-A016`, [docs/analysis-rules.md](docs/analysis-rules.md)): heuristics for likely problems such as privilege inversion, access to another user's data without a Finding, state-changing Interactions without a negative test, evidence that contradicts its disposition and stale evidence. Each result has a confidence and can be suppressed with a reason in the model's `.wasms/suppressions.json`. `analyzeGraph` in `@wasms/core`, and `wasms analyze`, which exits `1` only with `--strict`.
 - Glossary concepts in [docs/glossary.json](docs/glossary.json) (disposition, signature, provenance, State and Context, sessions, value sources and others), shown with the generated type, rule and vocabulary entries in the explorer's Glossary.
@@ -70,6 +70,14 @@ Changes that let a separate scanning engine and orchestrator use a WASMS graph (
 - Evidence: Exchanges can reference a wire record (`wireRef`, `schemas/evidence/wire.json`) holding exact bytes or HTTP/2 frames, and record `batch` timing for synchronised sends ([ADR 0023](docs/decisions/0023-wire-evidence.md)).
 - New package `@wasms/materialize` and command `wasms materialize`: an Interaction becomes an engine-neutral request template with a slot and locator chain for every value ([docs/materialization.md](docs/materialization.md), [ADR 0024](docs/decisions/0024-request-templates.md)).
 - Observations and Findings gain `detection` (tool, job, test case, parameter, payload) for results written back by scans ([docs/findings.md](docs/findings.md#write-back-from-scans)).
+
+### Explorer and editor
+The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/explorer-plan.md](notes/archive/explorer-plan.md)).
+- A workbench with a Model Explorer, a Surface Table, a graph (overview, focus, Workflow sequence, auth chain and data flow, with authorization, workflow, validation, provenance and review lenses, and SVG and PNG export), the authorization matrix, a request composer for REST, document, GraphQL and SOAP Interactions, a Validator and an Inspector.
+- Editing: inline and bulk edits, purpose-built editors, create and delete with reference warnings, quick capture of exchanges, a Criterion tester and evidence diffs. Edits are kept in the browser, or saved to model folders by `wasms serve`, which also manages applications and reloads files changed on disk.
+- `wasms analyze` and the Validator run the analysis rules; suppressions are kept per application in `.wasms/suppressions.json`.
+- A Glossary of concepts, object types, rules and vocabulary terms, with definitions on hover.
+- `@wasms/core`'s `Graph` gains a reference index (`references()`, `edgesOf()`).
 
 ## Earlier versions
 

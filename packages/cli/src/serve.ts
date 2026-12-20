@@ -1,4 +1,4 @@
-// `wasms serve <workspace>` (notes/explorer-plan.md F4, D1, D6, D8): the explorer and a
+// `wasms serve <workspace>` (notes/archive/explorer-plan.md F4, D1, D6, D8): the explorer and a
 // JSON API over a folder of applications in the export layout, for one user on this machine.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";

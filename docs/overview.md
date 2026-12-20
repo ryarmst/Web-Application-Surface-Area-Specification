@@ -75,8 +75,8 @@ Imagine mapping `GET /orders/{orderId}` in the Acme Store:
 
 WASMS **0.6.0** is a pre-release specification—breaking changes remain allowed until **1.0** marks the first production deployment ([ADR 0004](decisions/0004-versioning.md)).
 
-- **Available today:** 0.6 JSON Schemas and controlled registries, four complete multi-protocol reference examples, `@wasms/core`, the `wasms` CLI, `@wasms/rest-transformer`, and the read-only browser Explorer (`apps/explorer`).
-- **Planned next (M5–M8):** SQLite canonical store with revision history, HAR/Burp and OpenAPI importers, MCP server for LLMs, interactive web editor, and a Burp Montoya extension. See [TODO.md](../TODO.md).
+- **Available today:** 0.6 JSON Schemas and controlled registries, four complete multi-protocol reference examples, `@wasms/core`, the `wasms` CLI, `@wasms/rest-transformer`, `@wasms/materialize`, the `wasms analyze` heuristics, and the browser Explorer (`apps/explorer`), which edits models in the browser or, under `wasms serve`, in model folders on disk.
+- **Planned next:** a canonical store with revision history, HAR/Burp and OpenAPI importers (M5), an MCP server for LLMs (M6), and a Burp Montoya extension (M8). See [TODO.md](../TODO.md).
 
 ---
 

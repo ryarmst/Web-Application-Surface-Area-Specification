@@ -1,6 +1,6 @@
 # WASMS 0.6: decisions and plan
 
-Status: **M0–M4 implemented on 2026-12-17**; M5–M8 not started. Deviation: TypeScript types are hand-written, not generated ([ADR 0020](../docs/decisions/0020-tooling.md)). Decisions were made by Ryan on 2026-12-14 to 2026-12-17 in response to [spec-review-2026-12-12.md](spec-review-2026-12-12.md); finding numbers (F1–F25) refer to that review. Revisions on 2026-12-17 fold in Gemini's review (`gemini/recommendations-for-0.6.md`, kept outside the repository, R1–R14); see [gemini-reconciliation.md](gemini-reconciliation.md). A second model will review this plan independently.
+Status: **M0–M4 implemented on 2026-12-17. M7 implemented on 2026-12-20** as explorer phases E0–E5 ([archive/explorer-plan.md](archive/explorer-plan.md)), except the changeset review queue, which needs M5's store. **M5 is next** ([m5-plan.md](m5-plan.md)); M6 and M8 are not started. Current state and who is working on what: [README.md](README.md). Deviation: TypeScript types are hand-written, not generated ([ADR 0020](../docs/decisions/0020-tooling.md)). Decisions were made by Ryan on 2026-12-14 to 2026-12-17 in response to [archive/spec-review-2026-12-12.md](archive/spec-review-2026-12-12.md); finding numbers (F1–F25) refer to that review. Revisions on 2026-12-17 fold in Gemini's review (`gemini/recommendations-for-0.6.md`, kept outside the repository, R1–R14); see [archive/gemini-reconciliation.md](archive/gemini-reconciliation.md).
 
 Guiding rule (from the versioning decision): **break freely until first deployment, then avoid breaking changes.** 0.6 is therefore a deliberate clean break from 0.5; after the first real deployment, changes should be additive.
 
@@ -156,7 +156,7 @@ Each milestone ends with something that can be checked. Milestones 1–3 are spe
 **M6: LLM access**
 - An MCP server over the core and store: query tools, plus validated write tools (provenance `source: llm`, never self-verified). Compact view format.
 
-**M7: Editor**
+**M7: Editor** (done 2026-12-20, except the changeset review queue)
 - Explorer becomes the editor, with an API server. Authz matrix, site-map tree, data-flow, object editor with lint, verification status, optional changeset review queue. Because the interchange format is ULID-only, the editor (with CLI scaffolding and the Burp extension) is the main authoring path and must make authoring easy.
 
 **M8: Burp extension**

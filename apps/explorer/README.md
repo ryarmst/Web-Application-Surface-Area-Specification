@@ -4,7 +4,7 @@ A React application for browsing and editing WASMS 0.6 models: a workbench with 
 
 **Live:** <https://ryarmst.github.io/Web-Application-Surface-Area-Specification/>, deployed from `main` by `.github/workflows/pages.yml` with the four example models built in.
 
-The explorer is being rebuilt from a viewer into an editor in phases E0 to E5 ([notes/explorer-plan.md](../../notes/explorer-plan.md)). All six phases are in place: E0 (foundations), E1 (core workbench), E2 (authoring), E3 (local server), E4 (analysis, matrix and composer) and E5 (Glossary, lenses and graph views).
+The explorer was rebuilt from a viewer into an editor in phases E0 to E5 ([notes/archive/explorer-plan.md](../../notes/archive/explorer-plan.md), which also records where the build differs from the plan): E0 (foundations), E1 (core workbench), E2 (authoring), E3 (local server), E4 (analysis, matrix and composer) and E5 (Glossary, lenses and graph views).
 
 ## What it does today
 

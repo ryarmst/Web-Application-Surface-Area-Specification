@@ -1,30 +1,26 @@
 # TODO
 
-The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). This list tracks what is open.
+The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.md](notes/plan-0.6.md). [notes/README.md](notes/README.md) shows the current state and who is working on what. Scanner-integration items are tracked in [TODO-http-engine-integration.md](TODO-http-engine-integration.md).
 
-## Done in 0.6 (M0–M4)
+## Done in 0.6
 
-- [x] Spec 0.6 structure and behaviour (ids, refs, `$schema`, provenance, protocols, Observations, sessions, Auth Schemes, Controls, Findings, evidence)
-- [x] Registries and generated schema artifacts with a CI staleness check
-- [x] Examples: Acme Store SPA, GraphQL, SOAP, OAuth authorization code
-- [x] `@wasms/core` and the `wasms` CLI (validate, lint, matrix, index, migrate, new-id, rules)
-- [x] Lint rule spec with ids; ADRs; CHANGELOG; CI workflow
-- [x] REST transformer and explorer on the 0.6 model
-- [x] Git remote (GitHub)
-
-## Open
-
-- [ ] Publish schemas at `https://wasms.dev/schemas/0.6/` (the URLs are ids today, not hosted)
-- [x] Check the hand-written TypeScript types against the schemas (one typed fixture per type: `types.fixtures.ts`)
-- [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
-- [ ] Explorer: compose GraphQL and SOAP requests
-- [ ] Scanner integration: remaining items in [TODO-http-engine-integration.md](TODO-http-engine-integration.md)
-- [ ] Lint: per-Interaction authorization coverage (today `WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
+- [x] M0–M4 (2026-12-17): spec 0.6 structure and behaviour, registries and generated artifacts, four examples, `@wasms/core` and the `wasms` CLI, lint rule ids, ADRs, CHANGELOG, CI, GitHub remote
+- [x] Scanner integration (2026-12-17): `unauthenticated`, session checks, Criteria grammar and vectors, `@wasms/materialize`, wire evidence, write-back conventions
+- [x] M7 (2026-12-20): the explorer as an editor, `wasms serve`, `wasms analyze` and the Validator, Glossary, graph views and lenses
+- [x] Typed fixture per type checked against the schemas (`types.fixtures.ts`, `types.test.ts`)
 
 ## Next milestones
 
-- [ ] **M5** SQLite store with revisions; lossless JSON import/export; evidence store with retention and purge; automatic verification by replay and corroboration; optional changeset review queue; HAR/Burp XML importer; OpenAPI import and export
-- [ ] **M6** MCP server with query and validated write tools
-- [ ] **M7** Explorer becomes the editor, with an API server
+- [ ] **M5** Store, changesets and importers ([notes/m5-plan.md](notes/m5-plan.md))
+- [ ] **M6** MCP server with query tools and validated write tools
 - [ ] **M8** Burp Montoya extension
-- [ ] **Later** Orchestrator (tracked separately); decide whether TestCases and a check registry belong in the spec
+- [ ] **Later** Orchestrator (tracked in `~/Orchestrator/TODO.md`); decide whether TestCases and a check registry belong in the spec
+
+## Open
+
+- [ ] Changeset review queue in the explorer (left from M7; needs M5's store)
+- [ ] Publish schemas at `https://wasms.dev/schemas/0.6/` (the URLs are ids today, not hosted)
+- [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
+- [ ] Analysis: per-Interaction authorization coverage (`WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
+- [ ] Explorer: split `base.css` by area (deferred from the E5 review)
+- [ ] Scanner integration: redaction vectors, GraphQL argument values, WebSocket materialisation, wire-record retention ([details](TODO-http-engine-integration.md#open))

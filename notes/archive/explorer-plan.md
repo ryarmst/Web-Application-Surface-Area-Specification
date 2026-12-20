@@ -1,6 +1,6 @@
 # Explorer plan: from viewer to workbench
 
-Status: revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0 to E5 built on branch `explorer-workbench` (2026-12-19 and 2026-12-20), not yet merged. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
+Status: **complete**. Revision 2, 2026-12-18. Decisions D1–D8 accepted; layout, visual direction and node design decided (Section 2). Phases E0 to E5 were built on branch `explorer-workbench` on 2026-12-19 and 2026-12-20, followed by the graph filter shared with the Surface Table, and merged into `main` on 2026-12-20. This file is kept as the design record for the explorer; the lists below say where the build differs from the plan. E1 draws edges as curves between nodes rather than along ELK's routes. E2 differs from the plan in these ways:
 
 - The graph filters shared with the Surface Table, moved from E1 to E2, were built after E5: the Surface Table's Interaction filter (free text, column filters and saved filters) is one filter per application, kept for the session. The graph's Overview and Focus have a box for its text; Interactions it leaves out fade, and closed Interfaces count their matches. Views of one object ignore it.
 - Quick capture opens with `Shift+N`, not `⌘⇧N`, because browsers reserve `Ctrl+Shift+N`.
@@ -57,7 +57,7 @@ E5 differs from the plan in these ways:
   - Exported dots take the on-screen colour, open frames keep their lens colour, and a failed PNG export says so.
   - Not adopted: splitting `base.css` by area, which is left for after the merge.
 
-This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
+This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](../plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
 
 ## 1. Issues raised and their causes
 
