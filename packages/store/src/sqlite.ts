@@ -1,0 +1,655 @@
+// The SQLite store: one database file and a folder of evidence per workspace.
+//
+//   <dir>/store.sqlite          applications, documents, changesets, changes
+//   <dir>/evidence/<hex>.json   exchanges, by hash (shared by every application)
+//   <dir>/wire/<hex>.json       wire records, by hash
+//
+// Every write is a changeset. `changes` holds each document's part in one,
+// so a document's history is its applied changes in revision order.
+import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
+import { isAbsolute, join, normalize } from "node:path";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+import {
+  OBJECT_TYPES,
+  exportOrder,
+  exportPathFor,
+  hashEntry,
+  isId,
+  typeOfId,
+  ulid,
+  validateDocument,
+  validateExchange,
+  type Exchange,
+  type Suppression,
+  type WasmsDocument,
+  type WireRecord,
+} from "@wasms/core";
+import {
+  StoreError,
+  type AppContents,
+  type ApplyOptions,
+  type ApplyResult,
+  type Change,
+  type ChangeInput,
+  type ChangeMeta,
+  type Changeset,
+  type ChangesetStatus,
+  type Conflict,
+  type DocumentInput,
+  type Revision,
+  type Store,
+  type StoredApp,
+  type StoredDocument,
+} from "./types.js";
+
+const SCHEMA_VERSION = 1;
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const HASH = /^sha256:[0-9a-f]{64}$/;
+const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
+
+const DDL = `
+CREATE TABLE applications (
+  slug TEXT PRIMARY KEY,
+  application_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE changesets (
+  id TEXT PRIMARY KEY,
+  app TEXT NOT NULL REFERENCES applications(slug) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  source TEXT NOT NULL,
+  actor TEXT,
+  tool TEXT,
+  message TEXT,
+  status TEXT NOT NULL,
+  revert_of TEXT,
+  reverted_by TEXT,
+  put_count INTEGER NOT NULL,
+  delete_count INTEGER NOT NULL
+);
+CREATE INDEX changesets_app ON changesets(app, status);
+CREATE TABLE changes (
+  changeset TEXT NOT NULL REFERENCES changesets(id) ON DELETE CASCADE,
+  app TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  revision INTEGER,
+  base_revision INTEGER NOT NULL,
+  body TEXT,
+  path TEXT,
+  PRIMARY KEY (changeset, doc_id)
+);
+CREATE INDEX changes_doc ON changes(app, doc_id, revision);
+-- A deleted document keeps its row (body NULL) so its revisions keep counting.
+CREATE TABLE documents (
+  app TEXT NOT NULL REFERENCES applications(slug) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  body TEXT,
+  path TEXT NOT NULL,
+  PRIMARY KEY (app, id)
+);
+CREATE TABLE exchanges (
+  app TEXT NOT NULL REFERENCES applications(slug) ON DELETE CASCADE,
+  hash TEXT NOT NULL,
+  method TEXT,
+  url TEXT,
+  status INTEGER,
+  mime TEXT,
+  started TEXT,
+  wire TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (app, hash)
+);
+CREATE TABLE wires (
+  app TEXT NOT NULL REFERENCES applications(slug) ON DELETE CASCADE,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (app, hash)
+);
+CREATE TABLE suppressions (
+  app TEXT PRIMARY KEY REFERENCES applications(slug) ON DELETE CASCADE,
+  body TEXT NOT NULL
+);
+`;
+
+/** The text a document is stored and exported as. */
+export function documentText(doc: WasmsDocument): string {
+  return `${JSON.stringify(exportOrder(doc), null, 2)}\n`;
+}
+
+const fileText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+let sqlite: Promise<typeof import("node:sqlite")> | undefined;
+/** Loads node:sqlite without its one-time ExperimentalWarning (Node 22). */
+function loadSqlite(): Promise<typeof import("node:sqlite")> {
+  sqlite ??= (async () => {
+    const emit = process.emitWarning;
+    process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+      const text = typeof warning === "string" ? warning : warning.message;
+      if (/SQLite/.test(text)) return;
+      return (emit as (...args: unknown[]) => void).call(process, warning, ...rest);
+    }) as typeof process.emitWarning;
+    try {
+      return await import("node:sqlite");
+    } finally {
+      process.emitWarning = emit;
+    }
+  })();
+  return sqlite;
+}
+
+async function exists(file: string): Promise<boolean> {
+  return stat(file).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function writeAtomic(file: string, text: string): Promise<void> {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmp, text);
+  await rename(tmp, file);
+}
+
+/** The document of a DocumentInput. */
+function unwrap(input: DocumentInput): WasmsDocument {
+  return !("id" in input) && "document" in input ? input.document : (input as WasmsDocument);
+}
+
+/** A safe relative path inside an application folder. */
+function checkPath(path: string): string {
+  const p = normalize(path).replace(/\\/g, "/");
+  if (isAbsolute(p) || p.startsWith("../") || p === ".." || !p.endsWith(".json")) throw new StoreError("invalid", `Invalid document path: ${path}`);
+  return p;
+}
+
+interface ChangesetRow {
+  id: string;
+  app: string;
+  at: string;
+  source: string;
+  actor: string | null;
+  tool: string | null;
+  message: string | null;
+  status: string;
+  revert_of: string | null;
+  reverted_by: string | null;
+  put_count: number;
+  delete_count: number;
+}
+
+interface ChangeRow {
+  doc_id: string;
+  revision: number | null;
+  base_revision: number;
+  body: string | null;
+  path: string | null;
+}
+
+interface DocRow {
+  id: string;
+  type: string;
+  revision: number;
+  body: string | null;
+  path: string;
+}
+
+/** A change ready to write: the new text (null deletes) and where it is exported. */
+interface Planned {
+  id: string;
+  type: string;
+  body: string | null;
+  path: string;
+  base: number;
+}
+
+function toChangeset(row: ChangesetRow): Changeset {
+  return {
+    id: row.id,
+    app: row.app,
+    at: row.at,
+    source: row.source as Changeset["source"],
+    ...(row.actor !== null && { actor: row.actor }),
+    ...(row.tool !== null && { tool: row.tool }),
+    ...(row.message !== null && { message: row.message }),
+    status: row.status as ChangesetStatus,
+    ...(row.revert_of !== null && { revertOf: row.revert_of }),
+    ...(row.reverted_by !== null && { revertedBy: row.reverted_by }),
+    counts: { put: row.put_count, deleted: row.delete_count },
+  };
+}
+
+export interface SqliteStoreOptions {
+  /** Create the store if the folder holds none. Default true. */
+  create?: boolean;
+  /** Clock, for tests. */
+  now?: () => Date;
+}
+
+export class SqliteStore implements Store {
+  private readonly statements = new Map<string, StatementSync>();
+
+  private constructor(
+    readonly location: string,
+    private readonly db: DatabaseSync,
+    private readonly now: () => Date,
+  ) {}
+
+  /** Opens the store in `dir`, creating it unless `create` is false. */
+  static async open(dir: string, options: SqliteStoreOptions = {}): Promise<SqliteStore> {
+    const file = join(dir, "store.sqlite");
+    if (!(await exists(file))) {
+      if (options.create === false) throw new StoreError("not-found", `No store in ${dir} (expected store.sqlite).`);
+      await mkdir(dir, { recursive: true });
+      // The database is not for git: export folders are what gets committed (ADR 0002).
+      if (!(await exists(join(dir, ".gitignore")))) await writeFile(join(dir, ".gitignore"), "# A WASMS store. Commit exported folders (wasms store export), not this.\n*\n");
+    }
+    await mkdir(join(dir, "evidence"), { recursive: true });
+    await mkdir(join(dir, "wire"), { recursive: true });
+    const { DatabaseSync } = await loadSqlite();
+    const db = new DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+    if (version === 0) {
+      db.exec(`BEGIN; ${DDL} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+    } else if (version > SCHEMA_VERSION) {
+      db.close();
+      throw new StoreError("state", `The store in ${dir} was made by a newer version of WASMS (schema ${version}).`);
+    }
+    return new SqliteStore(dir, db, options.now ?? (() => new Date()));
+  }
+
+  async close(): Promise<void> {
+    this.db.close();
+  }
+
+  private sql(text: string): StatementSync {
+    let s = this.statements.get(text);
+    if (!s) {
+      s = this.db.prepare(text);
+      this.statements.set(text, s);
+    }
+    return s;
+  }
+
+  private transaction<T>(fn: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = fn();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  private requireApp(slug: string): { slug: string; application_id: string; created_at: string; updated_at: string } {
+    const row = this.sql("SELECT * FROM applications WHERE slug = ?").get(slug) as { slug: string; application_id: string; created_at: string; updated_at: string } | undefined;
+    if (!row) throw new StoreError("not-found", `No application "${slug}".`);
+    return row;
+  }
+
+  private summary(row: { slug: string; application_id: string; created_at: string; updated_at: string }): StoredApp {
+    const app = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(row.slug, row.application_id) as { body: string | null } | undefined;
+    const name = app?.body ? ((JSON.parse(app.body) as { name?: string }).name ?? row.slug) : row.slug;
+    const counts = { documents: 0, interactions: 0, states: 0, findings: 0, evidence: 0, pending: 0 };
+    for (const r of this.sql("SELECT type, count(*) AS n FROM documents WHERE app = ? AND body IS NOT NULL GROUP BY type").all(row.slug) as Array<{ type: string; n: number }>) {
+      counts.documents += r.n;
+      if (r.type === "interaction") counts.interactions = r.n;
+      else if (r.type === "state") counts.states = r.n;
+      else if (r.type === "finding") counts.findings = r.n;
+    }
+    counts.evidence = (this.sql("SELECT count(*) AS n FROM exchanges WHERE app = ?").get(row.slug) as { n: number }).n;
+    counts.pending = (this.sql("SELECT count(*) AS n FROM changesets WHERE app = ? AND status = 'pending'").get(row.slug) as { n: number }).n;
+    return { slug: row.slug, applicationId: row.application_id, name, createdAt: row.created_at, updatedAt: row.updated_at, counts };
+  }
+
+  async listApps(): Promise<StoredApp[]> {
+    const rows = this.sql("SELECT * FROM applications ORDER BY slug").all() as Array<{ slug: string; application_id: string; created_at: string; updated_at: string }>;
+    return rows.map((r) => this.summary(r));
+  }
+
+  async getApp(slug: string): Promise<StoredApp | undefined> {
+    const row = this.sql("SELECT * FROM applications WHERE slug = ?").get(slug) as { slug: string; application_id: string; created_at: string; updated_at: string } | undefined;
+    return row && this.summary(row);
+  }
+
+  async createApp(slug: string, contents: AppContents, meta: ChangeMeta): Promise<{ app: StoredApp; changeset: Changeset }> {
+    if (!SLUG.test(slug)) throw new StoreError("invalid", `Invalid application slug "${slug}".`);
+    if (await this.getApp(slug)) throw new StoreError("exists", `An application "${slug}" already exists.`);
+    const apps = contents.documents.map(unwrap).filter((d) => typeOfId(String((d as { id?: unknown }).id)) === "application");
+    if (apps.length !== 1) throw new StoreError("invalid", `An application needs exactly one Application document (found ${apps.length}).`);
+    const applicationId = apps[0]!.id;
+    const exchanges = await Promise.all((contents.exchanges ?? []).map((e) => this.checkExchange(e)));
+    const wires = (contents.wires ?? []).map((w) => this.checkWire(w));
+    const at = this.now().toISOString();
+    // Files first: content-addressed, so a failed transaction leaves only unreferenced files.
+    for (const e of exchanges) await this.writeEvidence("evidence", e.hash, e);
+    for (const w of wires) await this.writeEvidence("wire", w.hash, w);
+    const changeset = this.transaction(() => {
+      this.sql("INSERT INTO applications (slug, application_id, created_at, updated_at) VALUES (?, ?, ?, ?)").run(slug, applicationId, at, at);
+      const planned = this.plan(slug, applicationId, contents.documents, []);
+      const cs = this.record(slug, planned, meta, at, "applied");
+      for (const e of exchanges) this.linkExchange(slug, e);
+      for (const w of wires) this.sql("INSERT OR IGNORE INTO wires (app, hash) VALUES (?, ?)").run(slug, w.hash);
+      if (contents.suppressions?.length) this.sql("INSERT INTO suppressions (app, body) VALUES (?, ?)").run(slug, JSON.stringify(contents.suppressions));
+      return cs;
+    });
+    return { app: (await this.getApp(slug))!, changeset: changeset! };
+  }
+
+  async deleteApp(slug: string): Promise<void> {
+    this.requireApp(slug);
+    this.transaction(() => {
+      this.sql("DELETE FROM changes WHERE app = ?").run(slug);
+      this.sql("DELETE FROM applications WHERE slug = ?").run(slug);
+    });
+  }
+
+  async listDocuments(slug: string): Promise<StoredDocument[]> {
+    this.requireApp(slug);
+    const rows = this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND body IS NOT NULL ORDER BY path, id").all(slug) as unknown as DocRow[];
+    return rows.map((r) => ({ document: JSON.parse(r.body!) as WasmsDocument, revision: r.revision, path: r.path }));
+  }
+
+  async getDocument(slug: string, id: string): Promise<StoredDocument | undefined> {
+    this.requireApp(slug);
+    const r = this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND id = ?").get(slug, id) as DocRow | undefined;
+    return r?.body ? { document: JSON.parse(r.body) as WasmsDocument, revision: r.revision, path: r.path } : undefined;
+  }
+
+  async apply(slug: string, change: ChangeInput, meta: ChangeMeta, options: ApplyOptions = {}): Promise<ApplyResult> {
+    const app = this.requireApp(slug);
+    const at = this.now().toISOString();
+    return this.transaction(() => {
+      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? []);
+      const given = (change.put?.length ?? 0) + (change.delete?.length ?? 0);
+      const changeset = this.record(slug, planned, meta, at, options.pending ? "pending" : "applied");
+      return { ...(changeset && { changeset }), unchanged: given - planned.length };
+    });
+  }
+
+  /** Validates the input and works out what actually changes. Throws StoreError("invalid") with every problem. */
+  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[]): Planned[] {
+    const invalid: Array<{ id: string; errors: Array<{ path: string; message: string }> }> = [];
+    const seen = new Set<string>();
+    const planned: Planned[] = [];
+    const current = (id: string) => this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND id = ?").get(slug, id) as DocRow | undefined;
+    for (const input of put) {
+      const doc = unwrap(input);
+      const requested = !("id" in input) && "document" in input ? input.path : undefined;
+      const id = (doc as { id?: unknown })?.id;
+      const type = typeof id === "string" ? typeOfId(id) : undefined;
+      if (typeof id !== "string" || !isId(id) || !type || !STORED_TYPES.has(type)) {
+        invalid.push({ id: String(id), errors: [{ path: "/id", message: "is not the id of a stored document" }] });
+        continue;
+      }
+      if (seen.has(id)) {
+        invalid.push({ id, errors: [{ path: "/id", message: "appears twice in one change" }] });
+        continue;
+      }
+      seen.add(id);
+      if (type === "application" && id !== applicationId) {
+        invalid.push({ id, errors: [{ path: "/id", message: `is a second Application (this application is ${applicationId})` }] });
+        continue;
+      }
+      const { errors } = validateDocument(doc);
+      if (errors.length) {
+        invalid.push({ id, errors: errors.map((e) => ({ path: e.path, message: e.message })) });
+        continue;
+      }
+      let path: string;
+      try {
+        path = requested ? checkPath(requested) : (current(id)?.path ?? exportPathFor(id));
+      } catch (err) {
+        invalid.push({ id, errors: [{ path: "", message: (err as Error).message }] });
+        continue;
+      }
+      const body = documentText(doc);
+      const row = current(id);
+      if (row?.body === body && row.path === path) continue;
+      planned.push({ id, type, body, path, base: row?.revision ?? 0 });
+    }
+    for (const id of del) {
+      if (seen.has(id)) {
+        invalid.push({ id, errors: [{ path: "/id", message: "is both written and deleted in one change" }] });
+        continue;
+      }
+      seen.add(id);
+      if (id === applicationId) {
+        invalid.push({ id, errors: [{ path: "/id", message: "is the Application, which cannot be deleted" }] });
+        continue;
+      }
+      const row = current(id);
+      if (!row?.body) continue; // already gone
+      planned.push({ id, type: row.type, body: null, path: row.path, base: row.revision });
+    }
+    if (invalid.length) {
+      const first = invalid[0]!;
+      throw new StoreError(
+        "invalid",
+        `${invalid.length} document${invalid.length === 1 ? " does" : "s do"} not match the schema (${first.id}${first.errors[0]?.path ?? ""}: ${first.errors[0]?.message ?? ""}).`,
+        invalid,
+      );
+    }
+    return planned;
+  }
+
+  /** Records a changeset and, unless it is pending, makes it the current state. Inside a transaction. */
+  private record(slug: string, planned: Planned[], meta: ChangeMeta, at: string, status: "applied" | "pending", revertOf?: string): Changeset | undefined {
+    if (!planned.length) return undefined;
+    const id = `chg_${ulid(this.now().getTime())}`;
+    const puts = planned.filter((p) => p.body !== null).length;
+    this.sql(
+      "INSERT INTO changesets (id, app, at, source, actor, tool, message, status, revert_of, put_count, delete_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, slug, at, meta.source, meta.actor ?? null, meta.tool ?? null, meta.message ?? null, status, revertOf ?? null, puts, planned.length - puts);
+    for (const p of planned) {
+      this.sql("INSERT INTO changes (changeset, app, doc_id, revision, base_revision, body, path) VALUES (?, ?, ?, NULL, ?, ?, ?)").run(id, slug, p.id, p.base, p.body, p.path);
+    }
+    if (status === "applied") this.makeCurrent(slug, id, planned, at);
+    return toChangeset(this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as unknown as ChangesetRow);
+  }
+
+  /** Writes planned changes as the next revision of each document. Inside a transaction. */
+  private makeCurrent(slug: string, changeset: string, planned: Planned[], at: string): void {
+    for (const p of planned) {
+      const row = this.sql("SELECT revision FROM documents WHERE app = ? AND id = ?").get(slug, p.id) as { revision: number } | undefined;
+      const revision = (row?.revision ?? 0) + 1;
+      this.sql(
+        "INSERT INTO documents (app, id, type, revision, body, path) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (app, id) DO UPDATE SET revision = excluded.revision, body = excluded.body, path = excluded.path",
+      ).run(slug, p.id, p.type, revision, p.body, p.path);
+      this.sql("UPDATE changes SET revision = ? WHERE changeset = ? AND doc_id = ?").run(revision, changeset, p.id);
+    }
+    this.sql("UPDATE applications SET updated_at = ? WHERE slug = ?").run(at, slug);
+  }
+
+  async listChangesets(slug: string, filter: { status?: ChangesetStatus; limit?: number } = {}): Promise<Changeset[]> {
+    this.requireApp(slug);
+    const limit = filter.limit ?? -1;
+    const rows = filter.status
+      ? this.sql("SELECT * FROM changesets WHERE app = ? AND status = ? ORDER BY rowid DESC LIMIT ?").all(slug, filter.status, limit)
+      : this.sql("SELECT * FROM changesets WHERE app = ? ORDER BY rowid DESC LIMIT ?").all(slug, limit);
+    return (rows as unknown as ChangesetRow[]).map(toChangeset);
+  }
+
+  private changesetRow(id: string): ChangesetRow {
+    const row = this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as ChangesetRow | undefined;
+    if (!row) throw new StoreError("not-found", `No changeset "${id}".`);
+    return row;
+  }
+
+  private changeRows(id: string): ChangeRow[] {
+    return this.sql("SELECT doc_id, revision, base_revision, body, path FROM changes WHERE changeset = ? ORDER BY doc_id").all(id) as unknown as ChangeRow[];
+  }
+
+  async getChangeset(id: string): Promise<{ changeset: Changeset; changes: Change[] } | undefined> {
+    const row = this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as ChangesetRow | undefined;
+    if (!row) return undefined;
+    const changes = this.changeRows(id).map((c) => ({
+      id: c.doc_id,
+      ...(c.revision !== null && { revision: c.revision }),
+      baseRevision: c.base_revision,
+      ...(c.body !== null && { document: JSON.parse(c.body) as WasmsDocument }),
+      ...(c.path !== null && { path: c.path }),
+    }));
+    return { changeset: toChangeset(row), changes };
+  }
+
+  private currentRevision(slug: string, id: string): number {
+    return (this.sql("SELECT revision FROM documents WHERE app = ? AND id = ?").get(slug, id) as { revision: number } | undefined)?.revision ?? 0;
+  }
+
+  async acceptChangeset(id: string, options: { force?: boolean } = {}): Promise<{ changeset?: Changeset; conflicts: Conflict[] }> {
+    const at = this.now().toISOString();
+    return this.transaction(() => {
+      const row = this.changesetRow(id);
+      if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
+      const rows = this.changeRows(id);
+      const conflicts = rows.map((c) => ({ id: c.doc_id, expected: c.base_revision, current: this.currentRevision(row.app, c.doc_id) })).filter((c) => c.expected !== c.current);
+      if (conflicts.length && !options.force) return { conflicts };
+      const planned = rows.map((c) => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: c.body, path: c.path!, base: c.base_revision }));
+      this.makeCurrent(row.app, id, planned, at);
+      this.sql("UPDATE changesets SET status = 'applied' WHERE id = ?").run(id);
+      return { changeset: toChangeset(this.changesetRow(id)), conflicts };
+    });
+  }
+
+  async rejectChangeset(id: string): Promise<Changeset> {
+    return this.transaction(() => {
+      const row = this.changesetRow(id);
+      if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
+      this.sql("UPDATE changesets SET status = 'rejected' WHERE id = ?").run(id);
+      return toChangeset(this.changesetRow(id));
+    });
+  }
+
+  async revertChangeset(id: string, meta: ChangeMeta, options: { force?: boolean } = {}): Promise<{ changeset?: Changeset; conflicts: Conflict[] }> {
+    const at = this.now().toISOString();
+    return this.transaction(() => {
+      const row = this.changesetRow(id);
+      if (row.status !== "applied") throw new StoreError("state", `Changeset ${id} is ${row.status}; only an applied changeset can be reverted.`);
+      const rows = this.changeRows(id);
+      const conflicts = rows.map((c) => ({ id: c.doc_id, expected: c.revision!, current: this.currentRevision(row.app, c.doc_id) })).filter((c) => c.expected !== c.current);
+      if (conflicts.length && !options.force) return { conflicts };
+      const planned: Planned[] = [];
+      for (const c of rows) {
+        // What the document was before this changeset: its latest applied change below this revision.
+        const before = this.sql("SELECT body, path FROM changes WHERE app = ? AND doc_id = ? AND revision < ? ORDER BY revision DESC LIMIT 1").get(row.app, c.doc_id, c.revision!) as
+          | { body: string | null; path: string | null }
+          | undefined;
+        const current = this.sql("SELECT body, path FROM documents WHERE app = ? AND id = ?").get(row.app, c.doc_id) as { body: string | null; path: string };
+        const body = before?.body ?? null;
+        if (body === current.body) continue;
+        planned.push({ id: c.doc_id, type: typeOfId(c.doc_id)!, body, path: before?.path ?? current.path, base: this.currentRevision(row.app, c.doc_id) });
+      }
+      const changeset = this.record(row.app, planned, { ...meta, message: meta.message ?? `Revert ${id}` }, at, "applied", id);
+      this.sql("UPDATE changesets SET status = 'reverted', reverted_by = ? WHERE id = ?").run(changeset?.id ?? null, id);
+      return { ...(changeset && { changeset }), conflicts };
+    });
+  }
+
+  async history(slug: string, id: string): Promise<Revision[]> {
+    this.requireApp(slug);
+    const rows = this.sql(
+      `SELECT c.doc_id, c.revision, c.body, s.id AS changeset, s.at, s.source, s.actor, s.message
+       FROM changes c JOIN changesets s ON s.id = c.changeset
+       WHERE c.app = ? AND c.doc_id = ? AND c.revision IS NOT NULL ORDER BY c.revision DESC`,
+    ).all(slug, id) as Array<{ doc_id: string; revision: number; body: string | null; changeset: string; at: string; source: string; actor: string | null; message: string | null }>;
+    return rows.map((r) => ({
+      id: r.doc_id,
+      revision: r.revision,
+      changeset: r.changeset,
+      at: r.at,
+      source: r.source as Revision["source"],
+      ...(r.actor !== null && { actor: r.actor }),
+      ...(r.message !== null && { message: r.message }),
+      ...(r.body !== null && { document: JSON.parse(r.body) as WasmsDocument }),
+    }));
+  }
+
+  // Evidence ------------------------------------------------------------------
+
+  private async checkExchange(value: unknown): Promise<Exchange> {
+    const { errors } = validateExchange(value);
+    if (errors.length) throw new StoreError("invalid", `The exchange does not match the schema (${errors[0]!.path}: ${errors[0]!.message}).`, errors);
+    const exchange = value as Exchange;
+    if (!HASH.test(exchange.hash) || (await hashEntry(exchange.entry)) !== exchange.hash) throw new StoreError("invalid", `The exchange's hash does not match its entry (${exchange.hash}).`);
+    return exchange;
+  }
+
+  private checkWire(value: WireRecord): WireRecord {
+    if (!value || typeof value !== "object" || typeof value.hash !== "string" || !HASH.test(value.hash)) throw new StoreError("invalid", "A wire record needs a sha256 hash.");
+    return value;
+  }
+
+  private async writeEvidence(folder: "evidence" | "wire", hash: string, value: unknown): Promise<void> {
+    const file = join(this.location, folder, `${hash.slice(7)}.json`);
+    if (await exists(file)) return; // content-addressed: the same hash is the same record
+    await writeAtomic(file, fileText(value));
+  }
+
+  private linkExchange(slug: string, e: Exchange): void {
+    this.sql("INSERT OR IGNORE INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      slug,
+      e.hash,
+      e.entry.request.method ?? null,
+      e.entry.request.url ?? null,
+      (e.entry.response as { status?: number } | undefined)?.status ?? null,
+      (e.entry.response as { content?: { mimeType?: string } } | undefined)?.content?.mimeType ?? null,
+      e.entry.startedDateTime ?? null,
+      e.wireRef ?? null,
+      e.pinned ? 1 : 0,
+    );
+  }
+
+  async putExchange(slug: string, exchange: Exchange): Promise<void> {
+    this.requireApp(slug);
+    const e = await this.checkExchange(exchange);
+    await this.writeEvidence("evidence", e.hash, e);
+    this.linkExchange(slug, e);
+  }
+
+  async getExchange(slug: string, hash: string): Promise<Exchange | undefined> {
+    this.requireApp(slug);
+    if (!HASH.test(hash) || !this.sql("SELECT 1 FROM exchanges WHERE app = ? AND hash = ?").get(slug, hash)) return undefined;
+    return JSON.parse(await readFile(join(this.location, "evidence", `${hash.slice(7)}.json`), "utf8")) as Exchange;
+  }
+
+  async listEvidence(slug: string): Promise<string[]> {
+    this.requireApp(slug);
+    return (this.sql("SELECT hash FROM exchanges WHERE app = ? ORDER BY hash").all(slug) as Array<{ hash: string }>).map((r) => r.hash);
+  }
+
+  async putWire(slug: string, wire: WireRecord): Promise<void> {
+    this.requireApp(slug);
+    const w = this.checkWire(wire);
+    await this.writeEvidence("wire", w.hash, w);
+    this.sql("INSERT OR IGNORE INTO wires (app, hash) VALUES (?, ?)").run(slug, w.hash);
+  }
+
+  async getWire(slug: string, hash: string): Promise<WireRecord | undefined> {
+    this.requireApp(slug);
+    if (!HASH.test(hash) || !this.sql("SELECT 1 FROM wires WHERE app = ? AND hash = ?").get(slug, hash)) return undefined;
+    return JSON.parse(await readFile(join(this.location, "wire", `${hash.slice(7)}.json`), "utf8")) as WireRecord;
+  }
+
+  async listWires(slug: string): Promise<string[]> {
+    this.requireApp(slug);
+    return (this.sql("SELECT hash FROM wires WHERE app = ? ORDER BY hash").all(slug) as Array<{ hash: string }>).map((r) => r.hash);
+  }
+
+  // Suppressions --------------------------------------------------------------
+
+  async getSuppressions(slug: string): Promise<Suppression[]> {
+    this.requireApp(slug);
+    const row = this.sql("SELECT body FROM suppressions WHERE app = ?").get(slug) as { body: string } | undefined;
+    return row ? (JSON.parse(row.body) as Suppression[]) : [];
+  }
+
+  async setSuppressions(slug: string, suppressions: Suppression[]): Promise<void> {
+    this.requireApp(slug);
+    this.sql("INSERT INTO suppressions (app, body) VALUES (?, ?) ON CONFLICT (app) DO UPDATE SET body = excluded.body").run(slug, JSON.stringify(suppressions));
+  }
+}

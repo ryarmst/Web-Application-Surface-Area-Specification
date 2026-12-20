@@ -4,7 +4,8 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-20 | Notes and docs brought up to date; finished plans and reviews moved to `notes/archive/`; this log and `notes/README.md` added. | (this commit) |
+| 2026-12-20 | M5 S1: `@wasms/store` (SQLite store, changesets, history, revert, lossless folder import and export) and `wasms store`. | (this commit) |
+| 2026-12-20 | Notes and docs brought up to date; finished plans and reviews moved to `notes/archive/`; this log and `notes/README.md` added. | `6a51bba` |
 | 2026-12-20 | CI: the explorer's Playwright tests run in the Playwright container. | `42857d3` |
 | 2026-12-20 | Graph filter shared with the Surface Table. Explorer work merged into `main` and deployed. | `47f2282` |
 | 2026-12-20 | Explorer E4 (analysis rules A001–A016, `wasms analyze`, Validator, suppressions, matrix and composer additions) and E5 (Glossary, hover definitions, graph modes and lenses, export), with fixes from Gemini's review. | `cc599ac`, `42178f9` |

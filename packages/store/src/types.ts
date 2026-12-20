@@ -1,0 +1,161 @@
+// The store interface (notes/m5-plan.md). The SQLite store implements it; a
+// Postgres store could implement it later and run the same tests. Methods are
+// async for that reason, although SQLite answers synchronously.
+import type { Exchange, Suppression, WasmsDocument, WireRecord } from "@wasms/core";
+
+/** Who or what made a change. */
+export type ChangeSource = "manual" | "explorer" | "cli" | "import" | "llm" | "scan";
+
+/**
+ * `applied`: its documents are the current state (or were, until later changes).
+ * `pending`: waiting in the review queue; nothing in it is current yet.
+ * `rejected`: refused from the queue. `reverted`: undone by a later changeset.
+ */
+export type ChangesetStatus = "applied" | "pending" | "rejected" | "reverted";
+
+export interface ChangeMeta {
+  source: ChangeSource;
+  /** A person, a model or a tool run, as the caller names it. */
+  actor?: string;
+  /** The program that made the change, such as `wasms import har`. */
+  tool?: string;
+  message?: string;
+}
+
+export interface Changeset extends ChangeMeta {
+  id: string;
+  app: string;
+  /** ISO 8601 time the changeset was recorded. */
+  at: string;
+  status: ChangesetStatus;
+  /** The changeset this one undid (set on a revert). */
+  revertOf?: string;
+  /** The changeset that undid this one. */
+  revertedBy?: string;
+  /** Documents written and deleted. */
+  counts: { put: number; deleted: number };
+}
+
+/** One document's part in a changeset. */
+export interface Change {
+  id: string;
+  /** The revision this change became; absent while its changeset is pending or rejected. */
+  revision?: number;
+  /** The current revision when the change was made (0: the document did not exist). */
+  baseRevision: number;
+  /** The document after the change; absent for a delete. */
+  document?: WasmsDocument;
+  /** Where the document is exported, relative to the application folder. */
+  path?: string;
+}
+
+/** One version of a document, from its history. */
+export interface Revision {
+  id: string;
+  revision: number;
+  changeset: string;
+  at: string;
+  source: ChangeSource;
+  actor?: string;
+  message?: string;
+  /** Absent when this revision deleted the document. */
+  document?: WasmsDocument;
+}
+
+export interface StoredDocument {
+  document: WasmsDocument;
+  revision: number;
+  /** Where the document is exported, relative to the application folder. */
+  path: string;
+}
+
+export interface StoredApp {
+  slug: string;
+  applicationId: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  counts: { documents: number; interactions: number; states: number; findings: number; evidence: number; pending: number };
+}
+
+/** A document to write, with the path it should be exported to (default: its export path). */
+export type DocumentInput = WasmsDocument | { document: WasmsDocument; path?: string };
+
+export interface ChangeInput {
+  put?: DocumentInput[];
+  delete?: string[];
+}
+
+export interface ApplyOptions {
+  /** Put the changeset in the review queue instead of applying it. */
+  pending?: boolean;
+}
+
+/** The result of a write. Without `changeset`, nothing differed from the current state. */
+export interface ApplyResult {
+  changeset?: Changeset;
+  /** Documents given that already matched the current state. */
+  unchanged: number;
+}
+
+/** Documents changed by someone else since a pending changeset was made, or since the changeset being reverted. */
+export interface Conflict {
+  id: string;
+  expected: number;
+  current: number;
+}
+
+export interface AppContents {
+  documents: DocumentInput[];
+  exchanges?: Exchange[];
+  wires?: WireRecord[];
+  suppressions?: Suppression[];
+}
+
+export interface Store {
+  readonly location: string;
+  close(): Promise<void>;
+
+  listApps(): Promise<StoredApp[]>;
+  getApp(slug: string): Promise<StoredApp | undefined>;
+  /** Creates an application from its documents (which must include one Application) in one changeset. */
+  createApp(slug: string, contents: AppContents, meta: ChangeMeta): Promise<{ app: StoredApp; changeset: Changeset }>;
+  /** Removes the application, its history and its links to evidence. */
+  deleteApp(slug: string): Promise<void>;
+
+  listDocuments(slug: string): Promise<StoredDocument[]>;
+  getDocument(slug: string, id: string): Promise<StoredDocument | undefined>;
+
+  /** Validates every document, then writes all of them or none. */
+  apply(slug: string, change: ChangeInput, meta: ChangeMeta, options?: ApplyOptions): Promise<ApplyResult>;
+  listChangesets(slug: string, filter?: { status?: ChangesetStatus; limit?: number }): Promise<Changeset[]>;
+  getChangeset(id: string): Promise<{ changeset: Changeset; changes: Change[] } | undefined>;
+  /** Applies a pending changeset. Refused with conflicts unless `force`. */
+  acceptChangeset(id: string, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
+  rejectChangeset(id: string): Promise<Changeset>;
+  /** Restores what an applied changeset replaced, as a new changeset. Refused with conflicts unless `force`. */
+  revertChangeset(id: string, meta: ChangeMeta, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
+  history(slug: string, id: string): Promise<Revision[]>;
+
+  /** Stores an exchange (content-addressed) and links it to the application. */
+  putExchange(slug: string, exchange: Exchange): Promise<void>;
+  getExchange(slug: string, hash: string): Promise<Exchange | undefined>;
+  listEvidence(slug: string): Promise<string[]>;
+  putWire(slug: string, wire: WireRecord): Promise<void>;
+  getWire(slug: string, hash: string): Promise<WireRecord | undefined>;
+  listWires(slug: string): Promise<string[]>;
+
+  getSuppressions(slug: string): Promise<Suppression[]>;
+  setSuppressions(slug: string, suppressions: Suppression[]): Promise<void>;
+}
+
+export class StoreError extends Error {
+  constructor(
+    readonly code: "not-found" | "exists" | "invalid" | "conflict" | "state",
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "StoreError";
+  }
+}

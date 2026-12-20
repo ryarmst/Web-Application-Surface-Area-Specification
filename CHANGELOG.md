@@ -79,6 +79,9 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 - A Glossary of concepts, object types, rules and vocabulary terms, with definitions on hover.
 - `@wasms/core`'s `Graph` gains a reference index (`references()`, `edgesOf()`).
 
+### Store (M5, in progress)
+- New package `@wasms/store` and command `wasms store`: a SQLite store holding many applications. Every write is a changeset with its source and actor; each document has a revision history; changesets can be reverted, or held pending and then accepted or rejected. Folder import and export are lossless for the current state, and evidence and wire records are stored by hash ([packages/store/README.md](packages/store/README.md)).
+
 ## Earlier versions
 
 These entries were reconstructed from the git history in December 2026 and are approximate.

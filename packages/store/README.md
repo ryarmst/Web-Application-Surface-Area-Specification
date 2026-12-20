@@ -1,0 +1,53 @@
+# @wasms/store
+
+The model store from milestone M5 ([notes/m5-plan.md](../../notes/m5-plan.md)). It holds many applications in SQLite and records every write as a changeset, so each document has a revision history and any changeset can be reverted. JSON folders stay the interchange format ([ADR 0002](../../docs/decisions/0002-storage-and-interchange.md)): import and export are lossless for the current state.
+
+Requires Node.js 22.13 or later. The store uses Node's built-in `node:sqlite`, so there is no native module to build.
+
+## Layout
+
+A store is a folder:
+
+| Path | Holds |
+| --- | --- |
+| `store.sqlite` | applications, current documents, changesets and each document's changes |
+| `evidence/<hex>.json` | exchanges, by hash, shared by every application that links them |
+| `wire/<hex>.json` | wire records, by hash |
+| `.gitignore` | keeps the store out of git; commit exported folders instead |
+
+The CLI uses `--store <dir>`, then `$WASMS_STORE`, then `.wasms/store` in the current folder.
+
+## From the command line
+
+```bash
+npx wasms store import examples/simple-spa          # creates the store and the application "simple-spa"
+npx wasms store list
+npx wasms store import examples/simple-spa --update  # brings it in line with the folder, as one changeset
+npx wasms store log simple-spa                       # changesets, newest first
+npx wasms store log simple-spa --doc st_01M8…        # one document's revisions
+npx wasms store show chg_01MA…                       # what a changeset changed
+npx wasms store revert chg_01MA…                     # undo it with a new changeset
+npx wasms store export simple-spa out/simple-spa     # write the current state as a folder
+```
+
+`accept` and `reject` act on pending changesets. Pending changesets can only be made from code for now. The explorer's review queue comes in phase S2.
+
+## From code
+
+```ts
+import { SqliteStore, importFolder, exportFolder } from "@wasms/store";
+
+const store = await SqliteStore.open(".wasms/store");
+await importFolder(store, "examples/simple-spa");
+const { changeset } = await store.apply("simple-spa", { put: [document], delete: [id] }, { source: "llm", actor: "model" }, { pending: true });
+await store.acceptChangeset(changeset!.id);
+await store.close();
+```
+
+- **`apply`** validates every document against its schema and writes all of them or none. Documents that match the current state are skipped, and a write that changes nothing records no changeset.
+- **Pending changesets** wait in the review queue. `acceptChangeset` refuses one whose documents changed after it was made, and lists the conflicts. `{ force: true }` applies it anyway.
+- **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced.
+- **The Application document** cannot be deleted, and an application holds exactly one.
+- Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.
+
+The `Store` interface in `src/types.ts` has no SQLite-specific parts, so a Postgres store could implement it later and run the same tests.

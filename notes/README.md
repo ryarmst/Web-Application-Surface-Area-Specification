@@ -11,7 +11,7 @@ Last updated: 2026-12-20.
 | Spec 0.6, `@wasms/core`, CLI, examples (M0–M4) | Done 2026-12-17. 0.6.0 is unreleased; breaking changes are allowed until 1.0. |
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue waits for M5. |
-| Store, changesets, importers (M5) | Next; S1 (store core) in progress on `m5-store`. Plan: [m5-plan.md](m5-plan.md). |
+| Store, changesets, importers (M5) | In progress: S1 (store core) built on `m5-store`. Plan: [m5-plan.md](m5-plan.md). |
 | MCP server (M6), Burp extension (M8) | Not started. |
 
 ## Active work
@@ -20,7 +20,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M5 S1: store core | `m5-store` | Claude, main WASMS session | In progress |
+| M5 S1: store core | `m5-store` | Claude, main WASMS session | Built and committed; S2–S4 next |
 
 ## Files
 

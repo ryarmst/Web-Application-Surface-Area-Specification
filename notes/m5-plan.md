@@ -1,6 +1,6 @@
 # M5 plan: store, changesets and importers
 
-Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. S1 in progress on branch `m5-store`. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1 built** on branch `m5-store` (2026-12-20); S2 to S5 not started. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
 
 ## Goal
 
@@ -50,7 +50,7 @@ Every write goes through `apply(slug, { put, delete }, meta)`. The changeset val
 
 - **`@wasms/store`** (new package): the store interface, the SQLite implementation, import and export of folders, retention and purge.
 - **`@wasms/import`** (new package): HAR, Burp XML and OpenAPI importers, and OpenAPI export. Importers produce changesets and never touch the database directly, so they also work on a plain folder.
-- **CLI:** `wasms store init | list | import <folder> | export <app> <folder> | log <app> | show | accept | reject | revert <changeset>` , `wasms import har|burp|openapi <file> --app <slug>`, `wasms export openapi`, `wasms evidence purge [--dry-run]`.
+- **CLI:** `wasms store init | list | import <folder> | export <app> <folder> | log <app> | show | accept | reject | revert <changeset>` (built in S1), `wasms import har|burp|openapi <file> --app <slug>`, `wasms export openapi`, `wasms evidence purge [--dry-run]`.
 - **`wasms serve`:** serves a store as well as folders. The explorer gets a fourth backend kind, `store`, behind the existing `WorkspaceBackend` interface, plus document history and the changeset review queue left over from M7.
 
 ### Importers
@@ -86,6 +86,15 @@ Each phase ends with passing CI, tests for what it added, and a short demo.
 | **S5 OpenAPI and verification** | OpenAPI import and export; offline verification; provenance write rules | Verification marks the examples' evidence-backed Observations verified, and the write rules are tested |
 
 S1 comes first. After it, S3 and S4 touch different code and can run in parallel sessions. S2 can run alongside S4 once S1 has settled the store interface.
+
+## S1 as built
+
+- `@wasms/store` with the `Store` interface (`src/types.ts`) and `SqliteStore`; folder import and export; `wasms store` commands. 21 store tests and 2 CLI tests. The four examples export back to byte-identical files, `index.md` included.
+- Documents are stored as their canonical export text, so a folder written by hand in another format exports in the standard one. Each document keeps the path it was imported from.
+- `wasms store import --update` brings an application in line with a folder: changed documents are written and documents missing from the folder are deleted, as one changeset. A changeset is recorded only when something changed.
+- Accepting a pending changeset, or reverting an applied one, is refused when a document changed in between, unless forced.
+- Folder import refuses a folder with an unreadable file instead of skipping it.
+- Deleting an application leaves its evidence files on disk; the purge command (S3) removes files nothing links.
 
 ## Questions for Ryan
 
