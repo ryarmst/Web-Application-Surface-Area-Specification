@@ -1,4 +1,7 @@
-import { ANALYSIS_RULES, Graph, LINT_RULES, OBJECT_TYPES, type WasmsDocument } from "@wasms/core";
+import { ANALYSIS_RULES, Graph, LINT_RULES, OBJECT_TYPES, type AnalysisResult, type WasmsDocument } from "@wasms/core";
+import ELK from "elkjs/lib/elk.bundled.js";
+import { TYPE_META } from "./design/objectTypes";
+import { activeAnalysis } from "./validation/active";
 import { describe, expect, it } from "vitest";
 import { BundledBackend } from "./backends/bundled";
 import { authzMatrix } from "./model/describe";
@@ -41,10 +44,22 @@ describe("Workflow sequence (plan 5.5)", () => {
       [3, "", "Outputs", "orderId"],
     ]);
     const steps = view.nodes.slice(1, 3).map((n) => n.id);
-    expect(view.edges).toContainEqual(expect.objectContaining({ source: steps[0], target: steps[1], kind: "order" }));
-    expect(view.edges).toContainEqual(expect.objectContaining({ source: steps[0], target: steps[1], kind: "flow", label: "orderId" }));
+    // The value passed between neighbours stands for their order: one edge, not two drawn on top of each other.
+    expect(view.edges.filter((e) => e.source === steps[0] && e.target === steps[1])).toEqual([expect.objectContaining({ kind: "flow", label: "orderId" })]);
+    expect(view.edges).toContainEqual(expect.objectContaining({ source: PLACE_ORDER, target: steps[0], kind: "order" }));
     // Clicking a step selects its Observation, or else its Interaction.
     expect(view.nodes[1]!.ref).toBe(graph.workflows.find((w) => w.id === PLACE_ORDER)!.steps[0]!.observationRef ?? CREATE_ORDER);
+  });
+
+  it("names every value one step passes to another on one edge", async () => {
+    const graph = await graphOf("simple-spa", (docs) => {
+      const wf = doc(docs, PLACE_ORDER);
+      wf.steps[1].bindings = [...(wf.steps[1].bindings ?? []), { target: "total", expression: "$steps.create.outputs.total" }];
+    });
+    const view = sequence(graph, PLACE_ORDER);
+    const pairs = view.edges.map((e) => `${e.source}>${e.target}`);
+    expect(new Set(pairs).size).toBe(pairs.length);
+    expect(view.edges.find((e) => e.target === view.nodes[2]!.id)?.label).toBe("orderId, total");
   });
 
   it("draws nothing for an id that is not a Workflow", async () => {
@@ -82,6 +97,29 @@ describe("auth chain (plan 5.5)", () => {
     expect(byLabel("No refresh")).toMatchObject({ status: "warn" });
   });
 
+  it("draws a login that is also the refresh Workflow twice, and joins every missing link to the chain", async () => {
+    const graph = await graphOf("simple-spa", (docs) => {
+      const state = doc(docs, CUSTOMER_A);
+      state.session = { ...(state.session ?? {}), refreshWorkflowRef: state.establishedBy.workflowRef };
+      state.principalRef = "pri_00000000000000000000000000";
+    });
+    const view = authChain(graph, CUSTOMER_A);
+    const ids = view.nodes.map((n) => n.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const login = doc((await load("simple-spa")) as WasmsDocument[], CUSTOMER_A).establishedBy.workflowRef;
+    expect(view.nodes.find((n) => n.note === "refresh")).toMatchObject({ ref: login });
+    for (const n of view.nodes.filter((n) => n.status)) expect(view.edges.some((e) => e.source === n.id || e.target === n.id), n.id).toBe(true);
+    // ELK takes the drawing (it refuses duplicate ids).
+    await expect(new ELK().layout(toElk(view))).resolves.toBeDefined();
+  });
+
+  it("marks a refresh Workflow that does not resolve", async () => {
+    const graph = await graphOf("simple-spa", (docs) => {
+      doc(docs, CUSTOMER_A).session = { refreshWorkflowRef: "wf_00000000000000000000000000" };
+    });
+    expect(authChain(graph, CUSTOMER_A).nodes.find((n) => n.label === "Refresh Workflow")).toMatchObject({ status: "missing" });
+  });
+
   it("says when a State has no session at all", async () => {
     const view = authChain(await graphOf("simple-spa"), ANONYMOUS);
     expect(view.nodes).toHaveLength(1);
@@ -102,7 +140,11 @@ describe("data flow (plan 5.3)", () => {
     expect(view.nodes.find((n) => n.id === ORDER_ID)!.column).toBe(1);
     expect(view.nodes.find((n) => n.id === CREATE_ORDER)!.column).toBe(0);
     expect(view.edges).toContainEqual(expect.objectContaining({ source: CREATE_ORDER, target: ORDER_ID, label: "response, output orderId" }));
-    expect(view.edges).toContainEqual(expect.objectContaining({ source: ORDER_ID, target: GET_ORDER, label: "orderId" }));
+    // Get order both returns an order id and sends one: it is drawn on both sides, so no edge runs backwards.
+    expect(view.edges).toContainEqual(expect.objectContaining({ source: ORDER_ID, target: `consume:${GET_ORDER}`, label: "orderId" }));
+    expect(view.nodes.find((n) => n.id === `consume:${GET_ORDER}`)).toMatchObject({ column: 2, ref: GET_ORDER });
+    const column = new Map(view.nodes.map((n) => [n.id, n.column!]));
+    for (const e of view.edges) expect(column.get(e.source)!).toBeLessThan(column.get(e.target)!);
   });
 
   it("places columns through ELK partitions", async () => {
@@ -198,6 +240,23 @@ describe("glossary", () => {
     expect(state.refersTo?.some((r) => r.field === "applicationRef")).toBe(false);
   });
 
+  it("follows references into other schema files, and names a Finding's targets as any object", () => {
+    const entries = glossaryEntries();
+    const entry = (type: string) => entries.find((e) => e.key === `type.${type}`)!;
+    for (const e of entries.filter((x) => x.kind === "Object type")) {
+      for (const r of e.refersTo ?? []) expect(r.type === "any" || r.type in TYPE_META, `${e.key} ${r.field}`).toBe(true);
+      for (const r of e.referredBy ?? []) expect(r.type in TYPE_META, `${e.key} ${r.field}`).toBe(true);
+    }
+    expect(entry("finding").refersTo).toContainEqual({ field: "targetRefs", type: "any" });
+    expect(entry("interaction").refersTo).toContainEqual({ field: "observations.stateRef", type: "state" });
+    expect(entry("interaction").referredBy).toContainEqual({ field: "steps.interactionRef", type: "workflow" });
+    // A Shape's shared fields come from shape-base.json, past the per-kind if/then.
+    expect(entry("shape").fields?.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "kind", "semantic", "tracking", "reviewStatus"]));
+    // An undocumented reference says what it points at.
+    expect(definitionOf("field.state.principalRef")?.field?.description).toBe("A reference to a Principal.");
+    expect(definitionOf("field.state.roleRefs")?.field?.description).toBe("References to Roles.");
+  });
+
   it("keeps the concepts in step with the schemas", () => {
     const concept = (id: string) => glossaryEntries().find((e) => e.key === `concept.${id}`)!;
     expect(concept("disposition").values?.map((v) => v.term).sort()).toEqual([...dispositionSchema.enum].sort());
@@ -215,5 +274,27 @@ describe("glossary", () => {
     expect(definitionOf("rule.WASMS-A004")?.entry.description).toMatch(/other/);
     expect(definitionOf("field.state.nothing")).toBeUndefined();
     expect(definitionOf("concept.nothing")).toBeUndefined();
+  });
+});
+
+describe("active analysis results", () => {
+  it("adds evidence-check results for objects that exist and leaves out suppressed ones", async () => {
+    const graph = await graphOf("simple-spa");
+    const result = (rule: string, id: string): AnalysisResult => ({ rule, id, key: `${rule}:${id}`, message: "", confidence: "high" }) as AnalysisResult;
+    const live = [result("WASMS-A006", CREATE_ORDER), result("WASMS-A006", GET_ORDER)];
+    const evidence = [result("WASMS-A001", CREATE_ORDER), result("WASMS-A001", "int_00000000000000000000000000")];
+    const active = activeAnalysis(graph, live, evidence, [{ key: `WASMS-A006:${GET_ORDER}`, reason: "accepted" }] as never);
+    expect(active.map((r) => r.key)).toEqual([`WASMS-A006:${CREATE_ORDER}`, `WASMS-A001:${CREATE_ORDER}`]);
+  });
+
+  it("marks unreviewed Workflows in the review lens and dims a clean collapsed Interface in the validation lens", async () => {
+    const graph = await graphOf("simple-spa");
+    const view = overview(graph);
+    const nodes = [...view.nodes, { id: PLACE_ORDER, type: "workflow" as const, family: "flow" as const, label: "w" }];
+    const review = lensMarks(graph, nodes as never, { lens: "review" });
+    expect(review.get(PLACE_ORDER)?.cls).toMatch(/^lk-lr-/);
+    const validation = lensMarks(graph, view.nodes, { lens: "validation", findings: new Map(), analysis: [] });
+    const collapsed = view.nodes.find((n) => n.type === "interface" && n.collapsed !== undefined)!;
+    expect(validation.get(collapsed.id)).toEqual({ dim: true });
   });
 });

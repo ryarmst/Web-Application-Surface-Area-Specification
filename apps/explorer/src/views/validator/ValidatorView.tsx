@@ -1,12 +1,12 @@
 import { ANALYSIS_RULES, type AnalysisFix, type AnalysisResult, type Graph, type LintLevel, type Suppression } from "@wasms/core";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ShowMore, useRowLimit } from "../../components/ShowMore";
 import { notify } from "../../actions/notice";
 import { LevelBadge } from "../../components/badges";
 import { ObjectLink, useSelect } from "../../components/objects";
 import { openAddObservation, openRaiseFinding } from "../../dialogs/lazy";
 import { setField } from "../../editors/fields";
-import { appHref, navigate } from "../../routing";
+import { appHref, navigate, useRoute } from "../../routing";
 import { explorerStore, useExplorer } from "../../store/explorer";
 
 type Group = LintLevel | "analysis";
@@ -45,7 +45,13 @@ export default function ValidatorView({ graph, sel }: { graph: Graph; sel?: stri
   const app = useExplorer((s) => s.app);
   const select = useSelect();
   const [group, setGroup] = useState<Group | "all">("all");
-  const [rule, setRule] = useState("");
+  // A link can name a rule (`?rule=WASMS-A004`, from the Glossary); the Validator then opens filtered to it.
+  const route = useRoute();
+  const routeRule = "query" in route ? route.query.rule : undefined;
+  const [rule, setRule] = useState(routeRule ?? "");
+  useEffect(() => {
+    if (routeRule) setRule(routeRule);
+  }, [routeRule]);
   const [text, setText] = useState("");
   const [groupBy, setGroupBy] = useState<"none" | "rule" | "object">("none");
   const [showSuppressed, setShowSuppressed] = useState(false);

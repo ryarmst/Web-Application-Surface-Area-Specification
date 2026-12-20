@@ -10,6 +10,10 @@ on:
       - "examples/**"
       - "schemas/**"
       - "registry/**"
+      # The Glossary bundles these.
+      - "docs/glossary.json"
+      - "docs/lint-rules.md"
+      - "docs/analysis-rules.md"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.base.json"

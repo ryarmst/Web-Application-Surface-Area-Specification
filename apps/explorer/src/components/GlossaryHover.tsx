@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatRoute } from "../routing";
+import { formatRoute, parseHash } from "../routing";
 import { definitionOf } from "../views/glossary/entries";
 import { Inline } from "./Inline";
 
@@ -33,7 +33,10 @@ export function GlossaryHover() {
       schedule(() => setShown({ term, rect: el.getBoundingClientRect() }), event.type === "focusin" ? 0 : SHOW_AFTER);
     };
     const leave = (event: Event) => {
-      if (!termOf(event.target)) return;
+      // Moving focus into the popover (its link) keeps it open; leaving the popover closes it.
+      const next = (event as FocusEvent).relatedTarget;
+      if (next instanceof Element && next.closest(".glossary-popover")) return;
+      if (!termOf(event.target) && !(event.target instanceof Element && event.target.closest(".glossary-popover"))) return;
       schedule(() => !over.current && setShown(undefined), HIDE_AFTER);
     };
     const key = (event: KeyboardEvent) => event.key === "Escape" && setShown(undefined);
@@ -44,6 +47,8 @@ export function GlossaryHover() {
     document.addEventListener("keydown", key);
     const hide = () => setShown(undefined);
     window.addEventListener("hashchange", hide);
+    // The popover is placed once; a scrolled pane would leave it behind.
+    window.addEventListener("scroll", hide, true);
     return () => {
       document.removeEventListener("pointerover", enter);
       document.removeEventListener("pointerout", leave);
@@ -51,6 +56,7 @@ export function GlossaryHover() {
       document.removeEventListener("focusout", leave);
       document.removeEventListener("keydown", key);
       window.removeEventListener("hashchange", hide);
+      window.removeEventListener("scroll", hide, true);
       window.clearTimeout(timer.current);
     };
   }, []);
@@ -59,7 +65,10 @@ export function GlossaryHover() {
   const def = definitionOf(shown.term);
   if (!def) return null;
   const { entry, field, value } = def;
-  const href = formatRoute({ page: "glossary", term: entry.key, query: field ? { field: field.name } : {} });
+  // The Glossary keeps the selection, so the way back returns to it.
+  const route = parseHash(window.location.hash);
+  const sel = "query" in route ? route.query.sel : undefined;
+  const href = formatRoute({ page: "glossary", term: entry.key, query: { ...(sel ? { sel } : {}), ...(field ? { field: field.name } : {}) } });
   const below = shown.rect.bottom + 6;
   const style = below + 160 < window.innerHeight ? { top: below } : { bottom: window.innerHeight - shown.rect.top + 6 };
   return createPortal(
@@ -82,7 +91,7 @@ export function GlossaryHover() {
             {entry.title}.{field.name} · {field.type}
             {field.required ? " · required" : ""}
           </p>
-          <p>{field.description ?? entry.description}</p>
+          {field.description && <p>{field.description}</p>}
         </>
       ) : value ? (
         <>

@@ -201,7 +201,7 @@ export const CardNode = memo(function CardNode({ data, selected }: NodeProps<Flo
 export const CalloutNode = memo(function CalloutNode({ data, selected }: NodeProps<FlowNode>) {
   const { v } = data;
   return (
-    <div className={cls(`callout${v.severity ? ` sev-stripe-${v.severity}` : ""}`, data, selected)} data-id={v.id} title={v.label}>
+    <div className={cls(`callout${v.severity ? ` sev-stripe-${v.severity}` : ""}`, data, selected)} data-id={v.id} style={lensStyle(data)} title={[v.label, noteOf(data)].filter(Boolean).join("\n")}>
       <Handles />
       <Icon v={v} />
       <span className="card-name">{v.label}</span>

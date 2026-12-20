@@ -77,9 +77,58 @@ test.describe("graph views, lenses and the Glossary (plan E5)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("arrow keys in a sequence select the step's object, never the drawing's own ids", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto(`./#/app/simple-spa/graph?seq=${CHECKOUT}&sel=${CHECKOUT}`);
+    await settled(page);
+    await page.locator(".react-flow__node").first().click();
+    await page.keyboard.press("ArrowRight");
+    await expect(page).toHaveURL(/sel=(int|obs)_/);
+    await expect(page.locator(".inspector")).not.toContainText("is not in this application");
+    await expect(page.getByRole("button", { name: "Zoom to selection" })).toBeEnabled();
+    await page.keyboard.press("ArrowRight");
+    await expect(page).toHaveURL(/sel=(int|obs)_/);
+    await page.keyboard.press("Escape");
+    await expect(page).not.toHaveURL(/seq=/);
+    expect(errors).toEqual([]);
+  });
+
+  test("data flow draws an Interaction that returns and sends a Shape on both sides; the drawing exports as PNG", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("./#/app/simple-spa/graph?flow=shp_01M8QEDC0N000000000000000N");
+    await settled(page);
+    await expect(page.locator(".gnode", { hasText: "/orders/{orderId}" })).toHaveCount(2);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export drawing" }).click();
+    await page.getByRole("menuitem", { name: "Export as PNG" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/\.png$/);
+    const png = await readFile(await file.path());
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(errors).toEqual([]);
+  });
+
+  test("a Finding's Glossary entry opens, and a rule's results open the Validator filtered to it", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("./#/app/simple-spa/surface");
+    await expect(page.locator(".statusbar")).toContainText("analysis");
+    await page.goto("./#/glossary/type.finding");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Finding");
+    await expect(page.locator(".glossary-refs")).toContainText("Any object");
+    await page.goto("./#/glossary/rule.WASMS-A006");
+    await page.getByRole("link", { name: "Show them in the Validator" }).click();
+    await expect(page.getByRole("combobox", { name: "Rule" })).toHaveValue("WASMS-A006");
+    await expect(page.locator(".validator-table tbody tr:not(.group-row)").first()).toContainText("WASMS-A006");
+    expect(errors).toEqual([]);
+  });
+
   test("the Glossary search finds a rule by its details", async ({ page }) => {
     await page.goto("./#/glossary");
-    await page.getByRole("searchbox", { name: "Search terms" }).fill("roleRelative");
+    const search = page.getByRole("searchbox", { name: "Search terms" });
+    await search.fill("roleRelative");
     await expect(page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: /WASMS-A004/ })).toBeVisible();
+    // A concept's values are searched without regard to case.
+    await search.fill("RATE-LIMITED");
+    await expect(page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: "Disposition" })).toBeVisible();
   });
 });

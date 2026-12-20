@@ -5,6 +5,7 @@ import { ObjectLink } from "../../components/objects";
 import { TYPE_META } from "../../design/objectTypes";
 import { appHref, formatRoute } from "../../routing";
 import { useExplorer } from "../../store/explorer";
+import { useActiveAnalysis } from "../../validation/active";
 import { definitionOf, glossaryEntries, REGISTRY_FIELDS, type GlossaryEntry, type GlossaryKind } from "./entries";
 
 const KINDS: GlossaryKind[] = ["Concept", "Object type", "Rule", "Vocabulary"];
@@ -18,6 +19,8 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
   const entries = useMemo(glossaryEntries, []);
   const app = useExplorer((s) => s.app);
   const validation = useExplorer((s) => s.validation);
+  // Suppressed results are left out, and evidence-check results counted, as in the Validator.
+  const analysis = useActiveAnalysis();
   const graph = app?.graph;
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
@@ -28,7 +31,7 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
           e.description.toLowerCase().includes(needle) ||
           e.aliases?.some((a) => a.toLowerCase().includes(needle)) ||
           e.fields?.some((f) => f.name.toLowerCase().includes(needle)) ||
-          e.values?.some((v) => v.term.includes(needle)),
+          e.values?.some((v) => v.term.toLowerCase().includes(needle)),
       )
     : entries;
   const current = entries.find((e) => e.key === term) ?? shown[0];
@@ -92,21 +95,7 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
                 Also written as <span className="mono">{current.aliases.join(", ")}</span>
               </p>
             ) : null}
-            {current.values && (
-              <table className="data-table glossary-values">
-                <tbody>
-                  {current.values.map((v) => (
-                    <tr key={v.term}>
-                      <th scope="row" className="mono">
-                        {v.term}
-                      </th>
-                      <td>{v.description}</td>
-                      {graph && valueCounts(current.key, graph)?.has(v.term) && <td className="num muted">{valueCounts(current.key, graph)!.get(v.term)} in this application</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            {current.values && <Values values={current.values} counts={graph ? valueCounts(current.key, graph) : undefined} />}
             {current.fields && current.fields.length > 0 && (
               <section>
                 <h2>Fields</h2>
@@ -141,7 +130,7 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
                     <ul>
                       {current.refersTo.map((r) => (
                         <li key={`${r.field}|${r.type}`}>
-                          <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a> <span className="mono muted">{r.field}</span>
+                          {r.type === "any" ? "Any object" : <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a>} <span className="mono muted">{r.field}</span>
                         </li>
                       ))}
                     </ul>
@@ -171,13 +160,32 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
                 Source: <span className="mono">{current.doc}</span>
               </p>
             )}
-            {graph && app && <Instances entry={current} graph={graph} slug={app.summary.slug} name={graph.application?.name ?? app.summary.slug} findings={validation} />}
+            {graph && app && <Instances entry={current} graph={graph} slug={app.summary.slug} name={graph.application?.name ?? app.summary.slug} results={[...validation.findings, ...analysis]} />}
           </>
         ) : (
           <p className="muted">No entry matches.</p>
         )}
       </article>
     </section>
+  );
+}
+
+/** A concept's values; with counts, every row says how often the open application uses it. */
+function Values({ values, counts }: { values: Array<{ term: string; description: string }>; counts?: Map<string, number> }) {
+  return (
+    <table className="data-table glossary-values">
+      <tbody>
+        {values.map((v) => (
+          <tr key={v.term}>
+            <th scope="row" className="mono">
+              {v.term}
+            </th>
+            <td>{v.description}</td>
+            {counts && <td className="num muted">{counts.get(v.term) ?? 0} in this application</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -190,12 +198,13 @@ function valueCounts(key: string, graph: Graph): Map<string, number> | undefined
   };
   if (key === "concept.disposition") return tally([...graph.observations.values()].map((o) => o.observation.disposition));
   if (key === "concept.provenance") return tally([...graph.documents.values()].map((d) => (d.doc as { provenance?: { origin?: string } }).provenance?.origin));
+  if (key === "concept.safety") return tally(graph.interactions.map((i) => i.safety));
   if (key === "concept.review-status") return tally([...graph.interactions, ...graph.workflows, ...graph.shapes].map((d) => (d as { reviewStatus?: string }).reviewStatus ?? "unreviewed"));
   return undefined;
 }
 
 /** The open application's own instances of an entry (plan 9). */
-function Instances({ entry, graph, slug, name, findings }: { entry: GlossaryEntry; graph: Graph; slug: string; name: string; findings: { findings: Array<{ rule: string }>; analysis: Array<{ rule: string }> } }) {
+function Instances({ entry, graph, slug, name, results }: { entry: GlossaryEntry; graph: Graph; slug: string; name: string; results: Array<{ rule: string }> }) {
   let ids: string[] = [];
   let heading = "";
   if (entry.objectType) {
@@ -208,12 +217,14 @@ function Instances({ entry, graph, slug, name, findings }: { entry: GlossaryEntr
       .all(type as ObjectType)
       .filter((d) => {
         const value = path.reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], d);
-        return Array.isArray(value) ? value.includes(entry.title) : value === entry.title;
+        // Encodings may be written as a name or as { encoding, settings }.
+        const term = (x: unknown) => (typeof x === "string" ? x : (x as { encoding?: string } | undefined)?.encoding);
+        return Array.isArray(value) ? value.some((x) => term(x) === entry.title) : term(value) === entry.title;
       })
       .map((d) => d.id);
     heading = `${ids.length} ${ids.length === 1 ? TYPE_META[type as ObjectType].label : TYPE_META[type as ObjectType].plural} use it`;
   } else if (entry.rule) {
-    const n = [...findings.findings, ...findings.analysis].filter((r) => r.rule === entry.rule).length;
+    const n = results.filter((r) => r.rule === entry.rule).length;
     return (
       <section className="instances">
         <h2>

@@ -1,7 +1,7 @@
 import { TYPE_META } from "../../design/objectTypes";
 import type { Positioned } from "./layout";
 import { lensColorVar, type LensMark } from "./lenses";
-import type { VEdge, VNode } from "./model";
+import { dotClass, type VEdge, type VNode } from "./model";
 
 /**
  * SVG and PNG export of the graph (plan 5.3). The SVG is drawn from the
@@ -68,7 +68,10 @@ export function drawingToSvg(drawing: Drawing, palette: Palette): { svg: string;
   const frames = nodes.filter((n) => n.frame);
   for (const n of frames) {
     const b = absolute(n.id)!;
-    out.push(`<g><rect x="${b.x + ox}" y="${b.y + oy}" width="${b.width}" height="${b.height}" rx="4" fill="${c("--bg-1")}" fill-opacity="0.5" stroke="${c("--line-strong")}"/>`);
+    const mark = drawing.marks?.get(n.id);
+    const lens = mark?.cls ? c(lensColorVar(mark.cls)) : undefined;
+    out.push(`<g><rect x="${b.x + ox}" y="${b.y + oy}" width="${b.width}" height="${b.height}" rx="4" fill="${c("--bg-1")}" fill-opacity="0.5" stroke="${lens ?? c("--line-strong")}"${lens ? ` stroke-width="1.6"` : ""}/>`);
+    if (lens) out.push(`<rect x="${b.x + ox}" y="${b.y + oy}" width="3" height="${b.height}" fill="${lens}"/>`);
     out.push(`<text x="${b.x + ox + 10}" y="${b.y + oy + 18}" font-family="${MONO}" font-size="11" fill="${c("--fg-2")}">${esc(fit(`${n.sub ? `${n.sub} · ` : ""}${n.label}`, b.width - 20, 11, true))}</text></g>`);
   }
 
@@ -116,7 +119,9 @@ export function drawingToSvg(drawing: Drawing, palette: Palette): { svg: string;
       n.dots?.forEach((d, i) => {
         const cx = x + b.width - 10 - (dots - 1 - i) * 10;
         const kind = d.cell.kind;
-        const colour = kind === "untested" ? c("--fg-3") : kind === "not-applicable" ? c("--line-strong") : c(`--d-${d.cell.dispositions.find(Boolean) ?? "other"}`);
+        // The same colour as on screen: the most permissive disposition recorded.
+        const shown = dotClass(d.cell);
+        const colour = kind === "untested" ? c("--fg-3") : kind === "not-applicable" ? c("--line-strong") : c(shown === "d-none" ? "--d-other" : `--${shown}`);
         out.push(kind === "untested" ? `<circle cx="${cx}" cy="${y + b.height / 2}" r="3.2" fill="none" stroke="${colour}" stroke-dasharray="1.5 1.5"/>` : `<circle cx="${cx}" cy="${y + b.height / 2}" r="${kind === "not-applicable" ? 1.5 : 3.5}" fill="${colour}"/>`);
       });
     } else {
@@ -160,14 +165,19 @@ export async function exportPng(drawing: Drawing, name: string): Promise<void> {
   const scale = Math.min(2, MAX_SIDE / width, MAX_SIDE / height, Math.sqrt(MAX_AREA / (width * height)));
   const image = new Image();
   image.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-  await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const ctx = canvas.getContext("2d")!;
-  ctx.scale(scale, scale);
-  ctx.drawImage(image, 0, 0);
-  URL.revokeObjectURL(image.src);
+  try {
+    await image.decode();
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("this browser gave no canvas to draw on");
+    ctx.scale(scale, scale);
+    ctx.drawImage(image, 0, 0);
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
-  if (blob) save(blob, `${name}.png`);
+  if (!blob) throw new Error("the drawing is too large for this browser");
+  save(blob, `${name}.png`);
 }

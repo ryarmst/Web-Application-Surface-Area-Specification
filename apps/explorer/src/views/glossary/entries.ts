@@ -12,6 +12,9 @@ import { TYPE_META } from "../../design/objectTypes";
 
 export type GlossaryKind = "Concept" | "Object type" | "Rule" | "Vocabulary";
 
+/** What a reference field points at: one object type, or `any` (a Finding's targets). */
+export type RefTarget = ObjectType | "any";
+
 export interface GlossaryField {
   name: string;
   type: string;
@@ -35,7 +38,7 @@ export interface GlossaryEntry {
   objectType?: ObjectType;
   fields?: GlossaryField[];
   /** Object types: the fields that refer to other types, and the types whose fields refer to this one. */
-  refersTo?: Array<{ field: string; type: ObjectType }>;
+  refersTo?: Array<{ field: string; type: RefTarget }>;
   referredBy?: Array<{ field: string; type: ObjectType }>;
   related?: string[];
   /** The document that explains it, as a repository path. */
@@ -67,8 +70,13 @@ function schemaFor(type: ObjectType): { schema: Schema; base: string } | undefin
   const rel = t?.schema ?? (type === "observation" ? "core/observation.json" : undefined);
   const base = rel ? `${SCHEMA_BASE}${rel}` : undefined;
   const schema = base ? (schemas[base] as Schema | undefined) : undefined;
-  return schema && base ? { schema, base } : undefined;
+  if (!schema || !base) return undefined;
+  // A Shape's schema picks one kind with if/then; the fields every kind shares are in shape-base.json.
+  if (type === "shape") return { schema: { description: schema.description, allOf: [schema, { $ref: "../kinds/shape-base.json" }] }, base };
+  return { schema, base };
 }
+
+const isObjectType = (name: string): name is ObjectType => name in TYPE_META;
 
 /** A `$ref` resolved against the schema it appears in. */
 function resolve(ref: string, base: string): { schema: Schema; base: string } | undefined {
@@ -117,22 +125,34 @@ function typeLabel(schema: Schema, depth = 0): string {
   return schema.type ?? "any";
 }
 
-/** Fields of a type that refer to other types, with their path (`establishedBy.workflowRef`). */
-function referencesOf(schema: Schema, base: string): Array<{ field: string; type: ObjectType }> {
-  const out: Array<{ field: string; type: ObjectType }> = [];
-  const visit = (node: Schema | undefined, path: string[], depth: number) => {
-    if (!node || depth > 6) return;
-    const id = node.$ref ? ID_REF.exec(node.$ref) : null;
-    if (id) {
-      if (path.at(-1) !== "id") out.push({ field: path.join("."), type: id[1] as ObjectType });
-      return;
+/**
+ * Fields of a type that refer to other types, with their path
+ * (`establishedBy.workflowRef`, `observations.stateRef`). Definitions in other
+ * schema files (`$ref`) and `allOf` parts are followed; `if`/`then` branches are not.
+ */
+function referencesOf(schema: Schema, base: string): Array<{ field: string; type: RefTarget }> {
+  const out: Array<{ field: string; type: RefTarget }> = [];
+  const visit = (node: Schema | undefined, at: string, path: string[], depth: number, stack: Set<string>) => {
+    if (!node || depth > 10) return;
+    if (node.$ref) {
+      const id = ID_REF.exec(node.$ref);
+      if (id) {
+        const name = id[1]!;
+        if (path.length && path.at(-1) !== "id" && (name === "any" || isObjectType(name))) out.push({ field: path.join("."), type: name as RefTarget });
+        return;
+      }
+      // Another definition: follow it once per path, so recursive Shapes end.
+      const key = new URL(node.$ref, at).href;
+      if (stack.has(key)) return;
+      const target = resolve(node.$ref, at);
+      if (target) visit(target.schema, target.base, path, depth + 1, new Set([...stack, key]));
     }
-    if (node.items) visit(node.items, path, depth + 1);
-    for (const [name, child] of Object.entries(node.properties ?? {})) visit(child, [...path, name], depth + 1);
-    for (const variant of [...(node.oneOf ?? []), ...(node.anyOf ?? [])]) visit(variant, path, depth + 1);
-    if (node.additionalProperties && typeof node.additionalProperties === "object") visit(node.additionalProperties, [...path, "*"], depth + 1);
+    if (node.items) visit(node.items, at, path, depth + 1, stack);
+    for (const [name, child] of Object.entries(node.properties ?? {})) visit(child, at, [...path, name], depth + 1, stack);
+    for (const part of [...(node.allOf ?? []), ...(node.oneOf ?? []), ...(node.anyOf ?? [])]) visit(part, at, path, depth + 1, stack);
+    if (node.additionalProperties && typeof node.additionalProperties === "object") visit(node.additionalProperties, at, [...path, "*"], depth + 1, stack);
   };
-  for (const [name, p] of propertiesOf(schema, base).props) visit(p.schema, [name], 0);
+  visit(schema, base, [], 0, new Set([base]));
   const seen = new Set<string>();
   return out.filter((r) => {
     const key = `${r.field}|${r.type}`;
@@ -142,6 +162,16 @@ function referencesOf(schema: Schema, base: string): Array<{ field: string; type
   });
 }
 
+/** For an undocumented reference field: what it points at. */
+function referenceDescription(schema: Schema): string | undefined {
+  const many = schema.type === "array" && schema.items;
+  const id = ID_REF.exec((many ? schema.items!.$ref : schema.$ref) ?? "")?.[1];
+  if (!id) return undefined;
+  const meta = isObjectType(id) ? TYPE_META[id] : undefined;
+  if (!meta) return many ? "References to objects of any type." : "A reference to an object of any type.";
+  return many ? `References to ${meta.plural}.` : `A reference to a${/^[AEIOU]/.test(meta.label) ? "n" : ""} ${meta.label}.`;
+}
+
 function fieldsOf(schema: Schema, base: string): GlossaryField[] {
   const { props, required } = propertiesOf(schema, base);
   return [...props]
@@ -149,7 +179,7 @@ function fieldsOf(schema: Schema, base: string): GlossaryField[] {
     .map(([name, p]) => {
       // A field defined elsewhere ($ref) takes that definition's description when it has none of its own.
       const target = p.schema.$ref && !ID_REF.test(p.schema.$ref) ? resolve(p.schema.$ref, p.base) : undefined;
-      const description = p.schema.description ?? target?.schema.description;
+      const description = p.schema.description ?? target?.schema.description ?? referenceDescription(p.schema);
       return { name, type: typeLabel(p.schema), required: required.has(name), ...(description ? { description } : {}) };
     });
 }
@@ -206,7 +236,7 @@ export function glossaryEntries(): GlossaryEntry[] {
     const found = schemaFor(t.type);
     // Every document names its Application, so applicationRef says nothing about a type.
     const refs = (found ? referencesOf(found.schema, found.base) : []).filter((r) => r.field !== "applicationRef");
-    for (const r of refs) (referredBy.get(r.type) ?? referredBy.set(r.type, []).get(r.type)!).push({ field: r.field, type: t.type });
+    for (const r of refs) if (r.type !== "any") (referredBy.get(r.type) ?? referredBy.set(r.type, []).get(r.type)!).push({ field: r.field, type: t.type });
     types.push({
       key: `type.${t.type}`,
       kind: "Object type",

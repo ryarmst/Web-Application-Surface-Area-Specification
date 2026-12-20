@@ -150,7 +150,7 @@ export function lensMarks(graph: Graph, nodes: VNode[], input: LensInput): Map<s
       if (under.length) {
         const levels = under.map((i) => levelOf(i.id)).filter((l): l is string => !!l);
         const own = levelOf(v.id);
-        out.set(v.id, { ...(own ? { cls: `lk-lv-${own}` } : {}), ...(levels.length ? { note: count(levels.map((l) => `lv-${l}`)) } : {}) });
+        out.set(v.id, own || levels.length ? { ...(own ? { cls: `lk-lv-${own}` } : {}), ...(levels.length ? { note: count(levels.map((l) => `lv-${l}`)) } : {}) } : { dim: true });
         continue;
       }
       const level = levelOf(v.id);
@@ -162,6 +162,11 @@ export function lensMarks(graph: Graph, nodes: VNode[], input: LensInput): Map<s
 
   if (lens === "provenance") {
     for (const v of nodes) {
+      const under = interactionsUnder(v);
+      if (under.length) {
+        out.set(v.id, { note: count(under.map((i) => `lp-${i.provenance?.origin ?? "unknown"}`)) });
+        continue;
+      }
       const p = (graph.get(v.id) as { provenance?: { origin?: string; verified?: boolean; confidence?: number } } | undefined)?.provenance;
       if (!p?.origin) continue;
       out.set(v.id, { cls: `lk-lp-${p.origin}`, note: `${p.origin}${p.verified ? " · verified" : " · unverified"}${p.confidence !== undefined ? ` · ${p.confidence}` : ""}` });
@@ -169,7 +174,7 @@ export function lensMarks(graph: Graph, nodes: VNode[], input: LensInput): Map<s
     return out;
   }
 
-  // Review status: Interactions and Interfaces carry it (schemas/meta/navigation.json).
+  // Review status: Interactions, Workflows and Shapes carry it (schemas/meta/navigation.json); it defaults to unreviewed.
   for (const v of nodes) {
     const under = interactionsUnder(v);
     if (under.length) {
@@ -177,7 +182,7 @@ export function lensMarks(graph: Graph, nodes: VNode[], input: LensInput): Map<s
       continue;
     }
     const doc = graph.get(v.id) as { reviewStatus?: string } | undefined;
-    if (v.type === "interaction" || (doc && "reviewStatus" in doc)) out.set(v.id, { cls: `lk-lr-${doc?.reviewStatus ?? "unreviewed"}` });
+    if (doc && (v.type === "interaction" || v.type === "workflow" || v.type === "shape")) out.set(v.id, { cls: `lk-lr-${doc.reviewStatus ?? "unreviewed"}` });
     else if (typeOfId(v.id) && v.family !== "zone" && v.family !== "root") out.set(v.id, { dim: true });
   }
   return out;

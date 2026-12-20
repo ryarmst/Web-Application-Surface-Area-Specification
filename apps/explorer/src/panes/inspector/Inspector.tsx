@@ -368,7 +368,10 @@ function ValidationTab({ id, findings }: { id: string; findings: LintFinding[] }
       ))}
       {findings.map((f, i) => (
         <li key={i}>
-          <LevelBadge level={f.level} /> <span className="mono">{f.rule}</span>
+          <LevelBadge level={f.level} />{" "}
+          <span className="mono" data-term={`rule.${f.rule}`}>
+            {f.rule}
+          </span>
           <p>{f.message}</p>
           {f.path && <small className="mono muted">{f.path}</small>}
           {writable && (

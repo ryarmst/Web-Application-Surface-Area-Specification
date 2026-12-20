@@ -48,7 +48,14 @@ E5 differs from the plan in these ways:
 - These one-object views keep a readable zoom and start at the drawing's left end, rather than shrinking to fit the window; the minimap shows the rest.
 - SVG and PNG export draw the current graph from its laid-out positions in the current theme's colours. PNG is drawn at twice the size, within the browser's canvas limits.
 - Glossary concepts are in `docs/glossary.json`. Rule entries take their details from the tables in `docs/lint-rules.md` and `docs/analysis-rules.md`, and a test checks that every rule has a row. A concept can name its values (dispositions, provenance origins, readiness levels), and a hover term can point at one of them (`concept.disposition#denied`) or at one field of a type (`field.state.authSchemeRef`).
-- Hover definitions are on Inspector field labels, disposition marks (except the compact ones in the matrix and graph), lint level, severity and confidence badges, and Validator rule ids. They show after a short delay or on keyboard focus.
+- Hover definitions are on Inspector field labels, disposition marks (except the compact ones in the matrix and graph), lint level, severity and confidence badges, and Validator and Inspector rule ids. They show after a short delay or on keyboard focus.
+- After Gemini's E5 review:
+  - Glossary references follow definitions in other schema files, so an Interaction lists its Observations' references and Workflows appear among what refers to it. A Finding's targets are shown as any object. A Shape lists the fields every kind shares. A reference field with no description of its own says what it points at.
+  - The Validator, the status bar, the validation lens and the Glossary count the same analysis results: suppressed results are left out, and evidence-check results are included. A Glossary link to a rule's results opens the Validator filtered to that rule.
+  - In a sequence, one edge names every value a step passes to another, and replaces the order edge between neighbours. In data flow, an Interaction that both returns and sends the Shape is drawn on both sides. In the auth chain, a login Workflow that is also the refresh Workflow is drawn twice, a refresh Workflow that does not resolve is marked, and every missing link is joined to the chain.
+  - Arrow keys move between nodes that stand for an object and select that object, never a drawing's own node id. `Escape` leaves every mode, not only Focus. A mode with nothing to show is disabled.
+  - Exported dots take the on-screen colour, open frames keep their lens colour, and a failed PNG export says so.
+  - Not adopted: splitting `base.css` by area, which is left for after the merge.
 
 This plan answers Ryan's walkthrough of the explorer on 2026-12-18 and folds in milestone M7 ("Explorer becomes the editor, with an API server") from [plan-0.6.md](plan-0.6.md). Revision 2 adopts most of Gemini's review (`gemini/explorer-plan-review.md`, kept outside the repository); Section 11 records what was taken, changed or left out.
 

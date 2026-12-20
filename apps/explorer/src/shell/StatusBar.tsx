@@ -1,5 +1,6 @@
 import { useNotice } from "../actions/notice";
 import { useExplorer } from "../store/explorer";
+import { activeAnalysis } from "../validation/active";
 
 export function StatusBar() {
   const app = useExplorer((s) => s.app);
@@ -7,6 +8,7 @@ export function StatusBar() {
   const validation = useExplorer((s) => s.validation);
   const unsaved = useExplorer((s) => s.unsaved.size);
   const suppressions = useExplorer((s) => s.suppressions);
+  const evidenceCheck = useExplorer((s) => s.evidenceCheck);
   const notice = useNotice();
   if (!app) {
     return (
@@ -17,8 +19,7 @@ export function StatusBar() {
   }
   const { graph, summary, backend } = app;
   const { counts } = validation;
-  const suppressed = new Set(suppressions.map((s) => s.key));
-  const analysis = validation.analysis.filter((r) => !suppressed.has(r.key)).length;
+  const analysis = activeAnalysis(graph, validation.analysis, evidenceCheck.results, suppressions).length;
   return (
     <footer className="statusbar" aria-label="Status">
       <span title={backend.readOnly ? "Read-only" : "Writable"}>

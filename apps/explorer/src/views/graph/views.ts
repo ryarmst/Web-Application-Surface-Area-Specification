@@ -38,6 +38,7 @@ export function sequence(graph: Graph, workflowId: string): GraphViewModel {
   const edges: VEdge[] = [];
   const steps: Array<{ step: WorkflowStep; teardown: boolean }> = [...wf.steps.map((step) => ({ step, teardown: false })), ...(wf.teardown ?? []).map((step) => ({ step, teardown: true }))];
   const idOf = new Map<string, string>();
+  const order: Array<[string, string]> = [];
   steps.forEach(({ step, teardown }, index) => {
     const id = `step:${wf.id}:${teardown ? "teardown:" : ""}${step.stepId}`;
     if (!teardown || !idOf.has(step.stepId)) idOf.set(step.stepId, id);
@@ -55,22 +56,29 @@ export function sequence(graph: Graph, workflowId: string): GraphViewModel {
         ...(step.stateRef ? { note: `as ${graph.get(step.stateRef)?.name ?? step.stateRef}` } : {}),
       }),
     );
-    edges.push(edge(index === 0 ? wf.id : nodes[index]!.id, id, "order"));
+    order.push([index === 0 ? wf.id : nodes[index]!.id, id]);
   });
-  // Bindings: a step that reads `$steps.<id>.outputs.<name>` of an earlier step.
+  // Bindings: a step that reads `$steps.<id>.outputs.<name>` of an earlier step. One edge per pair of
+  // nodes names every value passed; it replaces the order edge between neighbours, which it would hide.
+  const passed = new Map<string, { from: string; to: string; names: Set<string> }>();
+  const pass = (from: string, to: string, name: string) => {
+    if (from === to) return;
+    const key = `${from}>${to}`;
+    (passed.get(key) ?? passed.set(key, { from, to, names: new Set() }).get(key)!).names.add(name);
+  };
   steps.forEach(({ step, teardown }) => {
     const to = `step:${wf.id}:${teardown ? "teardown:" : ""}${step.stepId}`;
     const texts = strings([step.bindings, step.successCriteria, step.outputs, step.onSuccess, step.onFailure]);
-    for (const [from, from_id] of idOf) {
-      for (const name of mentions(texts, `steps.${from}.outputs`)) if (from_id !== to) edges.push(edge(from_id, to, "flow", name));
-    }
+    for (const [from, from_id] of idOf) for (const name of mentions(texts, `steps.${from}.outputs`)) pass(from_id, to, name);
   });
   const outputs = Object.keys(wf.outputs ?? {});
   if (outputs.length) {
     const out = `outputs:${wf.id}`;
     nodes.push(synthetic("workflow", out, "Outputs", { sub: outputs.join(", "), ref: wf.id, column: steps.length + 1 }));
-    for (const [from, from_id] of idOf) for (const name of mentions(strings(wf.outputs), `steps.${from}.outputs`)) edges.push(edge(from_id, out, "flow", name));
+    for (const [from, from_id] of idOf) for (const name of mentions(strings(wf.outputs), `steps.${from}.outputs`)) pass(from_id, out, name);
   }
+  for (const [from, to] of order) if (!passed.has(`${from}>${to}`)) edges.push(edge(from, to, "order"));
+  for (const { from, to, names } of passed.values()) edges.push(edge(from, to, "flow", [...names].join(", ")));
   return { nodes, edges, omitted: 0 };
 }
 
@@ -96,8 +104,9 @@ export function authChain(graph: Graph, stateId: string): GraphViewModel {
   // Principal and its secret handle.
   const principal = state.principalRef ? (graph.get(state.principalRef) as Principal | undefined) : undefined;
   const handle = principal?.credential?.secretRef;
-  if (principal) add({ ...describeNode(graph, principal.id)!, sub: handle ? `secret ${handle}` : "no secret handle", column: 0 });
-  else if (state.principalRef) add(synthetic("principal", `missing:${state.principalRef}`, state.principalRef, { status: "missing", note: "Principal not found", column: 0 }));
+  let principalId: string | undefined;
+  if (principal) principalId = add({ ...describeNode(graph, principal.id)!, sub: handle ? `secret ${handle}` : "no secret handle", column: 0 });
+  else if (state.principalRef) principalId = add(synthetic("principal", `missing:${state.principalRef}`, state.principalRef, { status: "missing", note: "Principal not found", column: 0 }));
 
   // Login Workflow and its outputs, which the State reads as $session.<name>.
   const login = state.establishedBy ? (graph.get(state.establishedBy.workflowRef) as Workflow | undefined) : undefined;
@@ -116,12 +125,15 @@ export function authChain(graph: Graph, stateId: string): GraphViewModel {
   } else if (usesSession.length) {
     loginId = add(synthetic("workflow", `missing:login:${state.id}`, "No login Workflow", { status: "missing", note: "The State reads $session values, but has no establishedBy Workflow.", column: 1 }));
   }
+  // A missing link is drawn where the chain breaks: joined to its neighbours.
+  if (principalId && loginId && !edges.some((e) => e.source === principalId && e.target === loginId)) edges.push(edge(principalId, loginId, "flow"));
   const outputs = new Set(Object.keys(login?.outputs ?? {}));
   const sessionNode = (name: string) => `session:${state.id}:${name}`;
   for (const name of new Set([...outputs, ...usesSession])) {
     const produced = outputs.has(name);
     add(synthetic("workflow", sessionNode(name), `$session.${name}`, { ref: login?.id, column: 2, sub: produced ? login!.outputs![name] : undefined, ...(produced ? {} : { status: "missing", note: `The login Workflow has no output ${name}` }) }));
-    if (loginId && produced) edges.push(edge(loginId, sessionNode(name), "flow"));
+    // A name the login does not output still hangs off the login (or what stands in for it).
+    if (loginId && (produced || !login)) edges.push(edge(loginId, sessionNode(name), "flow"));
   }
 
   // The request inputs the State adds to every request.
@@ -138,10 +150,12 @@ export function authChain(graph: Graph, stateId: string): GraphViewModel {
     if (principal && handle && strings(input).some((t) => t.includes(`$secrets.${handle}`))) edges.push(edge(principal.id, id, "flow", "secret"));
     edges.push(edge(id, stateNode, "flow"));
   });
-  if (principal && !edges.some((e) => e.source === principal.id)) edges.push(edge(principal.id, stateNode, "reference"));
+  if (principalId && !edges.some((e) => e.source === principalId)) edges.push(edge(principalId, stateNode, "reference"));
+  // Without a request input, a login still leads to the State.
+  if (loginId && !edges.some((e) => e.target === stateNode)) edges.push(edge(loginId, stateNode, "flow"));
   for (const sid of scheme?.sessionIdentifiers ?? []) {
     const missing = gap(`sid:${sid.name}`);
-    if (missing) add(synthetic("state", `missing:sid:${state.id}:${sid.name}`, `${sid.location} ${sid.name}`, { ref: state.id, status: "missing", note: "Session identifier never sent", column: 3 }));
+    if (missing) edges.push(edge(add(synthetic("state", `missing:sid:${state.id}:${sid.name}`, `${sid.location} ${sid.name}`, { ref: state.id, status: "missing", note: "Session identifier never sent", column: 3 })), stateNode, "flow"));
   }
 
   // The Auth Scheme and what keeps the session alive.
@@ -167,16 +181,21 @@ export function authChain(graph: Graph, stateId: string): GraphViewModel {
       edges.push(edge(schemeId, id, "reference"));
     }
   } else if (state.authSchemeRef) {
-    add(synthetic("authScheme", `missing:${state.authSchemeRef}`, state.authSchemeRef, { status: "missing", note: "Auth Scheme not found", column: 5 }));
+    edges.push(edge(stateNode, add(synthetic("authScheme", `missing:${state.authSchemeRef}`, state.authSchemeRef, { status: "missing", note: "Auth Scheme not found", column: 5 })), "reference"));
   } else {
     nodes[0]!.note = "No Auth Scheme: requests carry no session";
   }
-  const refresh = state.session?.refreshWorkflowRef ? graph.get(state.session.refreshWorkflowRef) : undefined;
+  const refreshRef = state.session?.refreshWorkflowRef;
+  const refresh = refreshRef ? graph.get(refreshRef) : undefined;
   if (refresh) {
-    add({ ...describeNode(graph, refresh.id)!, column: 6, note: "refresh" });
-    edges.push(edge(stateNode, refresh.id, "reference"));
+    // The login Workflow may also be the refresh one; it is drawn twice, with an id of its own here.
+    const id = nodes.some((n) => n.id === refresh.id) ? `refresh:${state.id}:${refresh.id}` : refresh.id;
+    add({ ...describeNode(graph, refresh.id)!, id, ...(id === refresh.id ? {} : { ref: refresh.id }), column: 6, note: "refresh" });
+    edges.push(edge(stateNode, id, "reference"));
+  } else if (refreshRef) {
+    edges.push(edge(stateNode, add(synthetic("workflow", `missing:refresh:${state.id}`, "Refresh Workflow", { status: "missing", note: `${refreshRef} not found`, column: 6 })), "reference"));
   } else if (gap("expiry")) {
-    add(synthetic("workflow", `missing:refresh:${state.id}`, "No refresh", { ref: state.id, status: "warn", note: `The session expires after ${state.session!.expiresAfterSeconds} s and nothing renews it`, column: 6 }));
+    edges.push(edge(stateNode, add(synthetic("workflow", `missing:refresh:${state.id}`, "No refresh", { ref: state.id, status: "warn", note: `The session expires after ${state.session!.expiresAfterSeconds} s and nothing renews it`, column: 6 })), "reference"));
   }
   return { nodes, edges, omitted: 0 };
 }
@@ -213,9 +232,10 @@ export function dataFlow(graph: Graph, shapeId: string): GraphViewModel {
     edges.push(edge(id, shapeId, "flow", [...what].join(", ")));
   }
   for (const [id, what] of consumed) {
-    // An Interaction that both returns and sends the Shape is drawn once, on the producing side.
-    if (!produced.has(id)) nodes.push({ ...describeNode(graph, id)!, column: 2 });
-    edges.push(edge(shapeId, id, "flow", [...what].join(", ")));
+    // An Interaction that both returns and sends the Shape is drawn on both sides, so every edge runs left to right.
+    const node = produced.has(id) ? `consume:${id}` : id;
+    nodes.push({ ...describeNode(graph, id)!, id: node, ...(node === id ? {} : { ref: id }), column: 2 });
+    edges.push(edge(shapeId, node, "flow", [...what].join(", ")));
   }
   return { nodes, edges, omitted: 0 };
 }

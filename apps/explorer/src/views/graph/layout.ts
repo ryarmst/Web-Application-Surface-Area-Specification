@@ -72,8 +72,8 @@ export function toElk(view: GraphViewModel): ElkNode {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.spacing.nodeNode": "14",
-      // Views of one object label their edges, which needs room between the columns.
-      "elk.layered.spacing.nodeNodeBetweenLayers": view.nodes.some((n) => n.column !== undefined) ? "90" : "56",
+      // Views of one object label their edges: the columns leave room for the longest label (about 6.5 px a character).
+      "elk.layered.spacing.nodeNodeBetweenLayers": view.nodes.some((n) => n.column !== undefined) ? String(Math.round(Math.min(260, Math.max(90, Math.max(0, ...view.edges.map((e) => e.label?.length ?? 0)) * 6.5 + 40)))) : "56",
       "elk.layered.spacing.edgeNodeBetweenLayers": "20",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       // Model order keeps the overview in document order; in focus mode it costs seconds at scale
