@@ -224,6 +224,9 @@ describe("signatures and path inference", () => {
   it("keeps version and algorithm segments literal", () => {
     expect(inferPathTemplate("/api/v10/sha256/base64/oauth20").template).toBe("/api/v10/sha256/base64/oauth20");
     expect(inferPathTemplate("/users/usr_1001").template).toBe("/users/{userId}");
+    expect(inferPathTemplate("/orders/ord_7c1f00a1/invoice").template).toBe("/orders/{orderId}/invoice");
+    expect(inferPathTemplate("/customers/cus_NfA2bQc9").template).toBe("/customers/{customerId}");
+    expect(inferPathTemplate("/docs/en-US/x-ray/api-v2/build-latest").template).toBe("/docs/en-US/x-ray/api-v2/build-latest");
   });
 });
 

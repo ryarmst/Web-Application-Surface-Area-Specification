@@ -1,0 +1,27 @@
+{
+  "name": "@wasms/import",
+  "version": "0.6.0",
+  "private": true,
+  "description": "WASMS importers: HAR 1.2 and Burp Suite XML traffic into Interfaces, Interactions, States and Observations, as one changeset for a store or a folder.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wasms/core": "*",
+    "@wasms/store": "*",
+    "@xmldom/xmldom": "^0.9.12"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

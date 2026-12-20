@@ -1,6 +1,6 @@
 # M5 plan: store, changesets and importers
 
-Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1 built** on branch `m5-store` (2026-12-20); **S3 built** on its own branch from `m5-store` (2026-12-20); S2, S4 and S5 not finished. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1, S3 and S4 built** and merged on branch `m5-store` (2026-12-20); S2 and S5 not started. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
 
 ## Goal
 
@@ -108,6 +108,19 @@ S1 comes first. After it, S3 and S4 touch different code and can run in parallel
 - `putExchange` with `pinned` on an exchange the application already holds now pins it (S1 ignored the second put).
 - `@wasms/store`: 11 new tests (32 in all); CLI: 2 new tests for `wasms evidence purge`.
 - **Limits:** reverting a purge changeset restores references whose files may already be deleted. A purge that runs while another process is between writing an evidence file and recording it could delete that file; every writer goes through one process today.
+
+## S4 as built
+
+Built 2026-12-20 on branch `claude/m5-import-7b68c8` (from `m5-store`). Details: [packages/import/README.md](../packages/import/README.md).
+
+- `@wasms/import`: HAR 1.2 and Burp XML parsers, `planImport` (pure: documents in, documents and exchanges out), `importIntoStore` and `importIntoFolder`; `wasms import har|burp <file> --app <slug> [--store] [--pending] [--out] [--keep-static]`. 20 package tests and 2 CLI tests.
+- The explorer's quick-capture logic moved to `@wasms/core` (`capture.ts`: template matching, `inferShape`, parameter scaffolding, Inputs, `classifyExchange`), and the explorer and the importer both use it. `inferShape` now reads base64-encoded JSON, and parameter scaffolding reads multipart parts.
+- `inferPathTemplate` also treats a short prefix joined to six or more letters and digits (`ord_7c1f00a1`, `cus_NfA2bQc9`) as an id ([docs/protocols.md](../docs/protocols.md#path-template-inference-for-importers)).
+- With no Auth Scheme in the model, the importer infers one (session cookie with rotation, CSRF companion token, Bearer, Basic). Sign-ins name Principals; rotated session values follow their sender. Hashes of attributed session values are kept on each State under `extensions["x-wasms-import"]`, so a later capture without the sign-in is attributed.
+- Result on the recorded shopfront capture (66 requests, two users and anonymous): 59 imported, 7 static skipped, 32 Interactions, 3 States, 53 Observations, no unattributed requests; 0 lint errors; 33 `mapped` warnings (32 `WASMS-L101` for undescribed Interactions, 1 `WASMS-L107` for a list only seen empty); 2 `scan-ready` notes (`WASMS-L203`: no login Workflow). Importing the same file again records no changeset.
+- Compared with shopfront's ground truth: every endpoint the capture exercised is modelled, and every planted vulnerability's endpoint except VULN-08 (WAF bypass across `/api/*`) and VULN-11 (WebSocket, which HAR cannot hold). `role` on `PATCH /api/me` (VULN-03) is missing because the capture never sends it. Bob's 404 on Alice's order is `not-found`; the ground truth calls it a denial disguised as a 404. Staff endpoints were not captured (two customer accounts only).
+- Store gaps worked around: `createApp` cannot hold a changeset pending, so a pending import into a new application creates it from the Application alone and queues the rest; exchanges are stored at once even for a pending changeset, because evidence is not part of changesets.
+- **Accepted by Ryan 2026-12-20:** session hashes under `extensions["x-wasms-import"].sessionHashes` on each State (no schema field); the `inferPathTemplate` rule for ids such as `ord_7c1f00a1`; and both store workarounds above.
 
 ## Questions for Ryan
 

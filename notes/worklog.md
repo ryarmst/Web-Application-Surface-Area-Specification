@@ -4,7 +4,10 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-20 | M5 S1: `@wasms/store` (SQLite store, changesets, history, revert, lossless folder import and export) and `wasms store`. | (this commit) |
+| 2026-12-20 | M5 S3 and S4 merged into `m5-store`. | (this commit) |
+| 2026-12-20 | M5 S4: `@wasms/import` (HAR and Burp XML import, session attribution, re-import) and `wasms import`; quick-capture matching moved to `@wasms/core`; shopfront fixtures. | `02e2fb3` |
+| 2026-12-20 | M5 S3: evidence links (store schema 2), the retention policy and `wasms evidence purge`. | `286a071` |
+| 2026-12-20 | M5 S1: `@wasms/store` (SQLite store, changesets, history, revert, lossless folder import and export) and `wasms store`. | `32240ad` |
 | 2026-12-20 | Notes and docs brought up to date; finished plans and reviews moved to `notes/archive/`; this log and `notes/README.md` added. | `6a51bba` |
 | 2026-12-20 | CI: the explorer's Playwright tests run in the Playwright container. | `42857d3` |
 | 2026-12-20 | Graph filter shared with the Surface Table. Explorer work merged into `main` and deployed. | `47f2282` |

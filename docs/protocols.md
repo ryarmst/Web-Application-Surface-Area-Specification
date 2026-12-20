@@ -231,7 +231,7 @@ Implemented in `@wasms/core` as `interactionSignature()`.
 
 ### Path-Template Inference (For Importers)
 
-When turning raw URLs into templates, `inferPathTemplate()` turns a path segment into a `{parameter}` if it looks like an integer, UUID, ULID, 16+ char hex string, email address, or ID-like token (20+ mixed alphanumeric characters, or a short prefix separated from digits by `_` or `-` such as `usr_1001` or `ord-42`—so words like `v10` or `sha256` stay literal). Parameter names are derived from the preceding literal segment in singular form + `Id`:
+When turning raw URLs into templates, `inferPathTemplate()` turns a path segment into a `{parameter}` if it looks like an integer, UUID, ULID, 16+ char hex string, email address, or ID-like token (20+ mixed alphanumeric characters, or a short prefix separated by `_` or `-` from digits, such as `usr_1001` or `ord-42`, or from six or more letters and digits that include a digit, such as `ord_7c1f00a1`—so words like `v10` or `sha256` stay literal). Parameter names are derived from the preceding literal segment in singular form + `Id`:
 
 ```text
 /users/1001/orders/3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f

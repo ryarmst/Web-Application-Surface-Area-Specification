@@ -1,0 +1,790 @@
+// Turns captured traffic into model documents (notes/m5-plan.md, "Importers").
+// planImport is pure: it reads the current documents and the HAR entries and
+// returns the documents to write and the exchanges to store, so the same plan
+// can be applied to a store as one changeset or written to a folder.
+import {
+  Graph,
+  canonicalJson,
+  classifyExchange,
+  findInteraction,
+  hashText,
+  headerValue,
+  interactionSignature,
+  isStaticContentType,
+  newId,
+  normalizeContentType,
+  proposeResponseSignature,
+  requestInputs,
+  requestParameters,
+  safetyForMethod,
+  schemaUrl,
+  toExchange,
+  type Application,
+  type AuthScheme,
+  type CapturedRequest,
+  type Disposition,
+  type Exchange,
+  type HarEntry,
+  type HarHeader,
+  type HttpParameter,
+  type Input,
+  type Interaction,
+  type Interface,
+  type Observation,
+  type Principal,
+  type Protocol,
+  type Provenance,
+  type Shape,
+  type State,
+  type TargetScope,
+  type WasmsDocument,
+} from "@wasms/core";
+import { mergeShapes, shapeOfValue } from "./shapes.js";
+
+export type ImportFormat = "har" | "burp";
+
+export interface PlanOptions {
+  format: ImportFormat;
+  /** Keep requests for images, fonts, stylesheets, scripts and media. They are skipped by default. */
+  keepStatic?: boolean;
+  /** Slug and name for a new Application, when the model has none yet. */
+  slug?: string;
+  name?: string;
+  /** Where the traffic came from (a file name), recorded as provenance.sourceRef. */
+  sourceRef?: string;
+}
+
+export interface ImportReport {
+  /** Entries in the file. */
+  entries: number;
+  /** Entries turned into exchanges and Observations. */
+  imported: number;
+  skipped: { static: number; other: number };
+  /** Distinct exchanges (identical request and response pairs share one). */
+  exchanges: number;
+  created: Record<string, number>;
+  updated: Record<string, number>;
+  observations: { created: number; updated: number; unchanged: number };
+  /** Imported entries by State name. */
+  byState: Record<string, number>;
+  /** Imported entries whose session matched no State. */
+  unattributed: number;
+  /** Notes for the person running the import, such as inferred Auth Schemes. */
+  notes: string[];
+}
+
+export interface ImportPlan {
+  /** Documents created or changed, in full. */
+  documents: WasmsDocument[];
+  exchanges: Exchange[];
+  report: ImportReport;
+}
+
+/** Where the importer keeps the hashes of session values it has attributed to a State. */
+export const EXTENSION = "x-wasms-import";
+interface StateExtension {
+  sessionHashes?: string[];
+}
+
+const ANONYMOUS = "anonymous";
+const UNATTRIBUTED = "unattributed";
+const STATIC_PATH = /\.(css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|m4a|flac|mov|avi)$/i;
+const API_SEGMENT = /^(api|rest|graphql|services?|rpc|v\d+(\.\d+)?)$/i;
+const USER_FIELD = /^(e-?mail|user(-?name)?|user_name|login|account|principal)$/i;
+const PASSWORD_FIELD = /^(pass(word)?|passwd|pwd|user_?pass(word)?)$/i;
+const SECRET_INPUT = /pass(word|wd)?$|^pwd$|secret|token|otp|mfa|api[-_]?key|signature/i;
+const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
+const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
+const CSRF_NAME = /csrf|xsrf/i;
+
+interface Item {
+  index: number;
+  raw: HarEntry;
+  url: URL;
+  exchange: Exchange;
+  /** Hashes of the session values the request carried. */
+  sessionHashes: string[];
+  /** Auth Schemes whose session identifiers the request carried. */
+  schemes: Set<string>;
+  actor: string;
+  stateId?: string;
+}
+
+const capturedRequest = (entry: HarEntry): CapturedRequest => ({
+  method: entry.request.method.toUpperCase(),
+  url: entry.request.url,
+  headers: entry.request.headers ?? [],
+  ...(entry.request.postData?.text !== undefined ? { body: entry.request.postData.text } : {}),
+});
+
+function responseText(entry: HarEntry): string | undefined {
+  const content = entry.response?.content;
+  if (content?.text === undefined) return undefined;
+  return content.encoding === "base64" ? Buffer.from(content.text, "base64").toString("utf8") : content.text;
+}
+
+function jsonOf(text: string | undefined): unknown {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+const responseMime = (entry: HarEntry) => normalizeContentType(entry.response?.content?.mimeType || headerValue(entry.response?.headers, "content-type"));
+
+function isStatic(entry: HarEntry, url: URL): boolean {
+  return isStaticContentType(responseMime(entry)) || STATIC_PATH.test(url.pathname);
+}
+
+/** Request cookies, from HAR's cookies array or the Cookie header. */
+function requestCookies(entry: HarEntry): HarHeader[] {
+  if (entry.request.cookies?.length) return entry.request.cookies;
+  return (headerValue(entry.request.headers, "cookie") ?? "")
+    .split(";")
+    .map((p) => p.trim())
+    .filter((p) => p.includes("="))
+    .map((p) => ({ name: p.slice(0, p.indexOf("=")).trim(), value: p.slice(p.indexOf("=") + 1).trim() }));
+}
+
+interface IssuedCookie extends HarHeader {
+  httpOnly?: boolean;
+  expires?: string;
+}
+
+/** Cookies a response sets with a value; cleared and already expired cookies are left out. */
+function responseCookies(entry: HarEntry): IssuedCookie[] {
+  const response = entry.response;
+  if (!response) return [];
+  const list: IssuedCookie[] = response.cookies?.length
+    ? (response.cookies as IssuedCookie[])
+    : response.headers
+        .filter((h) => h.name.toLowerCase() === "set-cookie")
+        .map((h) => {
+          const [pair = "", ...attrs] = h.value.split(";").map((s) => s.trim());
+          const expires = attrs.find((a) => /^expires=/i.test(a))?.slice(8);
+          return {
+            name: pair.slice(0, pair.indexOf("=")).trim(),
+            value: pair.slice(pair.indexOf("=") + 1).trim(),
+            httpOnly: attrs.some((a) => a.toLowerCase() === "httponly"),
+            ...(expires && !Number.isNaN(Date.parse(expires)) ? { expires: new Date(expires).toISOString() } : {}),
+          };
+        });
+  const now = entry.startedDateTime ? Date.parse(entry.startedDateTime) : Date.now();
+  return list.filter((c) => c.value && c.value !== '""' && !(c.expires && Date.parse(c.expires) < now));
+}
+
+function bodyFields(entry: HarEntry): Record<string, unknown> | undefined {
+  const text = entry.request.postData?.text;
+  if (!text) return undefined;
+  const type = entry.request.postData?.mimeType || headerValue(entry.request.headers, "content-type") || "";
+  if (/json/i.test(type)) {
+    const v = jsonOf(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  }
+  if (/x-www-form-urlencoded/i.test(type)) return Object.fromEntries(new URLSearchParams(text));
+  return undefined;
+}
+
+/** The user name a request signs in with: a user field and a password field in its body, or HTTP Basic credentials. */
+function loginUser(entry: HarEntry): string | undefined {
+  const fields = bodyFields(entry);
+  if (fields) {
+    const keys = Object.keys(fields);
+    const user = keys.find((k) => USER_FIELD.test(k) && typeof fields[k] === "string" && fields[k]);
+    if (user && keys.some((k) => PASSWORD_FIELD.test(k))) return String(fields[user]);
+  }
+  return basicUser(entry);
+}
+
+function basicUser(entry: HarEntry): string | undefined {
+  const auth = headerValue(entry.request.headers, "authorization");
+  if (!auth || !/^basic\s+/i.test(auth)) return undefined;
+  try {
+    const decoded = Buffer.from(auth.replace(/^basic\s+/i, ""), "base64").toString("utf8");
+    return decoded.includes(":") ? decoded.slice(0, decoded.indexOf(":")) || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type Identifier = NonNullable<AuthScheme["sessionIdentifiers"]>[number];
+
+/** The session values a request carries for one identifier. */
+function carriedValues(entry: HarEntry, url: URL, id: Identifier): string[] {
+  let values: string[] = [];
+  if (id.location === "cookie") values = requestCookies(entry).filter((c) => c.name === id.name).map((c) => c.value);
+  else if (id.location === "header") values = entry.request.headers.filter((h) => h.name.toLowerCase() === id.name.toLowerCase()).map((h) => h.value);
+  else if (id.location === "query") values = url.searchParams.getAll(id.name);
+  else if (id.location === "body") {
+    const v = bodyFields(entry)?.[id.name];
+    if (typeof v === "string") values = [v];
+  }
+  return values
+    .map((v) => {
+      if (id.valuePrefix) {
+        if (!v.toLowerCase().startsWith(id.valuePrefix.toLowerCase())) return "";
+        v = v.slice(id.valuePrefix.length);
+      }
+      if (id.valuePattern) {
+        try {
+          const m = new RegExp(id.valuePattern).exec(v);
+          v = m ? (m[1] ?? m[0]) : "";
+        } catch {
+          /* an invalid pattern is reported by the linter */
+        }
+      }
+      return v.trim();
+    })
+    .filter(Boolean);
+}
+
+/** String values in a JSON response under token-like keys: candidates for bearer tokens issued by the response. */
+function issuedTokens(entry: HarEntry): string[] {
+  const out: string[] = [];
+  const visit = (v: unknown, key: string, depth: number) => {
+    if (depth > 4) return;
+    if (typeof v === "string") {
+      if (/token|jwt|session|bearer/i.test(key) && v.length >= 16) out.push(v);
+    } else if (Array.isArray(v)) v.slice(0, 20).forEach((x) => visit(x, key, depth + 1));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) visit(x, k, depth + 1);
+  };
+  visit(jsonOf(responseText(entry)), "", 0);
+  return out;
+}
+
+/** Session values a response issues for one identifier. */
+function issuedValues(entry: HarEntry, id: Identifier): string[] {
+  if (id.location === "cookie") return responseCookies(entry).filter((c) => c.name === id.name).map((c) => c.value);
+  if (id.location === "header") return issuedTokens(entry);
+  return [];
+}
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const count = (record: Record<string, number>, key: string) => (record[key] = (record[key] ?? 0) + 1);
+
+function provenance(source: string, sourceRef: string | undefined, evidence: string[], confidence: number): Provenance {
+  return { origin: "observed", verified: false, confidence, source, ...(sourceRef ? { sourceRef } : {}), ...(evidence.length ? { evidence } : {}) };
+}
+
+/** Where a request belongs: its base URL (origin plus an API base path) and protocol. */
+function placement(entry: HarEntry, url: URL): { baseUrl: string; protocol: Protocol } {
+  const segments = url.pathname.split("/").filter(Boolean);
+  let basePath = "";
+  if (segments[0] && API_SEGMENT.test(segments[0]) && segments.length > 1) {
+    basePath = `/${segments[0]}`;
+    if (/^(api|rest)$/i.test(segments[0]) && segments[1] && /^v\d+(\.\d+)?$/i.test(segments[1]) && segments.length > 2) basePath += `/${segments[1]}`;
+  }
+  const baseUrl = `${url.origin}${basePath}`;
+  if (basePath) return { baseUrl, protocol: "rest" };
+  const method = entry.request.method.toUpperCase();
+  const mime = responseMime(entry) ?? "";
+  const requestType = normalizeContentType(headerValue(entry.request.headers, "content-type")) ?? "";
+  const dataLike = /json|xml/.test(mime) || /json|xml/.test(requestType);
+  return { baseUrl, protocol: (method === "GET" || method === "POST") && !dataLike ? "document" : "rest" };
+}
+
+/** The path of a URL relative to a Target Scope's base URL. */
+function relativePath(url: URL, baseUrl: string): string {
+  const basePath = new URL(baseUrl).pathname.replace(/\/$/, "");
+  const path = url.pathname;
+  return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || "/" : path || "/";
+}
+
+function scopeCovers(scope: TargetScope, url: string): boolean {
+  if (!scope.baseUrl) return false;
+  const base = scope.baseUrl.replace(/\/$/, "");
+  return url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`);
+}
+
+export async function planImport(existing: WasmsDocument[], entries: HarEntry[], options: PlanOptions): Promise<ImportPlan> {
+  const source = `wasms import ${options.format}`;
+  const sourceRef = options.sourceRef;
+  const before = new Map(existing.map((d) => [d.id, canonicalJson(d)]));
+  const graph = new Graph(existing.map((d) => structuredClone(d)));
+  const created = new Set<string>();
+  const add = <T extends WasmsDocument>(doc: T): T => {
+    graph.add(doc);
+    created.add(doc.id);
+    return doc;
+  };
+  const report: ImportReport = {
+    entries: entries.length,
+    imported: 0,
+    skipped: { static: 0, other: 0 },
+    exchanges: 0,
+    created: {},
+    updated: {},
+    observations: { created: 0, updated: 0, unchanged: 0 },
+    byState: {},
+    unattributed: 0,
+    notes: [],
+  };
+
+  // ----- 1. select entries, in time order, and make exchanges -----
+  const ordered = entries.map((raw, index) => ({ raw, index })).sort((a, b) => (Date.parse(a.raw.startedDateTime ?? "") || 0) - (Date.parse(b.raw.startedDateTime ?? "") || 0) || a.index - b.index);
+  const items: Item[] = [];
+  for (const { raw, index } of ordered) {
+    let url: URL;
+    try {
+      url = new URL(raw.request.url);
+    } catch {
+      report.skipped.other++;
+      continue;
+    }
+    if (!/^https?:$/.test(url.protocol) || raw.request.method.toUpperCase() === "CONNECT") {
+      report.skipped.other++;
+      continue;
+    }
+    if (!options.keepStatic && isStatic(raw, url)) {
+      report.skipped.static++;
+      continue;
+    }
+    items.push({ index, raw, url, exchange: await toExchange(raw, { source }), sessionHashes: [], schemes: new Set(), actor: ANONYMOUS });
+  }
+  report.imported = items.length;
+  const exchanges = new Map(items.map((i) => [i.exchange.hash, i.exchange]));
+  report.exchanges = exchanges.size;
+  if (!items.length) return { documents: [], exchanges: [], report };
+  const first = items[0]!;
+
+  // ----- 2. the Application -----
+  let app = graph.application;
+  if (!app) {
+    const host = first.url.host;
+    app = add<Application>({
+      $schema: schemaUrl("core/application.json"),
+      id: newId("application"),
+      name: options.name ?? host,
+      ...(options.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(options.slug) ? { slug: options.slug } : {}),
+      description: `Modelled from traffic to ${first.url.origin} imported with ${source}.`,
+      provenance: provenance(source, sourceRef, [first.exchange.hash], 0.9),
+    });
+  }
+  const appId = app.id;
+
+  // ----- 3. Auth Schemes: the model's, or ones inferred from the traffic -----
+  let schemes = graph.authSchemes.filter((s) => s.sessionIdentifiers?.length);
+  if (!schemes.length) schemes = inferAuthSchemes(items, appId, source, sourceRef, report).map((s) => add(s));
+
+  // ----- 4. attribute each request to an actor through the session values it carries -----
+  const known = new Map<string, string>(); // session value hash -> actor
+  for (const state of graph.states) for (const h of ((state.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes ?? [])) known.set(h, `state:${state.id}`);
+  const actorHashes = new Map<string, Set<string>>();
+  const remember = (actor: string, hash: string, overwrite: boolean) => {
+    if (actor === UNATTRIBUTED) return;
+    if (overwrite || !known.has(hash)) known.set(hash, actor);
+    (actorHashes.get(actor) ?? actorHashes.set(actor, new Set()).get(actor)!).add(hash);
+  };
+  const loginEvidence = new Map<string, string>(); // principal actor -> exchange hash of a sign-in
+  for (const item of items) {
+    const carried: string[] = [];
+    for (const scheme of schemes) {
+      for (const id of scheme.sessionIdentifiers ?? []) {
+        const values = carriedValues(item.raw, item.url, id);
+        if (values.length) item.schemes.add(scheme.id);
+        carried.push(...values);
+      }
+    }
+    item.sessionHashes = await Promise.all([...new Set(carried)].map((v) => hashText(v)));
+    if (!item.sessionHashes.length) item.actor = ANONYMOUS;
+    else {
+      const basic = basicUser(item.raw);
+      item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? (basic ? `principal:${basic}` : UNATTRIBUTED);
+      for (const h of item.sessionHashes) remember(item.actor, h, false);
+    }
+    const status = item.raw.response?.status ?? 0;
+    if (!status) continue;
+    // A server may rotate the session on any response, a refused one included.
+    const issued = new Set(schemes.flatMap((s) => (s.sessionIdentifiers ?? []).flatMap((id) => issuedValues(item.raw, id))));
+    const user = status < 400 ? loginUser(item.raw) : undefined;
+    if (user && (issued.size || (status >= 300 && status < 400))) {
+      // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
+      const actor = `principal:${user}`;
+      loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
+      const hashes = issued.size ? await Promise.all([...issued].map((v) => hashText(v))) : item.sessionHashes;
+      for (const h of hashes) remember(actor, h, true);
+    } else for (const v of issued) remember(item.actor, await hashText(v), false);
+  }
+
+  // ----- 5. States, and Principals for users seen signing in -----
+  const states = new Map<string, State>();
+  const defaultScheme = schemes[0];
+  const stateFor = (actor: string): State => {
+    const cached = states.get(actor);
+    if (cached) return cached;
+    let state: State | undefined;
+    if (actor.startsWith("state:")) state = graph.get(actor.slice(6)) as State | undefined;
+    else if (actor === ANONYMOUS) {
+      state =
+        graph.states.find((s) => !s.principalRef && /anonymous|unauthenticated|logged[- ]?out|guest|public/i.test(s.name)) ??
+        add<State>({
+          $schema: schemaUrl("core/state.json"),
+          id: newId("state"),
+          applicationRef: appId,
+          name: "Anonymous",
+          description: "No session: requests that carried no session identifier.",
+          provenance: provenance(source, sourceRef, [first.exchange.hash], 0.9),
+        });
+    } else if (actor === UNATTRIBUTED) {
+      state =
+        graph.states.find((s) => s.name === "Unattributed") ??
+        add<State>({
+          $schema: schemaUrl("core/state.json"),
+          id: newId("state"),
+          applicationRef: appId,
+          name: "Unattributed",
+          description: "Imported requests whose session the importer could not match to a known State. Move their Observations to the right State.",
+          provenance: provenance(source, sourceRef, [], 0.5),
+        });
+    } else {
+      const user = actor.slice("principal:".length);
+      const evidence = loginEvidence.get(actor);
+      const principal =
+        graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase()) ??
+        add<Principal>({
+          $schema: schemaUrl("core/principal.json"),
+          id: newId("principal"),
+          applicationRef: appId,
+          name: user,
+          username: user,
+          description: `Test account ${user}, seen signing in in imported traffic.`,
+          provenance: provenance(source, sourceRef, evidence ? [evidence] : [], 0.9),
+        });
+      state =
+        graph.states.find((s) => s.principalRef === principal.id) ??
+        add<State>({
+          $schema: schemaUrl("core/state.json"),
+          id: newId("state"),
+          applicationRef: appId,
+          name: principal.name,
+          description: `Signed in as ${user}.`,
+          principalRef: principal.id,
+          ...(principal.roleRefs?.length ? { roleRefs: principal.roleRefs } : {}),
+          ...(defaultScheme ? { authSchemeRef: defaultScheme.id } : {}),
+          provenance: provenance(source, sourceRef, evidence ? [evidence] : [], 0.9),
+        });
+    }
+    if (!state) throw new Error(`no State for ${actor}`);
+    states.set(actor, state);
+    return state;
+  };
+  for (const item of items) {
+    const state = stateFor(item.actor);
+    item.stateId = state.id;
+    count(report.byState, state.name);
+    if (item.actor === UNATTRIBUTED) report.unattributed++;
+  }
+  // Keep the hashes of attributed session values on each State, so a later import of traffic without the sign-in still attributes it.
+  for (const [actor, hashes] of actorHashes) {
+    const state = stateFor(actor);
+    const ext = (state.extensions?.[EXTENSION] as StateExtension | undefined) ?? {};
+    const all = [...new Set([...(ext.sessionHashes ?? []), ...hashes])].sort();
+    if (all.length !== (ext.sessionHashes?.length ?? 0)) state.extensions = { ...state.extensions, [EXTENSION]: { ...ext, sessionHashes: all } };
+  }
+
+  // ----- 6. Target Scopes and Interfaces -----
+  const placed = items.map((item) => ({ item, ...placement(item.raw, item.url) }));
+  const existingScopes = graph.targetScopes;
+  for (const p of placed) {
+    if (existingScopes.some((s) => scopeCovers(s, p.item.url.toString())) || graph.targetScopes.some((s) => s.baseUrl === p.baseUrl)) continue;
+    const base = new URL(p.baseUrl);
+    const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(base.hostname) || base.hostname.startsWith("[");
+    add<TargetScope>({
+      $schema: schemaUrl("core/target-scope.json"),
+      id: newId("targetScope"),
+      applicationRef: appId,
+      name: `${base.host}${base.pathname === "/" ? "" : base.pathname}`,
+      description: `Requests under ${p.baseUrl}, seen in imported traffic.`,
+      urlRegex: `^${escapeRegex(p.baseUrl)}(?:[/?#]|$)`,
+      baseUrl: p.baseUrl,
+      ...(ip ? { ipAddress: base.hostname.replace(/^\[|\]$/g, "") } : { hostname: base.hostname }),
+      ...(base.port ? { port: Number(base.port) } : {}),
+      scheme: base.protocol === "https:" ? "https" : "http",
+      tls: base.protocol === "https:",
+      provenance: provenance(source, sourceRef, [p.item.exchange.hash], 0.9),
+    });
+  }
+  const scopeOf = (url: string): TargetScope => graph.targetScopes.filter((s) => scopeCovers(s, url)).sort((a, b) => (b.baseUrl?.length ?? 0) - (a.baseUrl?.length ?? 0))[0]!;
+  const interfaceFor = (scope: TargetScope, protocol: Protocol, evidence: string): Interface => {
+    const found = graph.interfacesOn(scope.id).find((i) => i.protocol === protocol);
+    if (found) return found;
+    const where = scope.baseUrl ?? scope.name;
+    return add<Interface>({
+      $schema: schemaUrl("core/interface.json"),
+      id: newId("interface"),
+      applicationRef: appId,
+      targetScopeRef: scope.id,
+      name: protocol === "document" ? `Pages at ${scope.name}` : `HTTP API at ${scope.name}`,
+      description: protocol === "document" ? `Pages and navigations under ${where}, seen in imported traffic.` : `HTTP requests under ${where} that are not page navigations, seen in imported traffic.`,
+      protocol,
+      provenance: provenance(source, sourceRef, [evidence], 0.8),
+    });
+  };
+
+  // ----- 7. Interactions and Observations -----
+  const ignoreHeaders = new Set<string>();
+  for (const s of schemes) {
+    for (const id of s.sessionIdentifiers ?? []) if (id.location === "header") ignoreHeaders.add(id.name.toLowerCase());
+    for (const t of s.companionTokens ?? []) if (t.sendAs.location === "header") ignoreHeaders.add(t.sendAs.name.toLowerCase());
+  }
+  interface Group {
+    interaction: Interaction;
+    stateId: string;
+    disposition: Disposition;
+    status: number;
+    items: Array<{ item: Item; path: string }>;
+    shape?: Shape;
+  }
+  const groups = new Map<string, Group>();
+  const createdInteractions = new Set<string>();
+  // Interactions created in this import whose parameter Shapes so far come only from refused requests.
+  const shapedByRefusals = new Set<string>();
+  for (const { item, baseUrl, protocol } of placed) {
+    const scope = scopeOf(item.url.toString()) ?? scopeOf(baseUrl);
+    const iface = interfaceFor(scope, protocol, item.exchange.hash);
+    for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
+    const request = capturedRequest(item.raw);
+    const path = relativePath(item.url, scope.baseUrl ?? item.url.origin);
+    const scaffold = requestParameters(request, path, { ignoreHeaders });
+    const navigationKind = request.method === "POST" ? "form-post" : "page";
+    const representationFor = (template: string) =>
+      protocol === "document"
+        ? { method: request.method, path: template, navigationKind, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) }
+        : { method: request.method, path: template, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) };
+    // An Interaction fits when its template matches the path and its signature equals the request's under that template.
+    const fits = (i: Interaction) => {
+      const rep = i.representation as { path?: string };
+      return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path) as Interaction["representation"] });
+    };
+    let interaction = findInteraction(graph, [iface], request.method, path, fits)?.interaction;
+    if (!interaction) {
+      const mime = responseMime(item.raw);
+      const ok = (item.raw.response?.status ?? 0) < 300 && (item.raw.response?.status ?? 0) >= 200;
+      interaction = add<Interaction>({
+        $schema: schemaUrl("core/interaction.json"),
+        id: newId("interaction"),
+        interfaceRef: iface.id,
+        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}`,
+        protocol,
+        representation: {
+          ...representationFor(scaffold.template),
+          ...(scaffold.parameters.length ? { parameters: scaffold.parameters } : {}),
+          ...(ok && mime ? { responseContentType: mime } : {}),
+        } as Interaction["representation"],
+        safety: safetyForMethod(request.method),
+        reviewStatus: "unreviewed",
+        provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8),
+      });
+      createdInteractions.add(interaction.id);
+      if ((item.raw.response?.status ?? 0) >= 400) shapedByRefusals.add(interaction.id);
+    } else {
+      // Parameters this request adds (a query parameter seen only on the second page, say). Path parameters come with the template.
+      // Shapes come from requests the server accepted: a refused request's values say little about the parameter.
+      const rep = interaction.representation as { parameters?: HttpParameter[] };
+      const params = rep.parameters ?? [];
+      const accepted = (item.raw.response?.status ?? 0) < 400;
+      const replace = accepted && shapedByRefusals.delete(interaction.id);
+      let changed = false;
+      for (const p of scaffold.parameters) {
+        if (p.in === "path" && !replace) continue;
+        const have = params.find((q) => q.in === p.in && q.name.toLowerCase() === p.name.toLowerCase());
+        if (!have) {
+          if (p.in === "path") continue;
+          params.push(p);
+          changed = true;
+        } else if (createdInteractions.has(interaction.id) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
+      }
+      if (createdInteractions.has(interaction.id)) {
+        // A parameter this request lacks is optional.
+        for (const q of params) if (q.in !== "path" && !scaffold.parameters.some((p) => p.in === q.in && p.name.toLowerCase() === q.name.toLowerCase())) q.presence ??= "optional";
+      }
+      if (changed) rep.parameters = params;
+    }
+
+    let { disposition, reason } = classifyExchange(graph, iface.id, item.raw);
+    const status = item.raw.response?.status ?? 0;
+    const location = headerValue(item.raw.response?.headers, "location") ?? "";
+    if (disposition === "redirected" && reason.startsWith("from status") && LOGIN_PATH.test(location)) disposition = "unauthenticated";
+    const key = `${interaction.id}|${item.stateId}|${disposition}|${status}`;
+    const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, items: [] }).get(key)!;
+    group.items.push({ item, path });
+    if (/json/.test(responseMime(item.raw) ?? "")) {
+      const body = jsonOf(responseText(item.raw));
+      if (body !== undefined) {
+        const shape = shapeOfValue(body);
+        group.shape = group.shape ? mergeShapes(group.shape, shape) : shape;
+      }
+    }
+  }
+
+  // One response Shape per Interaction and status, from every State's samples: an empty list in one
+  // State's response then takes its item Shape from another's.
+  const shapes = new Map<string, Shape>();
+  for (const g of groups.values()) {
+    if (!g.shape) continue;
+    const key = `${g.interaction.id}|${g.status}`;
+    const have = shapes.get(key);
+    shapes.set(key, have ? mergeShapes(have, g.shape) : g.shape);
+  }
+  for (const g of groups.values()) if (g.shape) g.shape = shapes.get(`${g.interaction.id}|${g.status}`);
+
+  for (const group of groups.values()) {
+    const { interaction, items: members } = group;
+    const hashes = [...new Set(members.map((m) => m.item.exchange.hash))];
+    const firstHash = hashes[0]!;
+    const lastHash = hashes.at(-1)!;
+    const observations = (interaction.observations ??= []);
+    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status);
+    if (existingObs) {
+      // Only the newest exchange is linked (as latest); one already linked means this traffic was seen before.
+      const linked = new Set((existingObs.evidence ?? []).map((e) => e.ref));
+      if (linked.has(lastHash)) {
+        report.observations.unchanged++;
+        continue;
+      }
+      existingObs.evidence = [...(existingObs.evidence ?? []).filter((e) => e.role !== "latest" || e.pinned), { ref: lastHash, role: "latest" }];
+      if (!existingObs.evidence.some((e) => e.role === "first")) existingObs.evidence.unshift({ ref: firstHash, role: "first" });
+      if (existingObs.provenance) existingObs.provenance.evidence = [...new Set(existingObs.evidence.map((e) => e.ref))];
+      if (group.shape && existingObs.response && !existingObs.response.body) existingObs.response.body = { shape: group.shape };
+      report.observations.updated++;
+      continue;
+    }
+    const sample = members[0]!;
+    const rep = interaction.representation as { path?: string; parameters?: HttpParameter[] };
+    const inputs: Input[] = requestInputs(rep.parameters ?? [], rep.path ?? sample.path, capturedRequest(sample.item.raw), sample.path).filter(
+      (i) => !SECRET_INPUT.test(i.parameter ?? "") && !(typeof i.literal === "string" && /\beyJ[A-Za-z0-9_-]{8,}\./.test(i.literal)),
+    );
+    const raw = sample.item.raw;
+    const mime = responseMime(raw);
+    const location = headerValue(raw.response?.headers, "location");
+    const state = graph.get(group.stateId) as State;
+    const evidence = firstHash === lastHash ? [{ ref: firstHash, role: "first" as const }] : [{ ref: firstHash, role: "first" as const }, { ref: lastHash, role: "latest" as const }];
+    const observation: Observation = {
+      id: newId("observation"),
+      name: `${state.name}, ${group.status || "no response"}`,
+      stateRef: group.stateId,
+      ...(inputs.length ? { inputs } : {}),
+      ...(raw.response
+        ? {
+            response: {
+              status: group.status,
+              ...(mime ? { contentType: mime } : {}),
+              ...(group.shape ? { body: { shape: group.shape } } : {}),
+              ...(location && group.status >= 300 && group.status < 400 ? { redirectLocation: location } : {}),
+              signature: proposeResponseSignature(group.status, mime),
+            },
+          }
+        : {}),
+      disposition: group.disposition,
+      evidence,
+      provenance: provenance(source, sourceRef, evidence.map((e) => e.ref), 0.9),
+    };
+    observations.push(observation);
+    report.observations.created++;
+  }
+
+  // ----- 8. what changed -----
+  const documents: WasmsDocument[] = [];
+  for (const [id, { doc }] of graph.documents) {
+    if (!before.has(id)) {
+      documents.push(doc);
+      count(report.created, typeName(doc));
+    } else if (canonicalJson(doc) !== before.get(id)) {
+      documents.push(doc);
+      count(report.updated, typeName(doc));
+    }
+  }
+  return { documents, exchanges: [...exchanges.values()], report };
+}
+
+function typeName(doc: WasmsDocument): string {
+  const schema = (doc as { $schema?: string }).$schema ?? "";
+  return schema.slice(schema.lastIndexOf("/") + 1).replace(/\.json$/, "");
+}
+
+/**
+ * Auth Schemes for a model that has none, from what the traffic shows: session
+ * cookies sent back after a response set them, Bearer and Basic Authorization
+ * headers, and anti-CSRF cookies echoed in a request header.
+ */
+function inferAuthSchemes(items: Item[], appId: string, source: string, sourceRef: string | undefined, report: ImportReport): AuthScheme[] {
+  const schemes: AuthScheme[] = [];
+  // Cookies: set by a response, then sent back.
+  const set = new Map<string, { httpOnly: boolean; evidence: string; rotatedMidSession: boolean }>();
+  const sentBack = new Set<string>();
+  for (const item of items) {
+    const carried = new Map(requestCookies(item.raw).map((c) => [c.name, c.value]));
+    for (const name of carried.keys()) if (set.has(name)) sentBack.add(name);
+    for (const c of responseCookies(item.raw)) {
+      const seen = set.get(c.name);
+      const rotated = !!carried.get(c.name) && carried.get(c.name) !== c.value && !loginUser(item.raw);
+      if (!seen) set.set(c.name, { httpOnly: !!c.httpOnly, evidence: item.exchange.hash, rotatedMidSession: rotated });
+      else seen.rotatedMidSession ||= rotated;
+    }
+  }
+  const sessionCookies = [...set].filter(([name, info]) => sentBack.has(name) && !CSRF_NAME.test(name) && (info.httpOnly || SESSION_COOKIE.test(name)));
+  const csrfCookies = [...set].filter(([name]) => sentBack.has(name) && CSRF_NAME.test(name));
+  const any401 = items.some((i) => i.raw.response?.status === 401);
+  const unauthenticated = any401 ? { unauthenticatedSignature: [{ condition: "$statusCode == 401" }] } : {};
+  if (sessionCookies.length) {
+    const companionTokens: NonNullable<AuthScheme["companionTokens"]> = [];
+    for (const [name] of csrfCookies) {
+      // The request header that echoes the cookie's value.
+      let sendAs: string | undefined;
+      for (const item of items) {
+        const value = requestCookies(item.raw).find((c) => c.name === name)?.value;
+        if (!value) continue;
+        sendAs = item.raw.request.headers.find((h) => h.value === value && h.name.toLowerCase() !== "cookie")?.name;
+        if (sendAs) break;
+      }
+      if (sendAs) companionTokens.push({ name, purpose: "csrf", issuedIn: { location: "cookie", name }, sendAs: { location: "header", name: sendAs }, appliesTo: "state-changing" });
+    }
+    const names = sessionCookies.map(([name]) => name);
+    schemes.push({
+      $schema: schemaUrl("core/auth-scheme.json"),
+      id: newId("authScheme"),
+      applicationRef: appId,
+      name: `Session cookie ${names.join(", ")}`,
+      description: `Inferred from imported traffic: ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} set by the server and sent back on later requests.${companionTokens.length ? ` ${companionTokens.map((t) => `${t.name} is echoed in ${t.sendAs.name}`).join("; ")}.` : ""}`,
+      type: "session-cookie",
+      sessionIdentifiers: sessionCookies.map(([name, info]) => ({ location: "cookie" as const, name, rotation: info.rotatedMidSession ? ("per-response" as const) : ("on-login" as const) })),
+      ...(companionTokens.length ? { companionTokens } : {}),
+      ...unauthenticated,
+      provenance: provenance(source, sourceRef, [sessionCookies[0]![1].evidence], 0.6),
+    });
+  }
+  const authHeaders = items.map((i) => ({ item: i, value: headerValue(i.raw.request.headers, "authorization") ?? "" }));
+  const bearer = authHeaders.find((a) => /^bearer\s+/i.test(a.value));
+  if (bearer) {
+    schemes.push({
+      $schema: schemaUrl("core/auth-scheme.json"),
+      id: newId("authScheme"),
+      applicationRef: appId,
+      name: "Bearer token",
+      description: "Inferred from imported traffic: requests carry Authorization: Bearer.",
+      type: "bearer-token",
+      sessionIdentifiers: [{ location: "header", name: "Authorization", valuePrefix: bearer.value.slice(0, bearer.value.search(/\s/) + 1) }],
+      ...unauthenticated,
+      provenance: provenance(source, sourceRef, [bearer.item.exchange.hash], 0.6),
+    });
+  }
+  const basic = authHeaders.find((a) => /^basic\s+/i.test(a.value));
+  if (basic) {
+    schemes.push({
+      $schema: schemaUrl("core/auth-scheme.json"),
+      id: newId("authScheme"),
+      applicationRef: appId,
+      name: "HTTP Basic",
+      description: "Inferred from imported traffic: requests carry Authorization: Basic.",
+      type: "basic",
+      sessionIdentifiers: [{ location: "header", name: "Authorization", valuePrefix: basic.value.slice(0, basic.value.search(/\s/) + 1) }],
+      ...unauthenticated,
+      provenance: provenance(source, sourceRef, [basic.item.exchange.hash], 0.6),
+    });
+  }
+  for (const s of schemes) report.notes.push(`Inferred Auth Scheme "${s.name}" (${s.type}); review it.`);
+  if (!schemes.length) report.notes.push("No session cookie or Authorization header found: every request is attributed to Anonymous.");
+  return schemes;
+}
