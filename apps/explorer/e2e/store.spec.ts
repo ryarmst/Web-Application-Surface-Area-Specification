@@ -18,6 +18,7 @@ interface Doc {
   name?: string;
   safety?: string;
   description?: string;
+  provenance?: Record<string, unknown>;
 }
 interface StoreLike {
   getDocument(slug: string, id: string): Promise<{ document: Doc; revision: number } | undefined>;
@@ -68,7 +69,7 @@ test.beforeAll(async ({ browser }) => {
     // Two more queued by other programs: a model's suggestion and a scanner's write-back.
     const login = (await store.getDocument("simple-spa", LOGIN))!.document;
     // A model may not leave what it changes verified (ADR 0026).
-    llm = (await store.apply("simple-spa", { put: [{ ...login, name: "Sign in (suggested)", provenance: { ...(login as { provenance?: object }).provenance, verified: false } }] }, { source: "llm", actor: "model", message: "Suggest a clearer name" }, { pending: true })).changeset!.id;
+    llm = (await store.apply("simple-spa", { put: [{ ...login, name: "Sign in (suggested)", provenance: { ...login.provenance, verified: false } }] }, { source: "llm", actor: "model", message: "Suggest a clearer name" }, { pending: true })).changeset!.id;
     scan = (await store.apply("simple-spa", { put: [{ ...login, description: "Seen by the scanner" }] }, { source: "scan", tool: "http-engine", message: "Scan write-back" }, { pending: true })).changeset!.id;
   });
   const { startServer } = (await import(join(REPO, "packages/cli/dist/serve.js"))) as { startServer(o: Record<string, unknown>): Promise<Running> };

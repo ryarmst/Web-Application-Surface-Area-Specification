@@ -22,6 +22,8 @@ function printReport(report: VerifyReport, dryRun: boolean, log: (s: string) => 
   log(`${verb} ${report.verified.length} verified; ${report.confirmed.length} already verified and supported; ${report.unverified.length} evidence-backed not verifiable`);
   for (const f of report.verified) log(`  verified ${f.id}${f.id === f.doc ? "" : ` in ${f.doc}`} by ${f.rule}: ${f.detail}`);
   for (const f of report.unverified) log(`  ${f.status} ${f.id} in ${f.doc}${f.verified ? " (marked verified; left as it is)" : ""}: ${f.detail}`);
+  const open = report.selfRecorded.filter((f) => !f.verified).length;
+  if (open) log(`${open} Observation${open === 1 ? " was" : "s were"} recorded from ${open === 1 ? "its" : "their"} own exchanges, which cannot verify ${open === 1 ? "it" : "them"}; nothing contradicts ${open === 1 ? "it" : "them"}. A scan's replay, a second source or a person can verify ${open === 1 ? "it" : "them"}.`);
 }
 
 export async function verifyCommand(args: string[], log: (s: string) => void = console.log): Promise<number> {

@@ -356,7 +356,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     app = add<Application>({
       $schema: schemaUrl("core/application.json"),
       id: newId("application"),
-      name: options.name ?? host,
+      // The slug the tester chose names it better than a host such as 127.0.0.1:8081; the description keeps the origin.
+      name: options.name ?? options.slug ?? host,
       ...(options.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(options.slug) ? { slug: options.slug } : {}),
       description: `Modelled from traffic to ${first.url.origin} imported with ${source}.`,
       provenance: provenance(source, sourceRef, [first.exchange.hash], 0.9),

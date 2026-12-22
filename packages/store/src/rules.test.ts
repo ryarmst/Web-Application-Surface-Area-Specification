@@ -102,16 +102,20 @@ describe("verifyApp", () => {
   it("writes the verification as one cli changeset, which the rules allow", async () => {
     await importFolder(store, join(EXAMPLES, "simple-spa"), { slug: "spa" });
     const dry = await verifyApp(store, "spa", { dryRun: true });
-    expect(dry.report.verified.map((f) => f.id).sort()).toEqual(["obs_01M8QEDC150000000000000015", "obs_01M8QEDC170000000000000017", "obs_01M8QEDC1C000000000000001C"]);
+    // The two login Observations were recorded from their exchanges (origin observed), so only the manual one is verified by evidence.
+    expect(dry.report.verified.map((f) => f.id)).toEqual(["obs_01M8QEDC1C000000000000001C"]);
+    expect(dry.report.selfRecorded.map((f) => f.id).sort()).toEqual(["obs_01M8QEDC150000000000000015", "obs_01M8QEDC170000000000000017"]);
     expect(dry.changeset).toBeUndefined();
     const result = await verifyApp(store, "spa", { meta: { source: "cli", tool: "wasms verify", actor: "test" } });
-    expect(result.changeset).toMatchObject({ source: "cli", tool: "wasms verify", status: "applied", counts: { put: 2 } });
+    expect(result.changeset).toMatchObject({ source: "cli", tool: "wasms verify", status: "applied", counts: { put: 1 } });
     expect((await verifyApp(store, "spa")).changeset).toBeUndefined();
     // The same verification from a language model is refused: it would verify facts by its own write.
-    const { graph } = await loadFolder(join(EXAMPLES, "graphql-api"));
-    await importFolder(store, join(EXAMPLES, "graphql-api"), { slug: "gql" });
+    // (soap-service's documented Observation is verified by evidence; graphql-api's only one was recorded from its exchange.)
+    const { graph } = await loadFolder(join(EXAMPLES, "soap-service"));
+    await importFolder(store, join(EXAMPLES, "soap-service"), { slug: "soap" });
     expect(graph.all().length).toBeGreaterThan(0);
-    expect((await loadEvidence(join(EXAMPLES, "graphql-api"))).size).toBeGreaterThan(0);
-    await refused(verifyApp(store, "gql", { meta: { source: "llm", actor: "model" } }));
+    expect((await loadEvidence(join(EXAMPLES, "soap-service"))).size).toBeGreaterThan(0);
+    expect((await verifyApp(store, "soap", { dryRun: true })).report.verified.length).toBe(1);
+    await refused(verifyApp(store, "soap", { meta: { source: "llm", actor: "model" } }));
   });
 });

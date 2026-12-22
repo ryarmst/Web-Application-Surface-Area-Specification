@@ -26,34 +26,40 @@ async function unverified(name: string) {
   return { graph: new Graph(docs), exchanges: await loadEvidence(join(EXAMPLES, name)) };
 }
 
-const evidenceBacked = (graph: Graph) => graph.interactions.flatMap((i) => (i.observations ?? []).filter((o) => o.evidence?.length).map((o) => o.id));
+const evidenceBacked = (graph: Graph) => graph.interactions.flatMap((i) => (i.observations ?? []).filter((o) => o.evidence?.length).map((o) => ({ id: o.id, origin: (o.provenance ?? i.provenance).origin })));
 
 describe("verifyGraph", () => {
-  it("marks every evidence-backed Observation of the examples verified", async () => {
-    let total = 0;
+  it("marks the examples' evidence-backed Observations verified, except those recorded from their own exchanges", async () => {
+    let checked = 0;
+    let self = 0;
     for (const name of NAMES) {
       const { graph, exchanges } = await unverified(name);
       const { documents, report } = verifyGraph(graph, { exchanges });
-      const expected = evidenceBacked(graph);
-      total += expected.length;
+      const backed = evidenceBacked(graph);
+      const expected = backed.filter((b) => b.origin !== "observed").map((b) => b.id);
+      checked += expected.length;
+      self += backed.length - expected.length;
       expect(report.verified.filter((f) => f.rule === "evidence").map((f) => f.id).sort(), name).toEqual(expected.sort());
       expect(report.unverified, name).toEqual([]);
-      // The Observations get their own provenance: origin observed, the evidence it was checked against.
+      // Observed ones pass, but their exchanges are where they came from: they stay unverified.
+      expect(report.selfRecorded.map((f) => f.id).sort(), name).toEqual(backed.filter((b) => b.origin === "observed").map((b) => b.id).sort());
+      // The Observations get their own provenance: the origin they inherited, the evidence they were checked against.
       const after = new Graph(graph.all().map((d) => documents.find((x) => x.id === d.id) ?? d));
-      for (const id of expected) expect(after.observation(id)!.observation.provenance, `${name} ${id}`).toMatchObject({ origin: "observed", verified: true });
+      for (const b of backed.filter((x) => x.origin !== "observed")) expect(after.observation(b.id)!.observation.provenance, `${name} ${b.id}`).toMatchObject({ origin: b.origin, verified: true });
       // Observations without evidence are left alone.
       for (const i of after.interactions) for (const o of i.observations ?? []) if (!o.evidence?.length) expect(o.provenance?.verified ?? false).toBe(false);
       // Verifying again changes nothing.
       expect(verifyGraph(after, { exchanges }).documents).toEqual([]);
     }
-    expect(total).toBe(7);
+    // simple-spa's manual Observation and soap-service's documented one; five were recorded from traffic.
+    expect([checked, self]).toEqual([2, 5]);
   });
 
   it("records the evidence check on Observations verified only through their Interaction", async () => {
     const { graph } = await loadFolder(join(EXAMPLES, "simple-spa"));
     const { report, documents } = verifyGraph(graph, { exchanges: await loadEvidence(join(EXAMPLES, "simple-spa")) });
     expect(report.verified.map((f) => f.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/verified only through its Interaction/)]));
-    expect(verifyGraph(new Graph(graph.all().map((d) => documents.find((x) => x.id === d.id) ?? d)), { exchanges: await loadEvidence(join(EXAMPLES, "simple-spa")) }).report.confirmed.length).toBe(3);
+    expect(verifyGraph(new Graph(graph.all().map((d) => documents.find((x) => x.id === d.id) ?? d)), { exchanges: await loadEvidence(join(EXAMPLES, "simple-spa")) }).report.confirmed.length).toBe(1);
   });
 
   it("does not verify an Observation its evidence contradicts, or whose evidence is missing", async () => {

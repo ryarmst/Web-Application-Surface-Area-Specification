@@ -2,7 +2,10 @@
 // sends requests (ADR 0019), so a fact is verified from what is already recorded:
 //
 // - evidence: an Observation whose linked exchanges all pass its response
-//   signature, judged as WASMS-A001 judges them;
+//   signature, judged as WASMS-A001 judges them. An Observation with origin
+//   `observed` was recorded from those exchanges (an importer read its status and
+//   signature off them), so they cannot verify it: a scan's replay, a second
+//   source or a person can. Its exchanges are still checked for contradictions;
 // - corroboration: a fact recorded by two independent sources.
 //
 // verifyGraph is pure: it returns the documents to write, and the caller writes
@@ -125,6 +128,12 @@ export interface VerifyReport {
   confirmed: VerifiedFact[];
   /** Evidence-backed Observations that the evidence does not verify. */
   unverified: UnverifiedFact[];
+  /**
+   * Observations with origin `observed` whose exchanges pass: they were recorded from
+   * those exchanges, so passing shows only that nothing contradicts them. `verified`
+   * says whether they are marked verified already (by a person, a scan or corroboration).
+   */
+  selfRecorded: Array<{ id: string; doc: string; verified: boolean }>;
 }
 
 export interface VerifyResult {
@@ -139,12 +148,14 @@ export interface VerifyOptions {
 }
 
 /**
- * Marks facts verified that evidence or corroboration supports. An Observation that
- * inherits its provenance gets its own, with origin `observed` (its evidence shows it
- * was seen) and the source and confidence it inherited. Nothing is marked unverified.
+ * Marks facts verified that evidence or corroboration supports. An Observation verified
+ * by evidence that inherits its provenance gets its own, with the origin, source and
+ * confidence it inherited and the exchanges it was checked against. Observations with
+ * origin `observed` are not verified by their own exchanges (see `selfRecorded`).
+ * Nothing is marked unverified.
  */
 export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult {
-  const report: VerifyReport = { verified: [], confirmed: [], unverified: [] };
+  const report: VerifyReport = { verified: [], confirmed: [], unverified: [], selfRecorded: [] };
   const changed = new Map<string, WasmsDocument>();
   const editable = (doc: WasmsDocument): WasmsDocument => {
     let copy = changed.get(doc.id);
@@ -175,6 +186,11 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
         report.unverified.push({ id: o.id, doc: doc.id, status: failed ? "contradicted" : "undecided", detail: `exchange ${v.ref.slice(7, 19)}…: ${v.reasons.length ? v.reasons.join("; ") : v.detail}`, verified: already });
         continue;
       }
+      // Recorded from these exchanges: passing them is no independent check.
+      if (effective?.origin === "observed") {
+        report.selfRecorded.push({ id: o.id, doc: doc.id, verified: already });
+        continue;
+      }
       const by = [...new Set(verdicts.map((v) => v.by))].join(", ");
       const fact: VerifiedFact = { id: o.id, doc: doc.id, rule: "evidence", detail: `${refs.length} exchange${refs.length === 1 ? "" : "s"} pass${refs.length === 1 ? "es" : ""} its ${by} signature` };
       if (already && o.provenance) {
@@ -186,8 +202,9 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
       const target = (editable(doc) as Interaction).observations!.find((x) => x.id === o.id)!;
       if (target.provenance) target.provenance.verified = true;
       else {
-        const { evidence: _e, corroboratedBy: _c, ...inherited } = prov ?? { origin: "observed" as const, verified: false, confidence: 0.9 };
-        target.provenance = { ...inherited, origin: "observed", verified: true, evidence: refs };
+        // The origin says who asserted it (a spec, a person); the evidence is what checked it.
+        const { evidence: _e, corroboratedBy: _c, ...inherited } = prov ?? { origin: "manual" as const, verified: false, confidence: 0.9 };
+        target.provenance = { ...inherited, verified: true, evidence: refs };
       }
       report.verified.push(fact);
     }

@@ -40,6 +40,8 @@ it("imports a spec over imported traffic, verifies, and exports", async () => {
 
   expect(await run(verifyCommand, "--app", "shop", "--store", store, "--dry-run")).toBe(0);
   const dry = out[0]!;
+  // The Observations the HAR import recorded pass their exchanges, but those exchanges cannot verify them.
+  expect(out.at(-1)).toMatch(/^\d+ Observations were recorded from their own exchanges, which cannot verify them/);
   expect(dry).toMatch(/^would mark \d+ verified; 0 already verified and supported; 0 evidence-backed not verifiable$/);
   expect(await run(verifyCommand, "--app", "shop", "--store", store, "--actor", "tester")).toBe(0);
   expect(out[0]).toBe(dry.replace("would mark", "marked"));
@@ -65,10 +67,10 @@ it("verifies an application folder and exports one to stdout", async () => {
   const app = join(dir, "simple-spa");
   await cp(join(EXAMPLES, "simple-spa"), app, { recursive: true });
   expect(await run(verifyCommand, app)).toBe(0);
-  expect(out[0]).toBe("marked 3 verified; 0 already verified and supported; 0 evidence-backed not verifiable");
-  expect(out.at(-1)).toBe(`wrote 2 documents to ${app}`);
+  expect(out[0]).toBe("marked 1 verified; 0 already verified and supported; 0 evidence-backed not verifiable");
+  expect(out.at(-1)).toBe(`wrote 1 document to ${app}`);
   expect(await run(verifyCommand, app)).toBe(0);
-  expect(out[0]).toBe("marked 0 verified; 3 already verified and supported; 0 evidence-backed not verifiable");
+  expect(out[0]).toBe("marked 0 verified; 1 already verified and supported; 0 evidence-backed not verifiable");
 
   let stdout = "";
   out = [];

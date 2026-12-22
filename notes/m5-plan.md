@@ -1,6 +1,6 @@
 # M5 plan: store, changesets and importers
 
-Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **S1, S3 and S4 built** and merged on branch `m5-store` (2026-12-20); S2 and S5 not started. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **All five phases (S1 to S5) built** and merged on branch `m5-store` (2026-12-20); not yet in `main`. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
 
 ## Goal
 
@@ -63,7 +63,7 @@ Every write goes through `apply(slug, { put, delete }, meta)`. The changeset val
 
 ADR 0019 keeps request execution outside WASMS. M5 therefore verifies **offline**:
 
-- **Evidence:** an Observation whose linked exchanges all pass its response signature (the A001 check) can be marked verified.
+- **Evidence:** an Observation whose linked exchanges all pass its response signature (the A001 check) can be marked verified, unless it was recorded from those exchanges (origin `observed`).
 - **Corroboration:** a fact recorded by two independent sources (for example an import and a scan write-back) is verified.
 - **Rules:** writes from `llm` are never marked verified by their own source. A `manual` write may set `verified` directly.
 
@@ -158,11 +158,19 @@ Built 2026-12-20 on branch `claude/m5-openapi-e35fbc` (from `m5-store`). Details
   - `manual`, `explorer`, `cli` and `import`: may set `verified`.
   - `import` is open because `wasms store import` (folder import) uses it to carry models as authored. The traffic and OpenAPI importers write `verified: false` themselves.
 - **Results:**
-  - On the examples, with every verified flag cleared, verification marks all 7 evidence-backed Observations and nothing else. On the examples as they are, it gives those 7 Observations their own provenance, since until now they were verified only through their Interaction.
-  - On the shopfront capture with the spec imported over it, a dry run would mark 72 facts. For imported Observations the evidence check is weak: the importer proposed their signature from the same exchange, so what it adds is A001's contradiction checks.
+  - As built, verification marked all 7 evidence-backed Observations of the examples, and 72 facts on the shopfront capture with the spec imported over it. Most of those Observations came from traffic, so their exchanges passed by construction. See "After the S2 and S5 merge" for the change.
 - **Tests:** 5 in `@wasms/core`, 6 in `@wasms/store` (write rules and `verifyApp`), 10 in `@wasms/import` (OpenAPI) and 3 for the CLI.
   - Two S1 store tests had an `llm` changeset rename a verified Role. They now propose `verified: false`, as the rules require.
-- **Accepted by Ryan 2026-12-20:** ADR 0026 as written (the rules table, `import` left open, origin `observed` for Observations verified by evidence); the `provenance.corroboratedBy` schema field; the `x-wasms-openapi` extension for documented responses; the `yaml` dependency. The weak evidence check on importer-derived Observations stays as described above for now.
+- **Accepted by Ryan 2026-12-20:** ADR 0026 as written (the rules table, `import` left open; the origin given to Observations verified by evidence was changed after the merge); the `provenance.corroboratedBy` schema field; the `x-wasms-openapi` extension for documented responses; the `yaml` dependency. The weak evidence check on importer-derived Observations stays as described above for now.
+
+## After the S2 and S5 merge
+
+Fixes made on `m5-store` after merging S2 and S5 (2026-12-20), at Ryan's request:
+
+- **Verification no longer verifies an Observation by the exchanges it came from.** An Observation with origin `observed` was recorded from its exchanges. The HAR and Burp importers group exchanges by the same disposition test and propose the signature from the status and content type, so the check always passed. Its exchanges are still checked for contradictions, and the report lists it under `selfRecorded`. The CLI prints one line with the count. A scan's replay, a second source or a person verifies it. An Observation verified by evidence now keeps the origin it inherited (`documented`, `manual`) instead of being given `observed`. [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md) is amended to match.
+  - On the examples, evidence now verifies 2 Observations (simple-spa's manual one and soap-service's documented one). The other 5 were recorded from traffic. On the shopfront capture with the spec imported over it, a dry run marks 19 facts, all by corroboration, and reports 53 Observations as recorded from their own exchanges.
+- **Imported applications are named after the slug.** A traffic import that creates the application names it `--name`, or else the `--app` slug (for `--out`, the folder name), not the host (`127.0.0.1:8081`). The description still records the origin. OpenAPI import still uses the spec's title.
+- Two S2 tests queued `llm` writes that left documents verified, which the S5 rules refuse. They now propose `verified: false`.
 
 ## Questions for Ryan
 

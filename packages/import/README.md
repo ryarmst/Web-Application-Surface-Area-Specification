@@ -19,7 +19,7 @@ npx wasms import har capture.har --out models/shop      # write an application f
 | --- | --- |
 | `--pending` | Queue the changeset instead of applying it (store only). |
 | `--keep-static` | Also import images, fonts, stylesheets, scripts and media, which are skipped by default. |
-| `--name <name>` | Application name when the import creates the application (default: the host). |
+| `--name <name>` | Application name when the import creates the application (default: the `--app` slug, or for `--out` the folder name; the description records the host). |
 | `--actor <name>`, `--message <text>` | Recorded on the changeset. The default actor is the user name. |
 
 The command prints what it read and changed, including how many requests went to each State.
