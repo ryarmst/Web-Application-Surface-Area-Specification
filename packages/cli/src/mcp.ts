@@ -1,0 +1,80 @@
+// `wasms mcp`: lets a language model query models through the Model Context
+// Protocol (notes/m6-plan.md). Standard output is the protocol channel, so every
+// message for a person goes to standard error.
+import { stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { SqliteStore, type Store } from "@wasms/store";
+
+export const MCP_USAGE = `  wasms mcp [<folder>...] [options]       Serve models to a language model over MCP (standard input and output).
+                                          Read-only, and sends no requests to the applications
+      --store <dir>                       A store ($WASMS_STORE, then .wasms/store, when no folder is given)
+      --app <slug>                        Only this application of the store (repeatable)`;
+
+const isFile = async (path: string) => (await stat(path).catch(() => undefined))?.isFile() ?? false;
+
+export async function mcpCommand(args: string[], log: (s: string) => void = console.error): Promise<number> {
+  const folders: string[] = [];
+  const apps: string[] = [];
+  let storeDir: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const match = /^--(store|app)(?:=(.*))?$/.exec(arg);
+    if (!match && arg.startsWith("--")) {
+      log(`Unknown option ${arg}.\nUsage:\n${MCP_USAGE}`);
+      return 2;
+    }
+    if (!match) {
+      folders.push(arg);
+      continue;
+    }
+    const value = match[2] ?? args[++i];
+    if (!value) {
+      log(`--${match[1]} needs a value.\nUsage:\n${MCP_USAGE}`);
+      return 2;
+    }
+    if (match[1] === "app") apps.push(value);
+    else storeDir = value;
+  }
+  // Folders alone serve folders; a store is added only when asked for, as in wasms serve.
+  storeDir ??= folders.length ? undefined : (process.env.WASMS_STORE ?? ".wasms/store");
+  if (apps.length && !storeDir) {
+    log("--app chooses applications of a store; give --store too.");
+    return 2;
+  }
+  for (const dir of folders) {
+    if (await isFile(join(dir, "application.json"))) continue;
+    log(`${dir} is not an application folder: it holds no application.json.`);
+    return 2;
+  }
+  if (storeDir && !(await isFile(join(storeDir, "store.sqlite")))) {
+    log(`No store in ${resolve(storeDir)}. Create one with wasms store init, or name an application folder.`);
+    return 2;
+  }
+
+  // Loaded here so that the other commands do not wait for the MCP SDK.
+  const { combineSources, folderSource, serve, storeSource } = await import("@wasms/mcp");
+  let store: Store | undefined;
+  try {
+    const sources = [];
+    if (storeDir) {
+      store = await SqliteStore.open(resolve(storeDir), { create: false });
+      const held = new Set((await store.listApps()).map((a) => a.slug));
+      const missing = apps.filter((a) => !held.has(a));
+      if (missing.length) {
+        log(`The store in ${resolve(storeDir)} has no application ${missing.join(", ")}.`);
+        return 2;
+      }
+      sources.push(storeSource(store, apps));
+    }
+    if (folders.length) sources.push(folderSource(folders));
+    const source = await combineSources(sources);
+    log(`wasms mcp: serving ${(await source.list()).map((a) => a.slug).join(", ") || "no applications yet"}`);
+    await serve(source, (err) => log(`wasms mcp: ${err.message}`));
+    return 0;
+  } catch (err) {
+    log(`wasms mcp: ${(err as Error).message}`);
+    return 1;
+  } finally {
+    await store?.close();
+  }
+}

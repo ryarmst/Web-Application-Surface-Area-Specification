@@ -1,0 +1,32 @@
+{
+  "name": "@wasms/mcp",
+  "version": "0.6.0",
+  "private": true,
+  "description": "WASMS MCP server: lets a language model query application models in a store or a folder, and render requests from them.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@wasms/core": "*",
+    "@wasms/materialize": "*",
+    "@wasms/store": "*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

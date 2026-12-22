@@ -75,8 +75,8 @@ Imagine mapping `GET /orders/{orderId}` in the Acme Store:
 
 WASMS **0.6.0** is a pre-release specification—breaking changes remain allowed until **1.0** marks the first production deployment ([ADR 0004](decisions/0004-versioning.md)).
 
-- **Available today:** 0.6 JSON Schemas and controlled registries, four complete multi-protocol reference examples, `@wasms/core`, the `wasms` CLI, `@wasms/rest-transformer`, `@wasms/materialize`, the `wasms analyze` heuristics, the browser Explorer (`apps/explorer`), which edits models in the browser or, under `wasms serve`, in model folders or a store, and the store and importers: `@wasms/store` (a SQLite store with changesets, revision history, a review queue and evidence retention), `@wasms/import` (HAR, Burp XML and OpenAPI import, OpenAPI export) and offline `wasms verify`.
-- **Planned next:** an MCP server for LLMs (M6) and a Burp Montoya extension (M8). See [TODO.md](../TODO.md).
+- **Available today:** 0.6 JSON Schemas and controlled registries, four complete multi-protocol reference examples, `@wasms/core`, the `wasms` CLI, `@wasms/rest-transformer`, `@wasms/materialize`, the `wasms analyze` heuristics, the browser Explorer (`apps/explorer`), which edits models in the browser or, under `wasms serve`, in model folders or a store, and the store and importers: `@wasms/store` (a SQLite store with changesets, revision history, a review queue and evidence retention), `@wasms/import` (HAR, Burp XML and OpenAPI import, OpenAPI export) and offline `wasms verify`. `wasms mcp` lets a language model query a model ([packages/mcp](../packages/mcp/README.md)).
+- **Planned next:** the rest of LLM access (M6: writing, mapping traffic, discovery) and a Burp Montoya extension (M8). See [TODO.md](../TODO.md).
 
 ---
 

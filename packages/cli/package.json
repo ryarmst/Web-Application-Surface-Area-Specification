@@ -2,7 +2,7 @@
   "name": "@wasms/cli",
   "version": "0.6.0",
   "private": true,
-  "description": "wasms command-line tool: validate, lint, analyze, materialize, migrate, index, new-id, serve, store, evidence, import, export, verify.",
+  "description": "wasms command-line tool: validate, lint, analyze, materialize, migrate, index, new-id, serve, store, evidence, import, export, verify, mcp.",
   "type": "module",
   "bin": {
     "wasms": "./dist/cli.js"
@@ -16,6 +16,10 @@
     "@wasms/materialize": "*",
     "@wasms/store": "*",
     "@wasms/import": "*",
+    "@wasms/mcp": "*",
     "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0"
   }
 }

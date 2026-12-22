@@ -10,6 +10,8 @@ node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W0000
 
 In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used.
 
+`toRawRequest(template)` writes a template as a raw HTTP request and `toCurl(template)` as a curl command, both for a person to send. Values not known yet stay as placeholders, and `openSlots(template)` lists them. The raw request has no `Content-Length`, because filling in a placeholder changes it. Both leave out a URL fragment, which is never sent, and write a line break in a header or the URL as a space, so that a value cannot start a header of its own.
+
 ---
 
 ## The Template

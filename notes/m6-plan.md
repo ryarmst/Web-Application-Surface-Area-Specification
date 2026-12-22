@@ -1,0 +1,180 @@
+# M6 plan: LLM access
+
+Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22**; L2 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
+
+## What it is for
+
+| Use | Who drives | What WASMS provides |
+| --- | --- | --- |
+| **A. Assistant.** A person asks about an application, wants a sample request, or asks for a change to the model. | The person, in any MCP client | Queries, request rendering, small edits |
+| **B. Discovery.** An agent explores an application and builds the model from what it finds. | An agent now, the orchestrator later | Storing captured traffic, applying and checking the agent's mapping of it, a list of what is still unknown |
+| **C. New types.** Either of the above meets something the spec has no type for. | Either | A place to record it without changing the spec |
+
+## Approach
+
+**One MCP server, `wasms mcp`, serves all three uses. It never sends traffic.** Uses A and B need the same queries and the same write path, and differ in which tools the agent also holds and how much it writes.
+
+The exploration loop stays outside WASMS ([ADR 0019](../docs/decisions/0019-testing-boundary.md)). Crawling needs scope enforcement, live sessions, rate budgets and rules about destructive requests, all of which are already planned for the orchestrator. Until it exists, an agent such as Claude Code can run the loop with a browser or proxy of its own and the same MCP tools. When the orchestrator takes over, the tools do not change.
+
+### What the mapping experiment says
+
+Twelve agents mapped three applications on 2026-12-17 (`~/projects/wasms-experiments/REPORT.md`):
+
+- All twelve wrote their own script to turn captured traffic into WASMS documents, and much of their effort went into JSON details. An agent should decide how traffic maps to the model and leave writing the documents to code (see "Mapping traffic").
+- Black-box runs found 75% to 83% of the API surface and still linted clean. Runs with source access found all of it. Lint cannot show what was missed, so the model needs to record how each Interaction was found and what has not been tried.
+- Two agents changed a test user's role while probing fields. That is a control for whatever sends the requests, which is a further reason to keep the loop in the orchestrator.
+- No run needed a new protocol. The `x-` terms they used were signing functions, auth scheme types and Control types. The applications used only protocols WASMS already had, so this says little about unfamiliar ones.
+
+## Mapping traffic: the model decides, code applies and checks
+
+The M5 importer alone cannot map an application. It records GraphQL, SOAP and JSON-RPC requests as `rest` Interactions without a discriminator, so all operations on one endpoint collapse into one. It guesses path templates and Auth Schemes, leaves unknown sessions Unattributed, records a 404 that means "not yours" as `not-found`, and creates no Roles, Entities or Workflows. These need interpretation, which is the language model's job. WASMS does not call a model itself: the model is the MCP client.
+
+The work is divided so that each decision is made once and applied to every request:
+
+1. **Ingest.** Code stores every exchange as evidence, drafts what it can, and returns groups of similar requests with the points it is unsure about.
+2. **Interpret.** The agent looks at a few exchanges per group and submits **mapping decisions** as data. Examples: this endpoint is GraphQL, keyed by operation name; these two paths are one template; this session is Bob; a 404 here means denied.
+3. **Apply.** Code rebuilds the affected documents by applying the decisions to all stored exchanges. The decisions are kept with the application, so later captures are mapped the same way without a model.
+4. **Check.** Code reports what the mapping fails to explain (below). The agent revises its decisions and repeats from step 2.
+
+`wasms import` without a model keeps working and gives the draft from step 1.
+
+### Checks
+
+| Check | Catches |
+| --- | --- |
+| Every document passes the schemas and lint | Malformed output |
+| Every exchange belongs to exactly one Interaction | Missed and overlapping Interactions |
+| Every parameter, body field and non-browser header in a request is modelled, and its value fits its Shape | Partial mappings |
+| Rendering the Interaction with the Observation's values gives back the captured request | A wrong protocol, location, encoding or template |
+| An Observation's signature matches its own exchanges and none recorded with another disposition | Signatures that are too loose |
+| One Interaction holds requests with unrelated bodies or responses | Over-merging, such as one Interaction for all of GraphQL |
+| Several Interactions differ only in a value that looks like an identifier | Over-splitting |
+| Exchanges the server held back from the agent also pass | A mapping fitted to the samples it saw |
+
+The first four are errors. The rest are warnings, because an application can have good reasons for them.
+
+These checks show that a mapping explains the traffic. They do not show two other things:
+
+- **Meaning.** Names, Roles and "404 means denied" stay `inferred` and unverified. They are tested by prediction: the model says what a State should get from an Interaction, the orchestrator (or the agent, until then) sends that request, and the result confirms or contradicts it. A `scan` write can then verify the fact under ADR 0026.
+- **Completeness.** Traffic says nothing about what was never requested. `gaps` lists the leads.
+
+Passing the checks does not mark anything verified, for the reason ADR 0026 gives: a model built from an exchange agrees with it by construction.
+
+## Tools
+
+**Query (uses A and B)**
+
+| Tool | Returns |
+| --- | --- |
+| `list_apps`, `overview` | Applications; one application's Interfaces, States, counts and lint summary |
+| `find` | Interactions, Shapes, Findings and so on by text, type, path, method, tag or verification, one line each |
+| `get` | Whole documents by id, with their references named |
+| `matrix` | State by Interaction dispositions, filtered |
+| `data_flow` | Where a Shape or Entity enters and leaves |
+| `gaps` | Untested matrix cells, unverified facts, undescribed parameters, Unattributed sessions, references found in responses that no Interaction covers |
+| `render_request` | A raw HTTP request or curl command for an Interaction, State and Observation, listing the values still to fill in |
+| `get_evidence` | One exchange, with bodies cut to a size limit unless asked |
+| `check` | The check results for the application or part of it |
+| `describe_type` | The JSON Schema itself, registry terms and a short example for a document type or protocol |
+
+**Write (uses A and B)**
+
+| Tool | Does |
+| --- | --- |
+| `ingest_capture` | Stores a HAR or Burp XML file as evidence, drafts the model, and returns groups and open points |
+| `map_traffic` | Takes mapping decisions, applies them to all stored exchanges and returns the check results. `dryRun` checks without writing. |
+| `define_protocol` | Submits a protocol definition with sample mappings (see "New types") |
+| `propose_changes` | Adds, edits or deletes documents through one changeset with a message. Mints ids, fills provenance, and returns schema and lint errors in a form the agent can act on. `dryRun` checks without writing. |
+| `record_gap` | Notes something the model cannot express, or a lead not followed up |
+
+`ingest_capture` takes a file from a folder named at startup. A capture written by a browser or proxy is evidence; an exchange typed out by a model is not, and it would cost tokens to send.
+
+Results are compact text by default. `find` pages its results.
+
+## Which writes wait for review
+
+An earlier suggestion was to queue every model write. That breaks use B: a pending changeset is not in the current state, so the agent would not see its own work and `gaps` would keep listing it. It also contradicts the 2026-12-17 decision on machine writes (direct, governed by provenance, with review optional).
+
+Ryan does not want to review everything (2026-12-22). Proposed default: **a write that passes its checks is applied, and discovery runs without a person.**
+
+- **Applied directly:** new facts, and any change or deletion of unverified facts that no person wrote. An agent has to be able to merge and remove its own Interactions while it corrects a mapping.
+- **Held for review:** changing or deleting a fact that is verified or that a person wrote. The server refuses to mix these with other writes in one changeset, so the rest is not held up. An agent that sees something contradicting a verified fact records a new Observation, which needs no review.
+
+The store already refuses any `llm` write that marks a fact verified, and every changeset can be reverted. `--review all` holds every write, and `--read-only` removes the write tools.
+
+## New types
+
+Today only a person editing `schemas/` or `registry/` in this repository can create a type. The proposal:
+
+| What is new | Who can create it | Gate |
+| --- | --- | --- |
+| A **term** (Control type, semantic, auth scheme type, computed function) | Any writer, with an `x-` prefix. Works today. | None. `describe_type` lists the registered terms first. |
+| A **protocol**, which is also how a new interface type is added | An agent, as a protocol definition | Automatic checks, no review |
+| A **Shape Kind** | Spec change. Until then, `opaque` with an `x-` encoding. | As for an object type |
+| An **object type** beside Interaction, State and the rest | Spec change. An agent can draft it as a pull request to this repository: schema, registry entry, docs, example, ADR. | CI, then Ryan merges |
+
+Object types stay a spec change because every tool that reads a model depends on the set. The agent records a gap, keeps the data under `extensions`, and carries on, so discovery never stops for one.
+
+### Protocol definitions
+
+`protocol: "x-…"` validates today, but its `representation` is unchecked, its signature is the whole representation as JSON, and it cannot be rendered. A **protocol definition** is a document stored with the application that supplies the missing parts as data: a JSON Schema for the representation, the fields that form the signature, where each parameter sits in the HTTP request, and how to recognise the protocol in traffic.
+
+The process:
+
+1. **Trigger.** The checks show traffic that no existing protocol explains.
+2. **Try what exists.** JSON-RPC over HTTP, for example, is `rest` with a `discriminator` on the method name.
+3. **Draft.** The agent reads the schema of the closest protocol with `describe_type` and submits a definition with `define_protocol`, mapping some of the captured exchanges with it.
+4. **Test.** The server checks that the definition is a valid schema, that the samples pass every check above, that its signature separates operations that differ, that it does not claim traffic already explained by another protocol, and that exchanges it held back pass as well.
+5. **Use.** If it passes, it is active in that application at once, as unverified. If not, nothing is written and the agent gets the errors.
+6. **Change.** A new version must still pass for every Interaction that uses the definition.
+7. **Reuse and promotion.** A definition can be copied to another application, where it is tested again on that traffic. One that holds up in several is a candidate for the spec, which is a normal spec change.
+
+One limit: a definition is data, so it cannot decode a binary format. gRPC with protobuf bodies would need a decoder written in code first.
+
+## Safety
+
+- **Text from the application is untrusted.** A response body can contain instructions aimed at the model. Evidence bodies are returned only when asked for and are marked as captured data. The review rule above limits what a misled agent can change without a person seeing it.
+- **Secrets** stay as `$secrets` handles in rendered requests; the server never resolves them. Captured evidence is returned as stored (ADR 0022), so whoever connects a hosted model is sending it that evidence.
+- The server uses stdio, so it opens no port. `wasms serve` can run on the same store at the same time and already polls for changes made by other processes.
+
+## Phases
+
+| Phase | Delivers | Done when |
+| --- | --- | --- |
+| **L1 Read** | `wasms mcp` over stdio, the query tools except `gaps`, and `render_request` for `rest`, `document`, `graphql` and `soap` (the raw request renderer covers only the first two today) | An assistant answers a fixed set of questions about the examples correctly |
+| **L2 Write** | `propose_changes`, the review rule, and refusal of stale saves in the explorer (from `TODO.md`) | An edit made in chat appears in the explorer, and a change to a verified fact waits in Changes |
+| **L3 Mapping** | `ingest_capture`, `map_traffic`, the checks, and recognition of GraphQL, SOAP and JSON-RPC in the importer | An agent given only captures of bookhive (GraphQL) and ledgerline (SOAP) maps them with no generator script, and every exchange passes the four error checks |
+| **L4 Discovery** | `gaps`, `record_gap`, how each Interaction was found, creating an application, and a short agent guide | An agent maps one experiment application from its URL and test accounts, with no person involved, and is scored with `score/score.py` against the December runs |
+| **L5 Definitions** | Protocol definitions, with their own ADR | An application using a protocol WASMS lacks is mapped without review and re-imported without duplicates |
+
+L1 is useful alone. L3 tests mapping separately from crawling, so a bad result can be traced to one or the other. L4 is the test of use B, and its result should shape what the orchestrator is asked to build. L5 comes last because it reuses the L3 checks as its gate.
+
+## L1 as built
+
+Built 2026-12-22. Details: [packages/mcp/README.md](../packages/mcp/README.md).
+
+- `@wasms/mcp` on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`), and `wasms mcp`. It also serves application folders, so the examples can be queried without a store.
+- `materialize` already built GraphQL and SOAP requests, so rendering needed only `toRawRequest` and `toCurl` in `@wasms/materialize`.
+- `check` returns today's lint and analysis results. The mapping checks join it in L3.
+- `describe_type` takes its example from the application asked about, so there is none for a type the application does not use yet. L2 needs one for writing.
+- The question set is 16 questions in `packages/mcp/src/server.test.ts`. The tests prove that the tools return the facts each answer needs. No language model has been tested on choosing the tools itself.
+- Tried on three graphs from the mapping experiment (up to 43 Interactions, overviews under 5,000 characters) and the explorer's scale fixture (1,000 Interactions, every answer in under half a second).
+
+### Gemini's review of L1
+
+2026-12-22, `gemini/l1-mcp-review.md` (12 items). Each claim was reproduced before it was changed.
+
+- **Fixed as reported:** B1 (`get_evidence` had no overall limit), B2 (`check` skipped evidence, missed results naming a second object, and failed on a damaged suppressions file), B5 (folders were read in full to list them), B6 (`/` matched everything and a URL's host was ignored), M1 to M5.
+- **Fixed differently:**
+  - B2: evidence is compared by default, up to 1,000 exchanges, instead of only on request.
+  - B3: uses found through an Entity's fields are worded as the field's, because Entities can share a Shape.
+  - B4: a fragment is cut only outside placeholders, since `$response.body#/id` holds a `#`. The curl renderer got the same line-break rule; the review took it to be safe.
+- **M6 (commit the M5 fixes and L1 separately):** agreed, when Ryan asks for a commit.
+
+## Decisions
+
+Accepted by Ryan 2026-12-22.
+
+1. **Review rule:** hold only changes to verified facts and facts a person wrote.
+2. **Exploration loop:** left to the orchestrator, with an ordinary agent driving it until then.
+3. **New protocols:** an agent adds one when it passes the checks, without review. Object types stay a spec change that Ryan merges.

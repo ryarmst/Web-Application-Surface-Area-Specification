@@ -29,6 +29,8 @@ import {
   type ExpressionScope,
 } from "@wasms/core";
 
+export { hasBrokenLines, openSlots, toCurl, toRawRequest, type RawRequestOptions } from "./render.js";
+
 export const TEMPLATE_FORMAT = "wasms-request-template/1";
 
 // ----- output -----

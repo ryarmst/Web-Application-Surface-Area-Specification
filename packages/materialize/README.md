@@ -21,4 +21,4 @@ From the command line:
 node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
 ```
 
-For a human-readable raw request (for Burp or curl), use `@wasms/rest-transformer`.
+`toRawRequest(template)` and `toCurl(template)` write a template as text for Burp or a shell, for all four protocols; `openSlots(template)` lists the values still to supply. The explorer's composer uses `@wasms/rest-transformer`, which covers `rest` and `document`.
