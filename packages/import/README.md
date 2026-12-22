@@ -44,9 +44,9 @@ The command prints what it read and changed, including how many requests went to
 - a request with no session value is **Anonymous**;
 - a successful sign-in (a body with a user field such as `email` or `username` and a password field, or HTTP Basic) makes the session values its response issues belong to that user, who gets a Principal and a State named after them;
 - a value a response issues on any other request (session rotation) belongs to whoever sent that request;
-- a value that matches nothing goes to an **Unattributed** State, for a person to sort out.
+- a value that matches nothing goes to an **Unattributed** State, for a person to sort out. That includes a session given to a visitor without one: if the visitor signs in in a way the importer does not recognise (single sign-on, say), its later requests must not count as Anonymous. When a recognised sign-in is sent with such a session, the requests before it are Anonymous.
 
-The hashes attributed to a State are kept on it, under `extensions["x-wasms-import"].sessionHashes`, so a later capture without the sign-in (a Burp history of the same session, say) is still attributed.
+The hashes attributed to a State are kept on it, under `extensions["x-wasms-import"].sessionHashes`, so a later capture without the sign-in (a Burp history of the same session, say) is still attributed. A hash is kept on one State: when another user signs in with the same session, it moves to theirs.
 
 **Observations.** Requests are grouped by Interaction, State, disposition and status, and each group is one Observation, with `origin: observed` and `verified: false`. It holds Inputs read from the first request (values of parameters named like passwords, secrets, tokens or signatures are left out), a `response` block with the status, content type, an inline body Shape merged over every JSON response of that Interaction and status, the redirect location, and a proposed signature, and evidence links to the first and latest exchange. The disposition comes from the Interface's default signatures and its Auth Schemes' unauthenticated signature (core's `classifyExchange`), then from the status code. A redirect to a login page counts as `unauthenticated`.
 
@@ -64,7 +64,7 @@ const entries = parseHar(await readFile("capture.har", "utf8"));
 const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice" });
 ```
 
-`planImport(documents, entries, options)` does the work without touching a store or the disk. It returns the documents to write (new and changed, in full), the exchanges to store and a report, so other callers (the MCP server, the Burp extension) can apply the plan their own way. `importIntoFolder` applies it to an application folder. `parseBurpXml` reads a Burp XML export (base64 or plain items, chunked and gzip, deflate or br bodies) into HAR entries.
+`planImport(documents, entries, options)` does the work without touching a store or the disk. It returns the documents to write (new and changed, in full), the exchanges to store and a report, so other callers (the MCP server, the Burp extension) can apply the plan their own way. `importIntoFolder` applies it to an application folder. `parseBurpXml` reads a Burp XML export (base64 or plain items, chunked and gzip, deflate or br bodies) into HAR entries. A body that would decompress to more than 64 MiB is kept compressed.
 
 ## Limits
 
@@ -89,17 +89,18 @@ npx wasms export openapi --app shop --out shop.openapi.yaml  # or a folder: wasm
 - **Interactions**, one per operation:
   - `summary` becomes the name (otherwise `METHOD /path`), `description` the description, the first tag the group, and `operationId` and the success response's media type go into the representation.
   - Path, query, header and cookie parameters become parameters. Path-level and `$ref` parameters are resolved, and `Accept`, `Content-Type` and `Authorization` headers are left out, as OpenAPI says.
-  - The request body takes one media type: JSON first, then form, then multipart. Its top-level members become body parameters, as traffic import makes them. The other media types are listed under `extensions["x-wasms-openapi"].otherRequestTypes`.
+  - The request body takes one media type: JSON first, then form, then multipart. Its top-level members become body parameters, as traffic import makes them. The other media types are listed under `extensions["x-wasms-openapi"].otherRequestTypes`. A range such as `*/*` is listed there too, and the body is modelled as `application/json` when its schema is an object or an array, or else as `application/octet-stream`. Members are required only when the spec says `requestBody.required: true`, since OpenAPI's default is false.
 - **Shapes.**
   - Schemas become inline Shapes. `format: uuid`, `date-time` and `date` give `uuid` and `datetime` Shapes, `binary` a `binary` Shape, and `password` (or `writeOnly`) a string with `tracking: secret`.
   - `allOf` merges objects. A `oneOf` or `anyOf` of objects becomes one object whose members are all optional; other mixes become opaque, with a note. `nullable` and 3.1's `type: [x, "null"]` make a required member `nullable`. An optional member stays `optional`.
-  - A component schema referenced from a parameter or a request body member becomes a standalone Shape (`shapeRef`), named after the component. In responses, which live under an extension that references are not followed into, component schemas are copied inline. The exception is one that refers to itself, which stays a standalone Shape.
+  - A component schema referenced from a parameter or a request body member becomes a standalone Shape (`shapeRef`), named after the component. In responses, which live under an extension that references are not followed into, component schemas are copied inline. The exception is one that refers to itself, which stays a standalone Shape. A schema elsewhere in the document (`$defs`, say) that refers to itself becomes opaque where it repeats, with a note.
 - **Responses.** A spec has no States, so it creates no Observations. Its responses (status, description, media type, body Shape) and each operation's security are kept on the Interaction under `extensions["x-wasms-openapi"]`, and `wasms export openapi` writes them back.
 - **Auth Schemes.** Security schemes map as follows:
   - HTTP bearer and basic, OAuth 2.0 and OpenID Connect become `bearer-token`, `basic`, `oauth2` and `oidc` schemes. OAuth flows fill `oauth2.tokenEndpoint`, `authorizationEndpoint` and `grantTypes`.
   - An API key in a header or query parameter becomes `api-key`, and an API key cookie becomes `session-cookie`.
   - A scheme whose operations document a 401 gets `unauthenticatedSignature: $statusCode == 401`.
   - An Auth Scheme already in the model with the same session identifier is reused.
+  - A security requirement whose schemes all have no WASMS form (`mutualTLS`, say) is left out, with a note. It is never recorded as anonymous access.
 
 **Over a model built from traffic, and re-import.** An operation whose signature matches an Interaction already on the Target Scope ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)) does not create one:
 
@@ -112,10 +113,10 @@ Importing the same spec twice changes nothing. On the shopfront capture, the spe
 
 - Each `rest` Interaction becomes an OpenAPI 3.1 operation. Body parameters are rebuilt into a request body schema from their body paths.
 - Responses are the documented ones, plus a response for each status only the Observations show, with the Observations' body Shape.
-- Security comes from the operation's recorded security, or else the Interface's Auth Schemes. It is optional (`{}`) when an anonymous State was allowed.
+- Security comes from the operation's recorded security, or else the Interface's Auth Schemes. It is optional (`{}`) when an anonymous State was allowed. A recorded requirement that names only Auth Schemes with no OpenAPI form is left out and reported, since `{}` would mean anonymous access.
 - Standalone Shapes become `components/schemas`.
 - The Target Scope with most operations gives `servers`; paths on other Target Scopes get their own `servers`.
-- The report lists what is left out: `document`, `graphql`, `soap` and `websocket` Interactions, a second Interaction on the same method and path (WASMS tells them apart by discriminator or request type), discriminators, Auth Scheme types with no OpenAPI form, and the States, Principals, Roles, Findings, Workflows, Entities and Observations OpenAPI has no place for.
+- The report lists what is left out: `document`, `graphql`, `soap` and `websocket` Interactions, a second Interaction on the same method and path (WASMS tells them apart by discriminator or request type), discriminators, Auth Scheme types with no OpenAPI form, and the States, Principals, Roles, Findings, Workflows, Entities, Controls, Contexts and Observations OpenAPI has no place for.
 
 A spec imported and exported comes back with the same operations, parameters, request bodies, responses and security. The YAML test spec `test/fixtures/bookshop.openapi.yaml` checks this, and importing the export gives the same Interactions again. Lost on the way:
 

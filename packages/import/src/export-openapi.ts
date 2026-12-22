@@ -221,12 +221,15 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
     let requestBody: Json | undefined;
     if (bodyParams.length) {
       const type = rep.requestContentType ?? "application/json";
-      const whole = bodyParams.find((b) => !b.bodyPath || b.bodyPath === "/");
+      // Without a bodyPath a parameter is the whole body, except among form fields, where its name is the field.
+      const isWhole = (b: HttpParameter) => (b.bodyPath ? b.bodyPath === "/" : bodyParams.length === 1 || /json/.test(type));
+      const whole = bodyParams.find(isWhole);
       let schema: Json;
       if (whole && bodyParams.length === 1) schema = position(whole);
       else {
+        if (whole) leave("its whole-body parameter is left out, since other parameters describe the body's members", interaction.id, interaction.name);
         schema = { type: "object", properties: {} };
-        for (const b of bodyParams) {
+        for (const b of bodyParams.filter((x) => !isWhole(x))) {
           const keys = (b.bodyPath ?? b.name).replace(/^\//, "").split("/").map((k) => k.replace(/~1/g, "/").replace(/~0/g, "~"));
           let at = schema;
           keys.forEach((k, i) => {
@@ -236,7 +239,7 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
               if (b.description && !s.description) s = { ...s, description: b.description };
               if (b.presence === "nullable") s = nullable(s);
               props[k] = s;
-              if (b.presence === undefined || b.presence === "required" || b.presence === "nullable") at.required = [...((at.required as string[] | undefined) ?? []), k];
+              if (b.presence === undefined || b.presence === "required" || b.presence === "nullable") at.required = [...new Set([...((at.required as string[] | undefined) ?? []), k])];
             } else at = (props[k] ??= { type: "object", properties: {} }) as Json;
           });
         }
@@ -267,7 +270,13 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
     // Security: the operation's own, or the Interface's schemes; an Observation of an anonymous State that was allowed makes it optional.
     const iface = graph.interfaceOf(interaction) as Interface | undefined;
     let security: Json[] | undefined;
-    if (ext.security) security = ext.security.map((alt) => Object.fromEntries(alt.map(schemeName).filter((n): n is string => !!n).map((n) => [n, []])));
+    if (ext.security) {
+      // {} means anonymous access, so an alternative none of whose schemes can be written is left out instead.
+      const alternatives = ext.security.map((alt) => ({ open: !alt.length, names: alt.map(schemeName).filter((n): n is string => !!n) }));
+      const kept = alternatives.filter((a) => a.open || a.names.length);
+      if (kept.length < alternatives.length) leave("a security requirement names only Auth Schemes that are gone or have no OpenAPI form; the operation is written without it", interaction.id, interaction.name);
+      if (kept.length || !alternatives.length) security = kept.map((a) => Object.fromEntries(a.names.map((n) => [n, []])));
+    }
     else if (iface?.authSchemeRefs?.length) {
       security = iface.authSchemeRefs.map(schemeName).filter((n): n is string => !!n).map((n) => ({ [n]: [] }));
       if ((interaction.observations ?? []).some((o) => anonymousStates.has(o.stateRef) && o.disposition === "allowed")) security.push({});
@@ -275,6 +284,7 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
     }
 
     let operationId = rep.operationId ?? interaction.name.replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : "")).replace(/^./, (c) => c.toLowerCase());
+    operationId ||= interaction.id; // a name without Latin letters or digits
     const base0 = operationId;
     for (let n = 2; operationIds.has(operationId); n++) operationId = `${base0}${n}`;
     operationIds.add(operationId);
@@ -301,6 +311,8 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
     [graph.findings.length, "Findings"],
     [graph.workflows.length, "Workflows"],
     [graph.entities.length, "Entities"],
+    [graph.controls.length, "Controls"],
+    [graph.contexts.length, "Contexts"],
     [rest.reduce((n, i) => n + (i.observations?.length ?? 0), 0), "Observations (only their statuses and body Shapes are kept, as responses)"],
   ];
   for (const [n, what] of counts) if (n) leave(`${n} ${what}: OpenAPI has no place for them`);

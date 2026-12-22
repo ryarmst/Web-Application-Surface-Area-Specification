@@ -1,11 +1,11 @@
 // `wasms verify`: offline verification (notes/m5-plan.md, phase S5). Evidence-backed
 // Observations whose exchanges pass their signature, and facts two independent
 // sources recorded, are marked verified: as one changeset in a store, or in a folder.
-import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { Graph, verifyGraph, type VerifyReport } from "@wasms/core";
 import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { SqliteStore, StoreError, verifyApp } from "@wasms/store";
+import { defaultActor } from "./actor.js";
 
 export const VERIFY_USAGE = `  wasms verify <folder> | --app <slug> [--store <dir>] [options]
                                           Mark facts verified that stored evidence or a second, independent
@@ -46,6 +46,7 @@ export async function verifyCommand(args: string[], log: (s: string) => void = c
     return 2;
   }
   const dryRun = flags.has("--dry-run");
+  const actor = text("--actor") ?? defaultActor();
   if (positional.length) {
     if (flags.has("--pending")) {
       log("--pending needs a store; a folder has no review queue.");
@@ -57,12 +58,12 @@ export async function verifyCommand(args: string[], log: (s: string) => void = c
       log(`${dir} holds no application.json.`);
       return 1;
     }
+    const exchanges = await loadEvidence(dir, problems);
     const all = [...problems, ...graph.problems];
     if (all.length) {
       for (const p of all) log(`${dir}: ${p.source ?? ""} ${p.message}`);
       return 1;
     }
-    const exchanges = await loadEvidence(dir);
     const { documents, report } = verifyGraph(graph, { exchanges });
     printReport(report, dryRun, log);
     if (dryRun || !documents.length) return 0;
@@ -77,7 +78,7 @@ export async function verifyCommand(args: string[], log: (s: string) => void = c
       const result = await verifyApp(store, slug!, {
         dryRun,
         pending: flags.has("--pending"),
-        meta: { source: "cli", tool: "wasms verify", actor: text("--actor") ?? userInfo().username, ...(text("--message") && { message: text("--message") }) },
+        meta: { source: "cli", tool: "wasms verify", ...(actor && { actor }), ...(text("--message") && { message: text("--message") }) },
       });
       printReport(result.report, dryRun, log);
       if (result.changeset) log(`changeset ${result.changeset.id} ${result.changeset.status}, ${result.changeset.counts.put} written`);

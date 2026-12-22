@@ -163,6 +163,7 @@ test("the review queue lists pending changesets with diffs, and rejects one", as
   await expect(detail.locator(".tag", { hasText: "conflict" })).toBeVisible();
   await detail.getByRole("button", { name: "Reject" }).click();
   await expect(view.locator("tbody tr")).toHaveCount(1);
+  await expect(changes.locator(".tab-count")).toHaveText("1");
   expect((await withStore((s) => s.listChangesets("simple-spa"))).find((c) => c.id === scan)?.status).toBe("rejected");
 });
 
@@ -195,6 +196,10 @@ test("a pending HAR import is reviewed and accepted, bringing its Interactions i
   await expect(detail).toContainText("wasms import har");
   await expect(detail.locator(".change-item")).not.toHaveCount(0);
   await expect(detail.locator(".tag.change-added").first()).toBeVisible();
+  // With many documents, a diff is worked out when its document is opened.
+  await expect(detail.locator(".json-diff")).toHaveCount(0);
+  await detail.locator(".change-item summary .tag").first().click();
+  await expect(detail.locator(".json-diff")).toHaveCount(1);
   await detail.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(page.locator(".statusbar")).toContainText("32 interactions");
   await expect(view.getByText("Nothing is waiting for review.")).toBeVisible();
@@ -211,4 +216,5 @@ test("a write by another program reloads the application and the queue", async (
   });
   await expect(view.locator("tbody tr")).toHaveCount(1);
   await expect(view.locator("tbody tr")).toContainText("From the CLI");
+  await expect(page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: /Changes/ }).locator(".tab-count")).toHaveText("1");
 });

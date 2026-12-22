@@ -182,12 +182,29 @@ Plan written 2026-12-22, after all five phases were merged on `m5-store`.
 - [x] Run the full check and Playwright on the final tree.
 - [x] Fast-forward `main` to `m5-store` locally.
 - [x] Remove the merged session worktrees and local branches.
-- [ ] **Ryan:** push `main` (CI runs, and GitHub Pages redeploys the explorer), and delete the merged branches on GitHub (`explorer-workbench`, `fix-0.6.1`, `wasms-0.6`, `wasms-engine-integration`).
+- [x] Push `main` (CI and the GitHub Pages deploy passed), and delete the merged branches on GitHub (`explorer-workbench`, `fix-0.6.1`, `wasms-0.6`, `wasms-engine-integration`).
 
 **Left open, moved to `TODO.md`:**
 - Refuse stale saves. Explorer saves are last-write-wins, though each change records its base revision. The store could take expected revisions and refuse with a conflict, as accept and revert already do. It matters little while the explorer reloads within a second of another program's write. It needs the explorer to keep each document's revision and offer "save anyway".
 - Let `createApp` hold a changeset pending, so a pending import into a new application does not need the importer's workaround (S4).
 - Reverting a purge changeset restores references whose files may already be deleted (S3 limit).
+
+## Gemini's review of M5
+
+Reviewed 2026-12-22 (`gemini/m5-review.md`, 18 items). Each point was checked against the code, and the bugs reproduced with failing tests before they were fixed. The CHANGELOG lists the fixes. The checks also found three things the review did not:
+
+- The OpenAPI importer, like the exporter, turned an unmappable security requirement into anonymous access.
+- A request body that is not an object (an array, say) was written with `bodyPath: ""`, which the schema refuses, so the whole import failed. It now has no `bodyPath`, which means the whole body.
+- A `wireRef` added to a stored exchange was lost from the database too, so a purge would have deleted its wire record.
+
+Not adopted, or adopted differently:
+
+- **`M5-B3` (an exchange that fails the Interface's own default signature should count as a contradiction):** declined. It is not a regression: the rule has worked this way since E4, and `docs/analysis-rules.md` says so. A default signature describes the usual response, so a 204 under an `allowed` default of 200 is not evidence against `allowed`, and `WASMS-A001` reports with high confidence. Verification leaves such an Observation unverified, and its report now names the signature that did not match.
+- **`M5-B8` (sessions given before sign-in):** adopted, with one addition: when a recognised sign-in is sent with such a session, the earlier requests are Anonymous rather than Unattributed.
+- **`M5-B7` (partly mappable requirements):** an alternative that combines a mappable and an unmappable scheme keeps the mappable one.
+- **`M5-M4` item 1 (Accept should leave the changeset as Reject does):** declined. The accepted changeset stays open to show the result and offer Revert, and a Playwright test covers it.
+- **`M5-M5` (redact secrets inside nested inputs):** declined. Evidence holds the same values as captured ([ADR 0022](../docs/decisions/0022-evidence-redaction-optional.md)), and Ryan does not want more redaction.
+- **`M5-P1`, paging the document list:** only the diffs are deferred; the rows are cheap.
 
 ## Questions for Ryan (settled)
 

@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Graph, interactionSignature, lintGraph, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
+import { Graph, interactionSignature, lintGraph, validateDocument, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
 import { loadEvidence, loadFolder } from "@wasms/core/node";
 import { SqliteStore, type Store } from "@wasms/store";
-import { EXTENSION, ImportError, importIntoFolder, importIntoStore, mergeShapes, parseBurpXml, parseHar, planImport, rawToHarEntry, shapeOfValue, type ImportPlan } from "./index.js";
+import { EXTENSION, ImportError, MAX_DECODED_BODY, importIntoFolder, importIntoStore, mergeShapes, parseBurpXml, parseHar, planImport, rawToHarEntry, shapeOfValue, type ImportPlan } from "./index.js";
 
 const FIXTURES = fileURLToPath(new URL("../test/fixtures/", import.meta.url));
 const fixture = (name: string) => readFile(join(FIXTURES, name), "utf8");
@@ -281,5 +281,100 @@ describe("applying an import", () => {
     const next = await importIntoFolder(out, await revisit(), { format: "har" });
     expect(next.report.observations.updated).toBeGreaterThan(0);
     expect((await loadEvidence(out)).size).toBe(59 + 11);
+  });
+});
+
+describe("hostile and malformed captures", () => {
+  const raw = (head: string, body = Buffer.alloc(0)) => Buffer.concat([Buffer.from(`${head}\r\n\r\n`), body]);
+  const base = { protocol: "https", host: "h.test" };
+
+  it("stop at a malformed chunk size", () => {
+    for (const size of ["-6", "-4", "zz", ""]) {
+      const entry = rawToHarEntry(raw("GET / HTTP/1.1"), raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked", Buffer.from(`3\r\nabc\r\n${size}\r\nrest\r\n`)), base);
+      expect(entry.response?.content?.text, size).toBe("abc");
+    }
+  });
+
+  it("keep a compressed body that decodes to too much as it was sent", () => {
+    const bomb = gzipSync(Buffer.alloc(MAX_DECODED_BODY + 1));
+    const entry = rawToHarEntry(raw("GET / HTTP/1.1"), raw("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: application/octet-stream", bomb), base);
+    expect(entry.response?.bodySize).toBe(bomb.length);
+  });
+
+  it("read cookies without a name, and skip requests whose URL cannot be read", async () => {
+    const entry = rawToHarEntry(raw("GET / HTTP/1.1"), raw("HTTP/1.1 200 OK\r\nSet-Cookie: justavalue; HttpOnly"), base);
+    expect(entry.response?.cookies).toEqual([{ name: "", value: "justavalue", httpOnly: true }]);
+    const item = (url: string, request: string) => `<item><url>${url}</url><host>h.test</host><port>443</port><protocol>https</protocol><request base64="false">${request}</request></item>`;
+    const entries = parseBurpXml(`<items>${item("https://h.test/ok", "GET /ok HTTP/1.1")}${item("http://[", "GET http://[ HTTP/1.1")}</items>`);
+    const plan = await planImport([], entries, { format: "burp" });
+    expect(plan.report).toMatchObject({ imported: 1, skipped: { other: 1 } });
+  });
+
+  it("leave out content types that are not media types", async () => {
+    const entry = (path: string, type: string, body?: string): HarEntry => ({
+      startedDateTime: "2026-12-20T10:00:00.000Z",
+      request: { method: body ? "POST" : "GET", url: `https://odd.test/api${path}`, headers: [{ name: "Content-Type", value: type }], ...(body ? { postData: { mimeType: type, text: body } } : {}) },
+      response: { status: 200, headers: [{ name: "Content-Type", value: type }], content: { mimeType: type, text: "{}" } },
+    });
+    const plan = await planImport([], [entry("/a", "utf-8"), entry("/b", "*/*"), entry("/c", "json", '{"a":1}')], { format: "har" });
+    expect(plan.documents.flatMap((d) => validateDocument(d).errors)).toEqual([]);
+    expect(interactions(plan.documents)).toHaveLength(3);
+    expect(JSON.stringify(plan.documents)).not.toMatch(/"(responseContentType|contentType)"/);
+    // A JSON body still needs its media type.
+    expect(named<Interaction>(plan.documents, "POST /api/c")!.representation).toMatchObject({ requestContentType: "application/json" });
+  });
+});
+
+describe("sessions that begin before sign-in", () => {
+  const SID = "sid-000000000001";
+  const JSON_TYPE = { name: "Content-Type", value: "application/json" };
+  let second = 0;
+  const entry = (method: string, path: string, options: { cookie?: string; sets?: string; status?: number; body?: string } = {}): HarEntry => ({
+    startedDateTime: new Date(Date.UTC(2026, 11, 20, 10, 0, second++)).toISOString(),
+    request: {
+      method,
+      url: `https://pre.test${path}`,
+      headers: [...(options.cookie ? [{ name: "Cookie", value: `PHPSESSID=${options.cookie}` }] : []), ...(options.body ? [JSON_TYPE] : [])],
+      ...(options.body ? { postData: { mimeType: "application/json", text: options.body } } : {}),
+    },
+    response: { status: options.status ?? 200, headers: [JSON_TYPE, ...(options.sets ? [{ name: "Set-Cookie", value: `PHPSESSID=${options.sets}; HttpOnly` }] : [])], content: { mimeType: "application/json", text: "{}" } },
+  });
+  const hashesOf = (docs: WasmsDocument[], name: string) => (states(docs).find((s) => s.name === name)?.extensions?.[EXTENSION] as { sessionHashes?: string[] } | undefined)?.sessionHashes ?? [];
+  const login = (user: string) => JSON.stringify({ username: user, password: "pw" });
+
+  it("a session kept across sign-in belongs to the user from then on, and to Anonymous before", async () => {
+    const entries = [
+      entry("GET", "/api/start", { sets: SID }),
+      entry("GET", "/api/catalog", { cookie: SID }),
+      entry("POST", "/api/login", { cookie: SID, status: 302, body: login("alice") }),
+      entry("GET", "/api/me", { cookie: SID }),
+    ];
+    const plan = await planImport([], entries, { format: "har" });
+    expect(plan.report.byState).toEqual({ Anonymous: 3, alice: 1 });
+    expect(hashesOf(plan.documents, "Anonymous")).toEqual([]);
+    expect(hashesOf(plan.documents, "alice")).toHaveLength(1);
+    const later = await planImport(plan.documents, [entry("GET", "/api/me", { cookie: SID })], { format: "har" });
+    expect(later.report.byState).toEqual({ alice: 1 });
+  });
+
+  it("a session whose sign-in is not recognised is Unattributed, never Anonymous", async () => {
+    const entries = [
+      entry("GET", "/api/start", { sets: SID }),
+      entry("GET", "/api/sso/callback", { cookie: SID, sets: "sid-000000000002" }),
+      entry("GET", "/api/me", { cookie: "sid-000000000002" }),
+    ];
+    const plan = await planImport([], entries, { format: "har" });
+    expect(plan.report.byState).toEqual({ Anonymous: 1, Unattributed: 2 });
+    expect(hashesOf(plan.documents, "Anonymous")).toEqual([]);
+  });
+
+  it("a session taken over by another sign-in is kept for one user only", async () => {
+    const first = await planImport([], [entry("GET", "/api/start", { sets: SID }), entry("POST", "/api/login", { cookie: SID, status: 302, body: login("alice") }), entry("GET", "/api/me", { cookie: SID })], { format: "har" });
+    const docs = first.documents;
+    const second = await planImport(docs, [entry("POST", "/api/login", { cookie: SID, status: 302, body: login("bob") }), entry("GET", "/api/me", { cookie: SID })], { format: "har" });
+    const merged = after(docs, second);
+    expect(second.report.byState).toEqual({ alice: 1, bob: 1 });
+    expect(hashesOf(merged, "alice")).toEqual([]);
+    expect(hashesOf(merged, "bob")).toHaveLength(1);
   });
 });

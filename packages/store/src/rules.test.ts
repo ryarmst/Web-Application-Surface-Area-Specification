@@ -119,3 +119,29 @@ describe("verifyApp", () => {
     await refused(verifyApp(store, "soap", { meta: { source: "llm", actor: "model" } }));
   });
 });
+
+describe("what counts as a fact", () => {
+  const verified = (extra: object) => ({ ...shape(S1, true), ...extra }) as unknown as WasmsDocument;
+
+  it("an llm write cannot change examples or extensions of a verified document behind an id member", () => {
+    for (const key of ["examples", "extensions"]) {
+      const value = (id: string) => (key === "examples" ? { examples: [{ id }] } : { extensions: { "x-test": { id } } });
+      expect(checkWriteRules("llm", verified(value("1")), verified(value("2"))).map((v) => v.id), key).toEqual([S1]);
+      expect(checkWriteRules("llm", verified(value("1")), verified(value("1"))), key).toEqual([]);
+    }
+  });
+
+  it("an external test is part of its document, not a fact of its own", () => {
+    const linked = verified({ externalTests: [{ system: "http-engine", id: "check-1" }] });
+    // A scan may link a test to a verified document.
+    expect(checkWriteRules("scan", verified({}), linked)).toEqual([]);
+    expect(checkWriteRules("llm", verified({}), linked).map((v) => v.id)).toEqual([S1]);
+  });
+
+  it("apply to reverts", async () => {
+    await write("manual", shape(S1, true));
+    const { changeset } = await write("manual", shape(S1, false, "Renamed"));
+    await refused(store.revertChangeset(changeset!.id, { source: "llm" }));
+    expect((await store.revertChangeset(changeset!.id, { source: "manual" })).changeset).toBeDefined();
+  });
+});

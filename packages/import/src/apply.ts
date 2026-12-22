@@ -1,7 +1,7 @@
 // Applies an import plan: to a store as one `import` changeset, or to a plain
 // application folder when there is no store.
 import { readFile, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Graph, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
 import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
@@ -87,12 +87,12 @@ export async function importIntoFolder(dir: string, entries: HarEntry[], options
   let evidence = new Map<string, Exchange>();
   if (exists) {
     const { graph, problems } = await loadFolder(dir);
+    evidence = await loadEvidence(dir, problems);
     const all = [...problems, ...graph.problems];
     if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
     existing = graph.all();
-    evidence = await loadEvidence(dir);
   }
-  const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(dir) });
+  const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(resolve(dir)) });
   if (!plan.documents.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
   const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
@@ -146,7 +146,7 @@ export async function importOpenApiIntoStore(store: Store, slug: string, spec: O
 /** Imports an OpenAPI document into an application folder, creating it when it does not exist. */
 export async function importOpenApiIntoFolder(dir: string, spec: OpenApiDocument, options: OpenApiImportOptions & { slug?: string } = {}): Promise<{ report: OpenApiReport; written: string[] }> {
   const existing = await readModel(dir);
-  const plan = planOpenApi(existing, spec, { ...options, slug: options.slug ?? basename(dir) });
+  const plan = planOpenApi(existing, spec, { ...options, slug: options.slug ?? basename(resolve(dir)) });
   if (!plan.documents.length) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
   const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);

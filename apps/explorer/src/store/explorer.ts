@@ -64,6 +64,13 @@ export interface ChangeEvent {
   evidence?: string[];
 }
 
+/** The open application with the pending count of a newer summary (the badge on Changes). The rest follows its reload. */
+function withPending(app: LoadedApp, summary: AppSummary): LoadedApp {
+  const { pending } = summary.counts;
+  if (pending === app.summary.counts.pending) return app;
+  return { ...app, summary: { ...app.summary, counts: { ...app.summary.counts, pending } } };
+}
+
 export interface ExplorerState {
   workspace: Workspace;
   apps: AppSummary[];
@@ -247,7 +254,9 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
       async refreshApps() {
         set({ appsStatus: "loading" });
         const apps = await workspace.listApps();
-        set({ apps, appsStatus: "ready" });
+        const app = get().app;
+        const summary = apps.find((a) => a.slug === app?.summary.slug && a.backend === app.summary.backend);
+        set({ apps, appsStatus: "ready", ...(app && summary && { app: withPending(app, summary) }) });
         return apps;
       },
 
@@ -656,7 +665,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           // The Applications list follows this application's counts and name without rescanning the workspace.
           const apps = get().apps.map((a) => (a.slug === read.summary.slug ? read.summary : a));
           if (!upsert.length && !remove.length && !added.length && !dropped.length && !conflicts.length && !problemsChanged && read.summary.name === current.summary.name) {
-            set({ apps });
+            // A changeset queued or resolved elsewhere changes the counts and nothing else.
+            set({ apps, app: withPending(current, read.summary) });
             return;
           }
           // Undo steps that touch reloaded documents would bring back what another program replaced.

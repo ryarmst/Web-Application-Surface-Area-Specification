@@ -102,6 +102,7 @@ function PaletteDialog() {
     }
     const views = [
       ...(slug ? VIEW_TABS.map((t) => ({ label: `Go to ${t.label}`, hint: `g ${t.key}`, href: appHref(slug, t.view, [], { sel }) })) : []),
+      ...(slug && app?.summary.slug === slug && app.backend.listChangesets ? [{ label: "Go to Changes", hint: "", href: appHref(slug, "changes", [], { sel }) }] : []),
       { label: "Go to Applications", hint: "g a", href: "#/apps" },
       { label: "Go to Glossary", hint: "g l", href: formatRoute({ page: "glossary", query: sel ? { sel } : {} }) },
     ];

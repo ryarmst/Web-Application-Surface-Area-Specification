@@ -294,3 +294,47 @@ describe("retention policy", () => {
     expect(marked.get("obs_1")).toEqual(new Set([h(2), h(3)]));
   });
 });
+
+describe("putting an exchange again", () => {
+  it("keeps a pin and a wire reference added later, per application", async () => {
+    await importFolder(store, join(EXAMPLES, "graphql-api"), { slug: "other" });
+    const e = await exchange(1, "{}");
+    const wire = `sha256:${"b".repeat(64)}`;
+    await store.putExchange("app", e);
+    await store.putExchange("other", e);
+    await store.putWire("app", { $schema: "https://wasms.dev/schemas/0.6/evidence/wire.json", hash: wire, protocol: "http/1.1" } as never);
+    await store.putExchange("app", { ...e, pinned: true, wireRef: wire });
+    expect(await store.getExchange("app", e.hash)).toMatchObject({ pinned: true, wireRef: wire });
+    expect(await store.getExchange("other", e.hash)).toEqual(e);
+    // Putting it once more without them takes nothing away.
+    await store.putExchange("app", e);
+    expect(await store.getExchange("app", e.hash)).toMatchObject({ pinned: true, wireRef: wire });
+    await store.purgeEvidence({ app: "app" });
+    expect(await store.listEvidence("app")).toContain(e.hash);
+    expect(await store.getWire("app", wire)).toBeDefined();
+  });
+});
+
+describe("a purge and concurrent writes", () => {
+  it("keeps an exchange that was pinned or referenced while the purge was planned", async () => {
+    const pinned = await exchange(1, "{\"a\":1}");
+    const cited = await exchange(2, "{\"a\":2}");
+    const loose = await exchange(3, "{\"a\":3}");
+    for (const e of [pinned, cited, loose]) await store.putExchange("app", e);
+    const internals = store as unknown as { planPurge(slug: string): Promise<unknown> };
+    const plan = internals.planPurge.bind(store);
+    internals.planPurge = async (slug) => {
+      const planned = await plan(slug);
+      await store.putExchange("app", { ...pinned, pinned: true });
+      await sample([cited.hash]);
+      return planned;
+    };
+    const report = await store.purgeEvidence({ app: "app" });
+    expect(report.apps[0]!.exchanges).toContain(loose.hash);
+    expect(report.apps[0]!.exchanges).not.toContain(pinned.hash);
+    expect(report.apps[0]!.exchanges).not.toContain(cited.hash);
+    expect(await store.getExchange("app", pinned.hash)).toBeDefined();
+    expect(await store.getExchange("app", cited.hash)).toBeDefined();
+    expect(await store.getExchange("app", loose.hash)).toBeUndefined();
+  });
+});

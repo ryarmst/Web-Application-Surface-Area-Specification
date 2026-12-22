@@ -266,3 +266,50 @@ describe("evidence and applications", () => {
     await expect(store.listDocuments("soap-service")).rejects.toMatchObject({ code: "not-found" });
   });
 });
+
+describe("reverts that would break an application", () => {
+  it("refuses to revert the changeset that created the application", async () => {
+    const { changeset } = await importFolder(store, join(EXAMPLES, "soap-service"));
+    await expect(store.revertChangeset(changeset!.id, CLI)).rejects.toMatchObject({ code: "invalid", message: expect.stringMatching(/created the application/) });
+    // Nor when later changes make it a forced revert.
+    const app = await first("soap-service", "application");
+    await store.apply("soap-service", { put: [{ ...app, name: "Renamed" }] }, CLI);
+    await expect(store.revertChangeset(changeset!.id, CLI, { force: true })).rejects.toMatchObject({ code: "invalid" });
+    expect((await store.getChangeset(changeset!.id))!.changeset.status).toBe("applied");
+    expect((await first("soap-service", "application")).name).toBe("Renamed");
+  });
+});
+
+describe("keeping a folder and the store in line", () => {
+  it("a clean export removes the folders of types the application no longer has, and stale suppressions", async () => {
+    await importFolder(store, join(EXAMPLES, "simple-spa"));
+    await store.setSuppressions("simple-spa", [{ key: "k", rule: "WASMS-A006", reason: "accepted" }]);
+    const out = join(dir, "out");
+    await exportFolder(store, "simple-spa", out);
+    await writeFile(join(out, "README.md"), "mine\n");
+    const findings = (await store.listDocuments("simple-spa")).filter((d) => typeOfId(d.document.id) === "finding").map((d) => d.document.id);
+    expect(findings.length).toBeGreaterThan(0);
+    await store.apply("simple-spa", { delete: findings }, CLI);
+    await store.setSuppressions("simple-spa", []);
+    await exportFolder(store, "simple-spa", out, { clean: true });
+    const files = await filesUnder(out);
+    expect(files.filter((f) => f.startsWith("findings/") || f.startsWith(".wasms/"))).toEqual([]);
+    expect(files).toContain("README.md");
+  });
+
+  it("an update takes suppressions away with the folder's file, and leaves them alone when it is refused", async () => {
+    const src = join(dir, "src");
+    await cp(join(EXAMPLES, "simple-spa"), src, { recursive: true });
+    await importFolder(store, src);
+    const suppressions = [{ key: "k", rule: "WASMS-A006", reason: "accepted" }];
+    await store.setSuppressions("src", suppressions);
+    const roleFile = join(src, "roles", (await readdir(join(src, "roles")))[0]!);
+    const role = await readFile(roleFile, "utf8");
+    await writeFile(roleFile, JSON.stringify({ ...JSON.parse(role), name: 5 }));
+    await expect(importFolder(store, src, { update: true })).rejects.toMatchObject({ code: "invalid" });
+    expect(await store.getSuppressions("src")).toEqual(suppressions);
+    await writeFile(roleFile, role);
+    await importFolder(store, src, { update: true });
+    expect(await store.getSuppressions("src")).toEqual([]);
+  });
+});

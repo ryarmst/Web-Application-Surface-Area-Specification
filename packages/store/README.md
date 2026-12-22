@@ -50,12 +50,12 @@ await store.close();
 
 - **`apply`** validates every document against its schema and writes all of them or none. Documents that match the current state are skipped, and a write that changes nothing records no changeset.
 - **Pending changesets** wait in the review queue. `acceptChangeset` refuses one whose documents changed after it was made, and lists the conflicts. `{ force: true }` applies it anyway.
-- **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced.
+- **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced. The changeset that created the application cannot be reverted; delete the application instead.
 - **The Application document** cannot be deleted, and an application holds exactly one.
 - Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.
 - **`history(slug, id)`** lists a document's applied revisions, newest first, with each changeset's source, actor, tool, message and status (`reverted` once undone). **`documentAt(slug, id, revision)`** reads one revision (null for a deletion or revision 0).
 - **`getSetting(name)` and `setSetting(name, value)`** keep store-wide JSON settings outside the model (store schema 3), as `.wasms/settings/` does for a folder workspace.
-- **Provenance write rules** (`checkWriteRules`, [ADR 0026](../../docs/decisions/0026-offline-verification-and-write-rules.md)) apply to every document `apply` and `createApp` write, by the changeset's source. An `llm` write is refused when a fact it creates or changes is verified, whether by its own flag or one it inherits. A `scan` write may verify facts recorded before it, but not facts it creates. `manual`, `explorer`, `cli` and `import` writes may set `verified`.
+- **Provenance write rules** (`checkWriteRules`, [ADR 0026](../../docs/decisions/0026-offline-verification-and-write-rules.md)) apply to every document `apply`, `createApp` and `revertChangeset` write, by the changeset's source. An `llm` write is refused when a fact it creates or changes is verified, whether by its own flag or one it inherits. A `scan` write may verify facts recorded before it, but not facts it creates. `manual`, `explorer`, `cli` and `import` writes may set `verified`.
 - **`verifyApp(store, slug, { dryRun?, pending?, meta? })`**, behind `wasms verify --app`, runs core's offline verification on the application's documents and stored exchanges, and writes what it marks as one changeset (source `cli`, tool `wasms verify`).
 
 ## Evidence and retention

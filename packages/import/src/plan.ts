@@ -164,9 +164,10 @@ function responseCookies(entry: HarEntry): IssuedCookie[] {
         .map((h) => {
           const [pair = "", ...attrs] = h.value.split(";").map((s) => s.trim());
           const expires = attrs.find((a) => /^expires=/i.test(a))?.slice(8);
+          const eq = pair.indexOf("=");
           return {
-            name: pair.slice(0, pair.indexOf("=")).trim(),
-            value: pair.slice(pair.indexOf("=") + 1).trim(),
+            name: pair.slice(0, Math.max(eq, 0)).trim(), // no "=": a cookie without a name
+            value: pair.slice(eq + 1).trim(),
             httpOnly: attrs.some((a) => a.toLowerCase() === "httponly"),
             ...(expires && !Number.isNaN(Date.parse(expires)) ? { expires: new Date(expires).toISOString() } : {}),
           };
@@ -372,12 +373,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   // ----- 4. attribute each request to an actor through the session values it carries -----
   const known = new Map<string, string>(); // session value hash -> actor
   for (const state of graph.states) for (const h of ((state.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes ?? [])) known.set(h, `state:${state.id}`);
-  const actorHashes = new Map<string, Set<string>>();
+  // Only signed-in actors own session values. One given to a request without a session may be signed in
+  // later in a way the importer does not recognise (single sign-on, say), so it does not mark Anonymous.
   const remember = (actor: string, hash: string, overwrite: boolean) => {
-    if (actor === UNATTRIBUTED) return;
+    if (actor === UNATTRIBUTED || actor === ANONYMOUS) return;
     if (overwrite || !known.has(hash)) known.set(hash, actor);
-    (actorHashes.get(actor) ?? actorHashes.set(actor, new Set()).get(actor)!).add(hash);
   };
+  const givenBeforeSignIn = new Set<string>(); // hashes of session values issued to requests without one
   const loginEvidence = new Map<string, string>(); // principal actor -> exchange hash of a sign-in
   for (const item of items) {
     const carried: string[] = [];
@@ -405,8 +407,21 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const actor = `principal:${user}`;
       loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
       const hashes = issued.size ? await Promise.all([...issued].map((v) => hashText(v))) : item.sessionHashes;
+      // This sign-in shows that the session it was sent with was not signed in until now.
+      const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
+      for (const earlier of items) {
+        if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
+        if (earlier === item) break;
+      }
+      for (const h of before) givenBeforeSignIn.delete(h);
       for (const h of hashes) remember(actor, h, true);
-    } else for (const v of issued) remember(item.actor, await hashText(v), false);
+    } else {
+      for (const v of issued) {
+        const h = await hashText(v);
+        remember(item.actor, h, false);
+        if (item.actor === ANONYMOUS) givenBeforeSignIn.add(h);
+      }
+    }
   }
 
   // ----- 5. States, and Principals for users seen signing in -----
@@ -478,11 +493,21 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (item.actor === UNATTRIBUTED) report.unattributed++;
   }
   // Keep the hashes of attributed session values on each State, so a later import of traffic without the sign-in still attributes it.
-  for (const [actor, hashes] of actorHashes) {
-    const state = stateFor(actor);
-    const ext = (state.extensions?.[EXTENSION] as StateExtension | undefined) ?? {};
-    const all = [...new Set([...(ext.sessionHashes ?? []), ...hashes])].sort();
-    if (all.length !== (ext.sessionHashes?.length ?? 0)) state.extensions = { ...state.extensions, [EXTENSION]: { ...ext, sessionHashes: all } };
+  // Each hash is kept on one State: a session another user signed in with leaves the State that had it.
+  const owned = new Map<string, string[]>();
+  for (const [hash, actor] of known) {
+    const id = stateFor(actor).id;
+    (owned.get(id) ?? owned.set(id, []).get(id)!).push(hash);
+  }
+  for (const state of graph.states) {
+    const { sessionHashes: had = [], ...ext } = (state.extensions?.[EXTENSION] as StateExtension | undefined) ?? {};
+    const now = (owned.get(state.id) ?? []).sort();
+    if (now.join() === had.join()) continue;
+    const { [EXTENSION]: _, ...others } = state.extensions ?? {};
+    const mine = { ...ext, ...(now.length ? { sessionHashes: now } : {}) };
+    const extensions = { ...others, ...(Object.keys(mine).length ? { [EXTENSION]: mine } : {}) };
+    if (Object.keys(extensions).length) state.extensions = extensions;
+    else delete state.extensions;
   }
 
   // ----- 6. Target Scopes and Interfaces -----

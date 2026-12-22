@@ -175,13 +175,15 @@ function ChangesetDetail({ slug, id, version, onGone }: { slug: string; id: stri
 
 function ChangeItem({ change, pending, open }: { change: ChangeDetail; pending: boolean; open: boolean }) {
   const graph = useExplorer((s) => s.app!.graph);
+  // An import can hold hundreds of documents: each diff is worked out when it is opened.
+  const [shown, setShown] = useState(open);
   const type = typeOfId(change.id);
   const name = (change.document as { name?: string } | undefined)?.name ?? (change.before as { name?: string } | null)?.name;
   const kind = !change.document ? "deleted" : change.before ? "changed" : "added";
   const conflict = pending && change.currentRevision !== change.baseRevision;
   return (
     <li className="change-item" data-doc={change.id}>
-      <details open={open}>
+      <details open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
         <summary>
           <span className={`tag change-${kind}`}>{kind}</span> <span className="muted">{type ? TYPE_META[type].label : ""}</span>{" "}
           {graph.has(change.id) ? <ObjectLink graph={graph} id={change.id} /> : <strong>{name ?? change.id}</strong>}
@@ -192,7 +194,7 @@ function ChangeItem({ change, pending, open }: { change: ChangeDetail; pending: 
             </span>
           )}
         </summary>
-        <JsonDiff before={change.before} after={change.document ?? null} />
+        {shown && <JsonDiff before={change.before} after={change.document ?? null} />}
       </details>
     </li>
   );

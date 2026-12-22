@@ -12,9 +12,10 @@
 // |                     | never facts it creates in the same write                  |
 // | llm                 | never: every fact it creates or changes is unverified     |
 //
-// A fact is a document or an object with an id inside one (an Observation). Its
-// verified flag is its own provenance's, or else the one it inherits.
-import { canonicalJson, type Provenance, type WasmsDocument } from "@wasms/core";
+// A fact is a document or an object with a WASMS id inside one (an Observation). Its
+// verified flag is its own provenance's, or else the one it inherits. Ids in free-form
+// values and in links to other systems (externalTests) belong to the fact that holds them.
+import { canonicalJson, isId, type Provenance, type WasmsDocument } from "@wasms/core";
 import type { ChangeSource } from "./types.js";
 
 export interface RuleViolation {
@@ -33,7 +34,10 @@ interface Fact {
   content: string;
 }
 
-/** Facts in a document by id: the document itself and every object with an id inside it. */
+/** Members that hold free-form values: an id inside one is data, not a fact's. */
+const FREE_FORM = new Set(["provenance", "extensions", "examples", "literal"]);
+
+/** Facts in a document by id: the document itself and every object with a WASMS id inside it. */
 function factsOf(doc: WasmsDocument): Map<string, Fact> {
   const out = new Map<string, Fact>();
   const visit = (value: unknown, path: string, inherited: boolean, isFact: boolean) => {
@@ -43,14 +47,14 @@ function factsOf(doc: WasmsDocument): Map<string, Fact> {
     }
     if (!value || typeof value !== "object") return;
     const obj = value as Record<string, unknown>;
-    const id = typeof obj.id === "string" ? obj.id : undefined;
+    const id = isId(obj.id) ? obj.id : undefined;
     const own = obj.provenance as Provenance | undefined;
     const verified = typeof own?.verified === "boolean" ? own.verified : inherited;
     if (isFact || id) {
       out.set(id ?? doc.id, { path, verified, content: canonicalJson(withoutNested(obj)) });
     }
     for (const [k, v] of Object.entries(obj)) {
-      if (k === "provenance" || k === "extensions" || k === "examples" || k === "literal") continue;
+      if (FREE_FORM.has(k)) continue;
       visit(v, `${path}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`, verified, false);
     }
   };
@@ -58,13 +62,14 @@ function factsOf(doc: WasmsDocument): Map<string, Fact> {
   return out;
 }
 
-/** A copy without nested objects that have an id: those are facts of their own. */
+/** A copy without the facts nested in it. Free-form values stay whole. */
 function withoutNested(obj: Record<string, unknown>): unknown {
+  const nested = (v: unknown) => !!v && typeof v === "object" && isId((v as { id?: unknown }).id);
   const strip = (v: unknown, top: boolean): unknown => {
-    if (Array.isArray(v)) return v.filter((x) => !(x && typeof x === "object" && !Array.isArray(x) && typeof (x as { id?: unknown }).id === "string")).map((x) => strip(x, false));
+    if (Array.isArray(v)) return v.filter((x) => !nested(x)).map((x) => strip(x, false));
     if (!v || typeof v !== "object") return v;
-    if (!top && typeof (v as { id?: unknown }).id === "string") return undefined;
-    return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, strip(x, false)]));
+    if (!top && nested(v)) return undefined;
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, FREE_FORM.has(k) ? x : strip(x, false)]));
   };
   return strip(obj, true);
 }

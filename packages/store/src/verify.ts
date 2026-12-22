@@ -22,7 +22,9 @@ export interface VerifyAppResult {
 export async function verifyApp(store: Store, slug: string, options: VerifyAppOptions = {}): Promise<VerifyAppResult> {
   const graph = new Graph((await store.listDocuments(slug)).map((d) => d.document));
   const exchanges = new Map<string, Exchange>();
-  for (const hash of await store.listEvidence(slug)) {
+  // Only what an Observation links: verification reads nothing else.
+  const linked = new Set(graph.interactions.flatMap((i) => (i.observations ?? []).flatMap((o) => (o.evidence ?? []).map((e) => e.ref))));
+  for (const hash of linked) {
     const e = await store.getExchange(slug, hash);
     if (e) exchanges.set(hash, e);
   }

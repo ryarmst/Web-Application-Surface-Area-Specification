@@ -191,7 +191,8 @@ export function requestParameters(
       const shape: Shape = part.filename !== undefined ? { kind: "binary", ...(part.contentType ? { contentType: part.contentType } : {}) } : inferShape(part.value);
       parameters.push({ name: part.name, in: "body", bodyPath: part.name, shape });
     }
-  const contentType = normalizeContentType(headerValue(request.headers, "content-type"));
+  // Body parameters need a media type; a header such as "json" that is not one still says which was meant.
+  const contentType = normalizeContentType(headerValue(request.headers, "content-type")) ?? (body ? "application/json" : form ? "application/x-www-form-urlencoded" : undefined);
   return { template, parameters, ...(contentType && request.body ? { requestContentType: contentType } : {}) };
 }
 

@@ -30,7 +30,7 @@ ADR 0011 says a fact becomes verified when its evidence is replayed and matches 
 | `scan` | Only facts that already exist (a replay confirms them), never facts it creates in the same write. |
 | `llm` | Never. Every fact it creates or changes must be unverified, its own flag or the one it inherits. |
 
-A fact is a document or an object with an id inside one (an Observation). A write that breaks a rule is refused whole, like a schema error.
+A fact is a document or an object with a WASMS id inside one (an Observation). An `id` in an example, a literal, an extension or an external test link is part of the fact that holds it. A write that breaks a rule is refused whole, like a schema error.
 
 ## Consequences
 

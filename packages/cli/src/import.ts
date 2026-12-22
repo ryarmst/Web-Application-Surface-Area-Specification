@@ -1,5 +1,4 @@
 // `wasms import har|burp <file>`: traffic into a store or an application folder (notes/m5-plan.md, phase S4).
-import { userInfo } from "node:os";
 import { basename, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 import {
@@ -15,6 +14,7 @@ import {
   type OpenApiReport,
 } from "@wasms/import";
 import { SqliteStore, StoreError } from "@wasms/store";
+import { defaultActor } from "./actor.js";
 
 export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [options]
                                           Import a HAR 1.2 file or a Burp Suite XML export as one changeset
@@ -90,12 +90,13 @@ export async function importCommand(args: string[], log: (s: string) => void = c
     log("--base-url applies to wasms import openapi only.");
     return 2;
   }
+  const actor = text("--actor") ?? defaultActor();
   const common = {
     format: format as ImportFormat,
     keepStatic: flags.has("--keep-static"),
     sourceRef: basename(file),
     ...(text("--name") && { name: text("--name") }),
-    actor: text("--actor") ?? userInfo().username,
+    ...(actor && { actor }),
     ...(text("--message") && { message: text("--message") }),
   };
   try {
@@ -148,11 +149,12 @@ async function importOpenApi(file: string, flags: Map<string, string | true>, lo
     return 2;
   }
   const slug = text("--app");
+  const actor = text("--actor") ?? defaultActor();
   const options = {
     sourceRef: basename(file),
     ...(text("--name") && { name: text("--name") }),
     ...(text("--base-url") && { baseUrl: text("--base-url") }),
-    actor: text("--actor") ?? userInfo().username,
+    ...(actor && { actor }),
     ...(text("--message") && { message: text("--message") }),
   };
   try {

@@ -1,11 +1,11 @@
 // `wasms serve --store` (M5 S2): the JSON API over a store's applications, under /api/store/.
 // Every write becomes a changeset with source `explorer`. Folder workspaces are served
 // by serve.ts as before; a server can hold both.
-import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseSuppressions, typeOfId, type Exchange, type WasmsDocument, type WireRecord } from "@wasms/core";
 import { SqliteStore, StoreError, exportFolder, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
+import { defaultActor } from "./actor.js";
 import { HttpError, openEvents, readBody, send } from "./serve-http.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -40,14 +40,6 @@ export interface StoreApi {
 /** The application summary the explorer lists (its AppSummary, with backend `store`). */
 function toSummary(app: StoredApp, location: string) {
   return { slug: app.slug, name: app.name, backend: "store" as const, readOnly: false, counts: app.counts, createdAt: app.createdAt, updatedAt: app.updatedAt, path: location };
-}
-
-function defaultActor(): string | undefined {
-  try {
-    return userInfo().username || undefined;
-  } catch {
-    return process.env.USER || process.env.USERNAME || undefined;
-  }
 }
 
 /** A store error as the HTTP status the explorer expects (422 for documents that do not match the schema, as for folders). */
@@ -165,11 +157,17 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
     return toSummary(created.app, location);
   }
 
-  /** A changeset with each document as it was before (for a diff) and its current revision (for conflicts). */
-  async function changesetDetail(slug: string, id: string) {
+  /** A changeset, which must be this application's. */
+  async function requireChangeset(slug: string, id: string) {
     if (!CHANGESET.test(id)) throw new HttpError(400, "Invalid changeset.");
     const found = await store.getChangeset(id);
     if (!found || found.changeset.app !== slug) throw new HttpError(404, `There is no changeset ${id} in ${slug}.`);
+    return found;
+  }
+
+  /** A changeset with each document as it was before (for a diff) and its current revision (for conflicts). */
+  async function changesetDetail(slug: string, id: string) {
+    const found = await requireChangeset(slug, id);
     const changes = await Promise.all(
       found.changes.map(async (c: Change) => {
         // A pending change is shown against what its author saw; an applied one against what it replaced.
@@ -277,7 +275,7 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
       }
       if (arg && !action && method === "GET") return send(res, 200, await changesetDetail(slug, arg));
       if (arg && action && rest.length === 3 && method === "POST") {
-        await changesetDetail(slug, arg); // checks the changeset belongs to this application
+        await requireChangeset(slug, arg);
         const body = ((await readBody(req)) ?? {}) as { force?: unknown; message?: unknown };
         const force = body.force === true;
         let result: unknown;

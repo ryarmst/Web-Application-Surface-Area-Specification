@@ -120,4 +120,28 @@ describe("verifyGraph", () => {
     const { report } = verifyGraph(new Graph([interaction]), { exchanges: new Map() });
     expect(report.verified).toEqual([{ id: interaction.id, doc: interaction.id, rule: "corroboration", detail: "recorded by wasms import openapi (documented) and wasms import har (observed)" }]);
   });
+
+  it("reports an observed Observation that a second source verifies as verified, not as open", async () => {
+    const { graph, exchanges } = await unverified("simple-spa");
+    const docs = graph.all().map((d) => structuredClone(d));
+    const self = verifyGraph(graph, { exchanges }).report.selfRecorded[0]!;
+    const interaction = docs.find((d) => d.id === self.doc) as Interaction;
+    interaction.observations!.find((o) => o.id === self.id)!.provenance = { origin: "observed", verified: false, confidence: 0.9, source: "wasms import har", corroboratedBy: [{ origin: "observed", source: "http-engine" }] };
+    const { report } = verifyGraph(new Graph(docs), { exchanges });
+    expect(report.verified.find((f) => f.id === self.id)?.rule).toBe("corroboration");
+    expect(report.selfRecorded.find((f) => f.id === self.id)?.verified).toBe(true);
+  });
+
+  it("says which signature leaves an exchange undecided", async () => {
+    const { graph, exchanges } = await unverified("simple-spa");
+    const docs = graph.all().map((d) => structuredClone(d));
+    const self = verifyGraph(graph, { exchanges }).report.selfRecorded[0]!;
+    const interaction = docs.find((d) => d.id === self.doc) as Interaction;
+    const o = interaction.observations!.find((x) => x.id === self.id)!;
+    delete o.response!.signature;
+    const iface = docs.find((d) => d.id === interaction.interfaceRef) as unknown as { defaultSignatures: Record<string, unknown> };
+    iface.defaultSignatures = { [o.disposition!]: [{ condition: "$statusCode == 299" }] };
+    const { report } = verifyGraph(new Graph(docs), { exchanges });
+    expect(report.unverified.find((u) => u.id === self.id)).toMatchObject({ status: "undecided", detail: expect.stringMatching(new RegExp(`does not match the Interface's ${o.disposition} signature`)) });
+  });
 });

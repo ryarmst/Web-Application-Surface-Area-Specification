@@ -294,3 +294,104 @@ describe("in a store", () => {
     expect((await store.listDocuments("books2")).map((d) => d.document.id.slice(0, 3))).toEqual(["app"]);
   });
 });
+
+describe("specs as they are found", () => {
+  const spec = (over: object): OpenApiDocument => ({ openapi: "3.1.0", info: { title: "T", version: "1" }, servers: [{ url: "https://t.test/api" }], paths: {}, ...over }) as unknown as OpenApiDocument;
+  const ok = { responses: { "200": { description: "ok" } } };
+  const valid = (docs: WasmsDocument[]) => expect(docs.flatMap((d) => validateDocument(d).errors)).toEqual([]);
+
+  it("imports wildcard media types", () => {
+    const object = { type: "object", properties: { a: { type: "string" } } };
+    const { documents, report } = planOpenApi([], spec({
+      paths: {
+        "/any": { post: { operationId: "any", requestBody: { required: true, content: { "*/*": { schema: object } } }, responses: { "200": { description: "ok", content: { "*/*": { schema: object } } } } } },
+        "/image": { put: { operationId: "image", requestBody: { content: { "image/*": { schema: { type: "string", format: "binary" } } } }, ...ok } },
+      },
+    }));
+    valid(documents);
+    expect(byOp(documents, "any").representation).toMatchObject({ requestContentType: "application/json" });
+    expect(byOp(documents, "any").representation).not.toHaveProperty("responseContentType");
+    expect(byOp(documents, "image").representation).toMatchObject({ requestContentType: "application/octet-stream" });
+    expect(report.notes.join("\n")).toMatch(/\*\/\*/);
+    // The spec's own media type survives an export.
+    const exported = exportOpenApi(new Graph(documents)).document as { paths: Record<string, { post: { responses: Record<string, { content: object }>; requestBody: { content: object } } }> };
+    expect(Object.keys(exported.paths["/any"]!.post.responses["200"]!.content)).toEqual(["*/*"]);
+    expect(Object.keys(exported.paths["/any"]!.post.requestBody.content)).toEqual(["application/json", "*/*"]);
+  });
+
+  it("imports a body that is not an object as one parameter, and exports it back", () => {
+    const list = { type: "array", items: { type: "string" } };
+    const { documents } = planOpenApi([], spec({ paths: { "/tags": { put: { operationId: "tags", requestBody: { required: true, content: { "application/json": { schema: list } } }, ...ok } } } }));
+    valid(documents);
+    expect(params(byOp(documents, "tags"))).toEqual([{ name: "body", in: "body", presence: "required", shape: { kind: "json-array", items: { shape: { kind: "string" } } } }]);
+    const paths = exportOpenApi(new Graph(documents)).document.paths as Record<string, { put: { requestBody: object } }>;
+    expect(paths["/tags"]!.put.requestBody).toEqual({ required: true, content: { "application/json": { schema: list } } });
+  });
+
+  it("asks for a base URL when a server variable has no default", () => {
+    expect(() => planOpenApi([], spec({ servers: [{ url: "https://{env}.t.test/api" }] }))).toThrow(/variables without defaults/);
+    expect(() => planOpenApi([], spec({ servers: [{ url: "https://{env}.t.test/api", variables: { env: { default: "eu" } } }] }))).not.toThrow();
+  });
+
+  it("follows references outside components.schemas, circular ones included", () => {
+    const { documents, report } = planOpenApi([], spec({
+      paths: {
+        "/tree": { get: { operationId: "tree", parameters: [{ name: "node", in: "query", schema: { $ref: "#/$defs/Node" } }], responses: { "200": { description: "ok", content: { "application/json": { schema: { $ref: "#/components/schemas/Order/properties/total" } } } } } } },
+        "/bad": { get: { operationId: "bad", parameters: [{ name: "x", in: "query", schema: { $ref: "#/$defs/%zz" } }, { name: "y", in: "query", schema: { $ref: "#/constructor/name" } }], ...ok } },
+      },
+      $defs: { Node: { type: "object", properties: { child: { $ref: "#/$defs/Node" }, name: { type: "string" } } } },
+      components: { schemas: { Order: { type: "object", properties: { total: { type: "integer" } } } } },
+    }));
+    valid(documents);
+    expect(params(byOp(documents, "tree"))[0]!.shape).toMatchObject({ kind: "json-object", properties: [{ key: "child", shape: { kind: "opaque" } }, { key: "name", shape: { kind: "string" } }] });
+    expect(report.notes.join("\n")).toMatch(/#\/\$defs\/Node refers to itself/);
+    const ext = byOp(documents, "tree").extensions![OPENAPI_EXTENSION] as OpenApiExtension;
+    expect(ext.responses![0]!.body).toEqual({ shape: { kind: "integer" } });
+    expect(params(byOp(documents, "bad")).map((p) => p.shape?.kind)).toEqual(["opaque", "opaque"]);
+  });
+
+  it("reads an absent requestBody.required as optional", () => {
+    const body = (required?: boolean) => ({ ...(required === undefined ? {} : { required }), content: { "application/json": { schema: { type: "object", required: ["a"], properties: { a: { type: "string" } } } } } });
+    const { documents } = planOpenApi([], spec({ paths: { "/x": { post: { operationId: "absent", requestBody: body(), ...ok }, put: { operationId: "yes", requestBody: body(true), ...ok } } } }));
+    expect(params(byOp(documents, "absent"))[0]!.presence).toBe("optional");
+    expect(params(byOp(documents, "yes"))[0]!.presence).toBe("required");
+  });
+
+  it("never turns a security requirement it cannot carry over into anonymous access", () => {
+    const secured = spec({
+      security: [{ key: [] }],
+      paths: {
+        "/mtls": { get: { operationId: "mtls", security: [{ cert: [] }], ...ok } },
+        "/either": { get: { operationId: "either", security: [{ cert: [] }, { key: [] }], ...ok } },
+        "/open": { get: { operationId: "open", security: [{}], ...ok } },
+      },
+      components: { securitySchemes: { cert: { type: "mutualTLS" }, key: { type: "apiKey", in: "header", name: "X-Key" } } },
+    });
+    const { documents } = planOpenApi([], secured);
+    const security = (op: string) => (byOp(documents, op).extensions?.[OPENAPI_EXTENSION] as OpenApiExtension | undefined)?.security;
+    expect(security("mtls")).toBeUndefined();
+    expect(security("either")).toHaveLength(1);
+    expect(security("either")![0]).toHaveLength(1);
+    expect(security("open")).toEqual([[]]);
+
+    // On export, the same for an Auth Scheme that is gone or has no OpenAPI form.
+    const gone = byOp(documents, "either");
+    (gone.extensions![OPENAPI_EXTENSION] as OpenApiExtension).security = [["auth_01M8QEDC0000000000000000Z9"]];
+    const { document, report } = exportOpenApi(new Graph(documents));
+    const paths = document.paths as Record<string, { get: { security?: object[] } }>;
+    expect(paths["/either"]!.get.security).toBeUndefined();
+    expect(paths["/open"]!.get.security).toEqual([{}]);
+    expect(report.leftOut.map((l) => l.reason).join("\n")).toMatch(/security requirement/);
+  });
+
+  it("exports a whole-body parameter beside members, and names without Latin letters", () => {
+    const { documents } = planOpenApi([], spec({ paths: { "/x": { post: { summary: "検索", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["a"], properties: { a: { type: "string" } } } } } }, ...ok } } } }));
+    const interaction = interactions(documents)[0]!;
+    params(interaction).push({ name: "body", in: "body", presence: "required", shape: { kind: "opaque" } });
+    const { document, report } = exportOpenApi(new Graph(documents));
+    const op = (document.paths as Record<string, { post: { operationId: string; requestBody: { content: Record<string, { schema: object }> } } }>)["/x"]!.post;
+    expect(op.operationId).toBe(interaction.id);
+    expect(op.requestBody.content["application/json"]!.schema).toEqual({ type: "object", properties: { a: { type: "string" } }, required: ["a"] });
+    expect(report.leftOut.map((l) => l.reason).join("\n")).toMatch(/whole-body parameter/);
+  });
+});

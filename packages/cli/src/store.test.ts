@@ -69,4 +69,7 @@ it("reports schema errors and unknown applications", async () => {
   expect(await run("log", "missing")).toBe(1);
   expect(out[0]).toBe('No application "missing".');
   expect(await run("bogus")).toBe(2);
+  expect(await run("import", src, "--updates")).toBe(2);
+  expect(out[0]).toMatch(/^Unknown option --updates/);
+  expect(await run("log", "missing", "--limit", "ten")).toBe(2);
 });

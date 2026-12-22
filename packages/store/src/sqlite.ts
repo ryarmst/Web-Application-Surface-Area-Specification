@@ -8,6 +8,7 @@
 // so a document's history is its applied changes in revision order.
 // `evidence_links` records which document (and which Observation) refers to
 // which exchange; it is rewritten for each document a write touches.
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile, stat } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
@@ -186,9 +187,14 @@ async function exists(file: string): Promise<boolean> {
 }
 
 async function writeAtomic(file: string, text: string): Promise<void> {
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tmp, text);
-  await rename(tmp, file);
+  const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(tmp, text);
+    await rename(tmp, file);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 /** The document of a DocumentInput. */
@@ -201,6 +207,20 @@ function checkPath(path: string): string {
   const p = normalize(path).replace(/\\/g, "/");
   if (isAbsolute(p) || p.startsWith("../") || p === ".." || !p.endsWith(".json")) throw new StoreError("invalid", `Invalid document path: ${path}`);
   return p;
+}
+
+interface DocumentErrors {
+  id: string;
+  errors: Array<{ path: string; message: string }>;
+}
+
+function rulesError(source: ChangeSource, refused: DocumentErrors[]): StoreError {
+  const first = refused[0]!;
+  return new StoreError(
+    "invalid",
+    `${refused.length} document${refused.length === 1 ? " breaks" : "s break"} the provenance write rules for source ${source} (${first.id}${first.errors[0]?.path ?? ""}: ${first.errors[0]?.message ?? ""}).`,
+    refused,
+  );
 }
 
 interface ChangesetRow {
@@ -315,18 +335,19 @@ export class SqliteStore implements Store {
     await mkdir(join(dir, "wire"), { recursive: true });
     const { DatabaseSync } = await loadSqlite();
     const db = new DatabaseSync(file);
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    if (version === 0) {
-      db.exec(`BEGIN; ${DDL} ${DDL_LINKS} ${DDL_SETTINGS} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
-    } else if (version > SCHEMA_VERSION) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+      const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+      if (version === 0) db.exec(`BEGIN; ${DDL} ${DDL_LINKS} ${DDL_SETTINGS} PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT;`);
+      else if (version > SCHEMA_VERSION) throw new StoreError("state", `The store in ${dir} was made by a newer version of WASMS (schema ${version}).`);
+      const store = new SqliteStore(dir, db, options.now ?? (() => new Date()));
+      if (version === 1) store.migrateFrom1();
+      if (version === 1 || version === 2) store.migrateFrom2();
+      return store;
+    } catch (err) {
       db.close();
-      throw new StoreError("state", `The store in ${dir} was made by a newer version of WASMS (schema ${version}).`);
+      throw err;
     }
-    const store = new SqliteStore(dir, db, options.now ?? (() => new Date()));
-    if (version === 1) store.migrateFrom1();
-    if (version === 1 || version === 2) store.migrateFrom2();
-    return store;
   }
 
   /** Schema 1 to 2: adds evidence_links and fills it from current documents and pending changesets. */
@@ -480,8 +501,8 @@ export class SqliteStore implements Store {
    * With a source, the provenance write rules (rules.ts) apply too.
    */
   private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource): Planned[] {
-    const invalid: Array<{ id: string; errors: Array<{ path: string; message: string }> }> = [];
-    const refused: typeof invalid = [];
+    const invalid: DocumentErrors[] = [];
+    const refused: DocumentErrors[] = [];
     const seen = new Set<string>();
     const planned: Planned[] = [];
     const current = (id: string) => this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND id = ?").get(slug, id) as DocRow | undefined;
@@ -539,14 +560,7 @@ export class SqliteStore implements Store {
       if (!row?.body) continue; // already gone
       planned.push({ id, type: row.type, body: null, path: row.path, base: row.revision });
     }
-    if (refused.length && !invalid.length) {
-      const first = refused[0]!;
-      throw new StoreError(
-        "invalid",
-        `${refused.length} document${refused.length === 1 ? " breaks" : "s break"} the provenance write rules for source ${source} (${first.id}${first.errors[0]?.path ?? ""}: ${first.errors[0]?.message ?? ""}).`,
-        refused,
-      );
-    }
+    if (refused.length && !invalid.length) throw rulesError(source!, refused);
     if (invalid.length) {
       invalid.push(...refused);
       const first = invalid[0]!;
@@ -660,6 +674,8 @@ export class SqliteStore implements Store {
       const rows = this.changeRows(id);
       const conflicts = rows.map((c) => ({ id: c.doc_id, expected: c.revision!, current: this.currentRevision(row.app, c.doc_id) })).filter((c) => c.expected !== c.current);
       if (conflicts.length && !options.force) return { conflicts };
+      const applicationId = this.requireApp(row.app).application_id;
+      const refused: DocumentErrors[] = [];
       const planned: Planned[] = [];
       for (const c of rows) {
         // What the document was before this changeset: its latest applied change below this revision.
@@ -669,8 +685,15 @@ export class SqliteStore implements Store {
         const current = this.sql("SELECT body, path FROM documents WHERE app = ? AND id = ?").get(row.app, c.doc_id) as { body: string | null; path: string };
         const body = before?.body ?? null;
         if (body === current.body) continue;
+        if (body === null && c.doc_id === applicationId)
+          throw new StoreError("invalid", `Changeset ${id} created the application, so it cannot be reverted. Delete the application instead.`);
+        if (body !== null) {
+          const violations = checkWriteRules(meta.source, current.body === null ? undefined : (JSON.parse(current.body) as WasmsDocument), JSON.parse(body) as WasmsDocument);
+          if (violations.length) refused.push({ id: c.doc_id, errors: violations.map((v) => ({ path: v.path, message: v.message })) });
+        }
         planned.push({ id: c.doc_id, type: typeOfId(c.doc_id)!, body, path: before?.path ?? current.path, base: this.currentRevision(row.app, c.doc_id) });
       }
+      if (refused.length) throw rulesError(meta.source, refused);
       const changeset = this.record(row.app, planned, { ...meta, message: meta.message ?? `Revert ${id}` }, at, "applied", id);
       this.sql("UPDATE changesets SET status = 'reverted', reverted_by = ? WHERE id = ?").run(changeset?.id ?? null, id);
       return { ...(changeset && { changeset }), conflicts };
@@ -743,9 +766,9 @@ export class SqliteStore implements Store {
   }
 
   private linkExchange(slug: string, e: Exchange): void {
-    // Putting an exchange again with pinned set pins it; nothing unpins it here.
+    // Putting an exchange again with pinned or wireRef set records them; nothing takes them away here.
     this.sql(
-      "INSERT INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (app, hash) DO UPDATE SET pinned = max(pinned, excluded.pinned)",
+      "INSERT INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (app, hash) DO UPDATE SET pinned = max(pinned, excluded.pinned), wire = coalesce(excluded.wire, wire)",
     ).run(
       slug,
       e.hash,
@@ -768,8 +791,15 @@ export class SqliteStore implements Store {
 
   async getExchange(slug: string, hash: string): Promise<Exchange | undefined> {
     this.requireApp(slug);
-    if (!HASH.test(hash) || !this.sql("SELECT 1 FROM exchanges WHERE app = ? AND hash = ?").get(slug, hash)) return undefined;
-    return JSON.parse(await readFile(join(this.location, "evidence", `${hash.slice(7)}.json`), "utf8")) as Exchange;
+    const row = HASH.test(hash) ? (this.sql("SELECT pinned, wire FROM exchanges WHERE app = ? AND hash = ?").get(slug, hash) as { pinned: number; wire: string | null } | undefined) : undefined;
+    if (!row) return undefined;
+    const exchange = JSON.parse(await readFile(join(this.location, "evidence", `${hash.slice(7)}.json`), "utf8")) as Exchange;
+    // The hash covers only the entry, and applications share the file: the pin and the wire record are the application's own.
+    if (row.pinned === 1) exchange.pinned = true;
+    else if (exchange.pinned) delete exchange.pinned;
+    if (row.wire) exchange.wireRef = row.wire;
+    else delete exchange.wireRef;
+    return exchange;
   }
 
   async listEvidence(slug: string): Promise<string[]> {
@@ -935,8 +965,11 @@ export class SqliteStore implements Store {
       if (conflicts.length) throw new StoreError("conflict", `Documents changed while the purge was planned (${conflicts.map((c) => c.id).join(", ")}). Run it again.`, conflicts);
       const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), []);
       const changeset = this.record(slug, planned, meta, at, "applied");
-      for (const h of plan.result.exchanges) this.sql("DELETE FROM exchanges WHERE app = ? AND hash = ?").run(slug, h);
-      for (const h of plan.result.wires) this.sql("DELETE FROM wires WHERE app = ? AND hash = ?").run(slug, h);
+      // A write since the plan (another process, or while files were read) may have pinned or referenced one of these: it stays.
+      const deleted = (table: "exchanges" | "wires", unused: string, hashes: string[]) =>
+        hashes.filter((h) => this.sql(`DELETE FROM ${table} WHERE app = ? AND hash = ? AND ${unused}`).run(slug, h).changes > 0);
+      plan.result.exchanges = deleted("exchanges", "pinned = 0 AND NOT EXISTS (SELECT 1 FROM evidence_links l WHERE l.app = exchanges.app AND l.hash = exchanges.hash)", plan.result.exchanges);
+      plan.result.wires = deleted("wires", "NOT EXISTS (SELECT 1 FROM exchanges e WHERE e.app = wires.app AND e.wire = wires.hash)", plan.result.wires);
       return changeset;
     });
   }

@@ -1,15 +1,12 @@
 // Analysis rules (docs/analysis-rules.md): heuristic checks for likely problems in the
 // model or in the target. Unlike lint rules they can be wrong, so each result has a
 // confidence and a stable key that a suppression can name.
-import { CriterionError, evaluateCriteria } from "./criteria.js";
-import { scopeFromExchange } from "./evidence.js";
 import { effectiveMethod, type Graph } from "./graph.js";
 import { idTime } from "./ids.js";
 import { canonicalJson } from "./signature.js";
 import { judgeEvidence } from "./verify.js";
 import type {
   AuthScheme,
-  Criterion,
   Disposition,
   Exchange,
   GraphqlRepresentation,
@@ -205,18 +202,6 @@ function urlOf(scope: TargetScope | undefined, path: string | undefined): string
 function templateRegex(template: string): RegExp {
   const parts = template.split(/(\{[^}]+\})/).map((p) => (p.startsWith("{") ? "[^/]+" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   return new RegExp(`^${parts.join("")}$`);
-}
-
-/** Criteria matched by an exchange: true, false, or undefined when they cannot be decided. */
-function matches(criteria: Criterion[] | undefined, scope: ReturnType<typeof scopeFromExchange>): boolean | undefined {
-  if (!criteria?.length) return undefined;
-  try {
-    const r = evaluateCriteria(criteria, scope);
-    return r.unresolved.length || r.note ? undefined : r.matched;
-  } catch (err) {
-    if (err instanceof CriterionError) return undefined; // WASMS-L018 reports invalid Criteria
-    throw err;
-  }
 }
 
 export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): AnalysisResult[] {

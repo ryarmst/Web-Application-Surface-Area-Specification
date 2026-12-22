@@ -3,7 +3,7 @@
 // the canonical text the store keeps, so an imported folder exports unchanged.
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { Graph, parseSuppressions, renderIndex, type Exchange, type GraphProblem, type Suppression, type WireRecord } from "@wasms/core";
+import { Graph, OBJECT_TYPES, parseSuppressions, renderIndex, type Exchange, type GraphProblem, type Suppression, type WireRecord } from "@wasms/core";
 import { loadEvidence, loadFolder } from "@wasms/core/node";
 import { documentText } from "./sqlite.js";
 import { StoreError, type ApplyResult, type ChangeMeta, type Changeset, type Store, type StoredApp } from "./types.js";
@@ -59,7 +59,8 @@ export interface ImportOptions {
   slug?: string;
   /**
    * When the application exists, bring it in line with the folder: documents
-   * missing from the folder are deleted. Without it, an existing slug is refused.
+   * missing from the folder are deleted, and so are suppressions when it has no
+   * `.wasms/suppressions.json`. Without it, an existing slug is refused.
    */
   update?: boolean;
   meta?: Partial<ChangeMeta>;
@@ -90,15 +91,16 @@ export async function importFolder(store: Store, dir: string, options: ImportOpt
   if (!options.update) throw new StoreError("exists", `An application "${slug}" already exists. Use update to bring it in line with the folder.`);
   for (const e of contents.exchanges) await store.putExchange(slug, e);
   for (const w of contents.wires) await store.putWire(slug, w);
-  if (contents.suppressions) await store.setSuppressions(slug, contents.suppressions);
   const inFolder = new Set(contents.documents.map((d) => d.document.id));
   const gone = (await store.listDocuments(slug)).map((d) => d.document.id).filter((id) => !inFolder.has(id));
   const result: ApplyResult = await store.apply(slug, { put: contents.documents, delete: gone }, meta);
+  // After the documents: a folder that is refused leaves the suppressions as they were.
+  await store.setSuppressions(slug, contents.suppressions ?? []);
   return { app: (await store.getApp(slug))!, ...(result.changeset && { changeset: result.changeset }), created: false, unchanged: result.unchanged };
 }
 
 export interface ExportOptions {
-  /** Remove what is already in the folder's type, evidence and wire folders first. */
+  /** Remove what is already in the folder's type, evidence and wire folders, and its suppressions, first. */
   clean?: boolean;
 }
 
@@ -106,8 +108,11 @@ export interface ExportOptions {
 export async function exportFolder(store: Store, slug: string, dir: string, options: ExportOptions = {}): Promise<string[]> {
   const docs = await store.listDocuments(slug);
   if (options.clean) {
-    const top = new Set(docs.map((d) => d.path.split("/")[0]!).filter((p) => !p.endsWith(".json")));
+    // Every type's folder, not only those written now: the application may no longer have any Findings, say.
+    const types = OBJECT_TYPES.map((t) => t.exportPath).filter((p): p is string => !!p);
+    const top = new Set([...types, ...docs.map((d) => d.path)].map((p) => p.split("/")[0]!).filter((p) => !p.endsWith(".json")));
     for (const folder of [...top, "evidence", "wire"]) await rm(join(dir, folder), { recursive: true, force: true });
+    await rm(join(dir, ".wasms", "suppressions.json"), { force: true });
   }
   const written: string[] = [];
   const write = async (rel: string, text: string) => {

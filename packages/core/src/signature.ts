@@ -9,11 +9,16 @@ import type {
   WebsocketRepresentation,
 } from "./types.js";
 
-/** Lowercase type/subtype with parameters (charset, boundary…) removed. */
+/** A media type, as schemas/primitives/mime-type.json has it. */
+const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&\-^_.+]{0,126}\/[a-z0-9][a-z0-9!#$&\-^_.+]{0,126}$/;
+
+/**
+ * Lowercase type/subtype with parameters (charset, boundary…) removed. Undefined for
+ * what is not one media type: a range such as image/*, or a malformed header.
+ */
 export function normalizeContentType(contentType: string | undefined): string | undefined {
-  if (!contentType) return undefined;
-  const base = contentType.split(";")[0]!.trim().toLowerCase();
-  return base || undefined;
+  const base = contentType?.split(";")[0]!.trim().toLowerCase();
+  return base && MEDIA_TYPE.test(base) ? base : undefined;
 }
 
 /** Path template with parameter names erased, so /users/{id} and /users/{userId} match. */

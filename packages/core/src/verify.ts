@@ -77,7 +77,9 @@ export function judgeEvidence(graph: Graph, interaction: Interaction, o: Observa
     if (status === true) return { verdict: "pass", reasons, by: "status" };
     if (status === false) return { verdict: "fail", reasons, detail: `it does not show the recorded status ${o.response.status}${o.response.contentType ? ` and content type ${o.response.contentType}` : ""}` };
   }
-  return { verdict: "undecided", reasons, detail: "no signature decides it: give the Observation a response signature or a status" };
+  // Not a contradiction: a default signature describes the usual response (a 200, say), and another (a 204) may mean the same.
+  const why = ownDefault === false && own === undefined ? `it does not match the Interface's ${disposition} signature, and no other signature decides it` : "no signature decides it";
+  return { verdict: "undecided", reasons, detail: `${why}: give the Observation a response signature${ownDefault === false ? "" : " or a status"}` };
 }
 
 /** One line of record for a fact: who or what asserted it. */
@@ -131,7 +133,7 @@ export interface VerifyReport {
   /**
    * Observations with origin `observed` whose exchanges pass: they were recorded from
    * those exchanges, so passing shows only that nothing contradicts them. `verified`
-   * says whether they are marked verified already (by a person, a scan or corroboration).
+   * says whether they are marked verified (by a person, a scan or corroboration, this run's included).
    */
   selfRecorded: Array<{ id: string; doc: string; verified: boolean }>;
 }
@@ -237,6 +239,7 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
         continue;
       }
       (editable(doc) as Interaction).observations!.find((x) => x.id === o.id)!.provenance!.verified = true;
+      for (const s of report.selfRecorded) if (s.id === o.id) s.verified = true;
       report.verified.push(fact);
     }
   }

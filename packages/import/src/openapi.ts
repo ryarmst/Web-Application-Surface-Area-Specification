@@ -12,6 +12,7 @@ import {
   interactionSignature,
   newId,
   normalizeContentType,
+  safeDecode,
   safetyForMethod,
   schemaUrl,
   type Application,
@@ -158,8 +159,8 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
     return ref
       .slice(2)
       .split("/")
-      .map((p) => decodeURIComponent(p).replace(/~1/g, "/").replace(/~0/g, "~"))
-      .reduce<unknown>((v, k) => (isObject(v) || Array.isArray(v) ? (v as Json)[k] : undefined), spec);
+      .map((p) => safeDecode(p).replace(/~1/g, "/").replace(/~0/g, "~"))
+      .reduce<unknown>((v, k) => ((isObject(v) || Array.isArray(v)) && Object.hasOwn(v, k) ? (v as Json)[k] : undefined), spec);
   };
   /** Follows $ref chains of parameters, request bodies and responses. */
   const deref = (value: unknown): Json | undefined => {
@@ -195,8 +196,11 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
   const baseFor = (list: string[]): string => {
     if (options.baseUrl) return options.baseUrl.replace(/\/+$/, "");
     const url = list[0] ?? "/";
-    if (/^https?:\/\//i.test(url)) return url.replace(/\/+$/, "");
     if (/\{[^}]+\}/.test(url)) throw new ImportError(`the server URL ${url} has variables without defaults: give --base-url`);
+    if (/^https?:\/\//i.test(url)) {
+      if (!URL.canParse(url)) throw new ImportError(`the server URL ${url} is not a URL: give --base-url`);
+      return url.replace(/\/+$/, "");
+    }
     const origins = [...new Set(graph.targetScopes.map((s) => (s.baseUrl ? new URL(s.baseUrl).origin : undefined)).filter((o): o is string => !!o))];
     if (origins.length === 1) {
       note(`The spec's server URL "${url}" is relative; it was joined to ${origins[0]}, the only origin in the model.`);
@@ -219,10 +223,13 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
   const appId = app.id;
 
   // ----- Shapes -----
-  const componentSchemas = isObject(spec.components) && isObject(spec.components.schemas) ? spec.components.schemas : {};
+  // Without a prototype, so a schema or scheme named "constructor" is found only when the spec has one.
+  const lookup = (value: unknown): Json => Object.assign(Object.create(null) as Json, isObject(value) ? value : {});
+  const components = isObject(spec.components) ? spec.components : {};
+  const componentSchemas = lookup(components.schemas);
   const standalone = new Map<string, ShapeDocument>(); // component name -> Shape document
   const building = new Set<string>();
-  const componentName = (ref: string) => (ref.startsWith("#/components/schemas/") ? decodeURIComponent(ref.slice("#/components/schemas/".length)).replace(/~1/g, "/").replace(/~0/g, "~") : undefined);
+  const componentName = (ref: string) => (ref.startsWith("#/components/schemas/") ? safeDecode(ref.slice("#/components/schemas/".length)).replace(/~1/g, "/").replace(/~0/g, "~") : undefined);
 
   /** The standalone Shape for a component schema, created or refreshed once per import. */
   const shapeDocFor = (name: string): ShapeDocument | undefined => {
@@ -286,6 +293,7 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
     return result;
   };
 
+  const resolving = new Set<string>(); // references outside components.schemas being followed
   /**
    * A Shape position: a reference to a component schema becomes a shapeRef (mode `ref`)
    * or, under extensions where references are not followed, an inline copy (mode `inline`).
@@ -298,7 +306,7 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
         const doc = shapeDocFor(name);
         if (doc) return { shapeRef: doc.id };
       }
-      if (name && inline) {
+      if (name && inline && componentSchemas[name] !== undefined) {
         building.add(name);
         const { shape, nullable } = convert(componentSchemas[name], mode, depth + 1);
         building.delete(name);
@@ -309,7 +317,17 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
         note(`Schema reference ${schema.$ref} is outside this document or missing; it became an opaque Shape.`);
         return { shape: { kind: "opaque" } };
       }
-      return position(target, mode, depth + 1);
+      const ref = schema.$ref;
+      if (resolving.has(ref)) {
+        note(`Schema ${ref} refers to itself and is not under components.schemas; the inner reference became an opaque Shape.`);
+        return { shape: { kind: "opaque" } };
+      }
+      resolving.add(ref);
+      try {
+        return position(target, mode, depth + 1);
+      } finally {
+        resolving.delete(ref);
+      }
     }
     const { shape, nullable } = convert(schema, mode, depth);
     return { shape, ...(nullable ? { nullable } : {}) };
@@ -440,7 +458,7 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
   };
 
   // ----- Auth Schemes -----
-  const securitySchemes = isObject(spec.components) && isObject(spec.components.securitySchemes) ? spec.components.securitySchemes : {};
+  const securitySchemes = lookup(components.securitySchemes);
   const schemeIds = new Map<string, string>(); // spec scheme name -> Auth Scheme id
   const documents401 = new Set<string>(); // spec scheme names whose operations document a 401
   const schemeFor = (name: string): string | undefined => {
@@ -506,10 +524,17 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
     schemeIds.set(name, doc.id);
     return doc.id;
   };
-  /** Security requirements as alternatives of Auth Scheme ids. */
+  /**
+   * Security requirements as alternatives of Auth Scheme ids; an empty alternative means anonymous access.
+   * An alternative whose schemes all have no WASMS form is left out rather than made empty, and
+   * the result is undefined (not known) when that leaves none.
+   */
   const securityOf = (requirements: unknown): string[][] | undefined => {
     if (!Array.isArray(requirements)) return undefined;
-    return requirements.filter(isObject).map((r) => Object.keys(r).map(schemeFor).filter((id): id is string => !!id));
+    const given = requirements.filter(isObject);
+    const kept = given.map((r) => ({ open: !Object.keys(r).length, ids: Object.keys(r).map(schemeFor).filter((id): id is string => !!id) })).filter((r) => r.open || r.ids.length);
+    if (given.length && !kept.length) note("Operations whose security schemes all have no WASMS form are imported without a security requirement; they are not anonymous.");
+    return given.length && !kept.length ? undefined : kept.map((r) => r.ids);
   };
   const rootSecurity = securityOf(spec.security);
 
@@ -601,11 +626,17 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
       if (body && isObject(body.content)) {
         const media = preferredMedia(body.content);
         if (media) {
-          requestContentType = normalizeContentType(media);
           otherRequestTypes.push(...Object.keys(body.content).filter((t) => t !== media));
           const schemaAt = (body.content[media] as Json | undefined)?.schema;
-          const resolved = isObject(schemaAt) && typeof schemaAt.$ref === "string" ? (resolvePointer(schemaAt.$ref) as Json | undefined) : (schemaAt as Json | undefined);
-          const shape = resolved === undefined ? undefined : convert(resolved, "ref", 0).shape;
+          const resolved = deref(schemaAt);
+          const shape = resolved && convert(resolved, "ref", 0).shape;
+          requestContentType = normalizeContentType(media);
+          if (!requestContentType && schemaAt !== undefined) {
+            // A range such as */* or image/*: body parameters need one media type.
+            requestContentType = shape?.kind === "json-object" || shape?.kind === "json-array" ? "application/json" : "application/octet-stream";
+            otherRequestTypes.push(media);
+            note(`A request body documented as ${media} is modelled as ${requestContentType}.`);
+          }
           const pointerish = requestContentType === "application/json" || /\+json$/.test(requestContentType ?? "");
           if (shape?.kind === "json-object" && shape.properties?.length) {
             for (const e of shape.properties) {
@@ -614,14 +645,15 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
                 name: key,
                 in: "body",
                 bodyPath: pointerish ? `/${key.replace(/~/g, "~0").replace(/\//g, "~1")}` : key,
-                presence: body.required === false && presence === "required" ? "optional" : (presence ?? "optional"),
+                presence: body.required !== true && presence === "required" ? "optional" : (presence ?? "optional"),
                 ...ref,
                 ...(description ? { description } : {}),
               } as HttpParameter);
             }
           } else if (schemaAt !== undefined) {
             const { nullable: _n, ...ref } = position(schemaAt, "ref", 0);
-            parameters.push({ name: "body", in: "body", bodyPath: "", presence: body.required === true ? "required" : "optional", ...ref } as HttpParameter);
+            // No bodyPath: the whole body.
+            parameters.push({ name: "body", in: "body", presence: body.required === true ? "required" : "optional", ...ref } as HttpParameter);
           }
         }
       }
@@ -639,14 +671,13 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
         responses.push({
           status,
           ...(typeof r.description === "string" && r.description.trim() ? { description: r.description.trim() } : {}),
-          ...(media ? { contentType: normalizeContentType(media) } : {}),
+          ...(media ? { contentType: normalizeContentType(media) ?? media } : {}),
           ...(bodyRef ? { body: bodyShape } : {}),
         });
         if (!responseContentType && /^2/.test(status) && media) responseContentType = normalizeContentType(media);
       }
 
-      const opSecurity = securityOf(op.security);
-      const security = opSecurity ?? rootSecurity;
+      const security = Array.isArray(op.security) ? securityOf(op.security) : rootSecurity;
       if (responses.some((r) => r.status === "401")) for (const req of Array.isArray(op.security ?? spec.security) ? ((op.security ?? spec.security) as unknown[]) : []) if (isObject(req)) for (const k of Object.keys(req)) documents401.add(k);
       const iface = interfaceFor(scope);
       for (const id of new Set((security ?? []).flat())) if (!(iface.authSchemeRefs ?? []).includes(id)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), id];
@@ -702,6 +733,8 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
         const have = rep.parameters ?? [];
         for (const p of parameters) {
           if (p.in === "path") continue; // the template keeps its own names
+          // One body is described whole or by its members, not both: the model's way stays.
+          if (p.in === "body" && have.some((q) => q.in === "body" && !q.bodyPath !== !p.bodyPath)) continue;
           const same = have.find((q) => q.in === p.in && q.name.toLowerCase() === p.name.toLowerCase());
           if (!same) have.push(p);
           else if (!same.description && p.description) same.description = p.description;

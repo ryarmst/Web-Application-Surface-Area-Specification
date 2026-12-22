@@ -1,7 +1,7 @@
 // `wasms evidence purge`: the store's evidence retention (ADR 0006; notes/m5-plan.md, phase S3).
-import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { SqliteStore, StoreError, type Store } from "@wasms/store";
+import { defaultActor } from "./actor.js";
 
 export const EVIDENCE_USAGE = `  wasms evidence purge [--store <dir>] [--app <slug>] [--dry-run]
                                           Apply the retention policy: drop duplicate exchanges from
@@ -31,6 +31,7 @@ export async function evidenceCommand(args: string[], log: (s: string) => void =
   const dir = resolve(text("--store") ?? process.env.WASMS_STORE ?? ".wasms/store");
   const dryRun = flags.has("--dry-run");
   const app = text("--app");
+  const actor = text("--actor") ?? defaultActor();
 
   let store: Store | undefined;
   try {
@@ -38,7 +39,7 @@ export async function evidenceCommand(args: string[], log: (s: string) => void =
     const report = await store.purgeEvidence({
       dryRun,
       ...(app && { app }),
-      meta: { source: "cli", tool: "wasms evidence purge", actor: text("--actor") ?? userInfo().username, message: text("--message") ?? "Apply the evidence retention policy" },
+      meta: { source: "cli", tool: "wasms evidence purge", ...(actor && { actor }), message: text("--message") ?? "Apply the evidence retention policy" },
     });
     const would = dryRun ? "would remove" : "removed";
     for (const a of report.apps) {

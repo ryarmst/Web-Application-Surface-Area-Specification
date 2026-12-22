@@ -1,5 +1,5 @@
 // `wasms import openapi`, `wasms export openapi` and `wasms verify` (M5 phase S5).
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +71,10 @@ it("verifies an application folder and exports one to stdout", async () => {
   expect(out.at(-1)).toBe(`wrote 1 document to ${app}`);
   expect(await run(verifyCommand, app)).toBe(0);
   expect(out[0]).toBe("marked 0 verified; 1 already verified and supported; 0 evidence-backed not verifiable");
+
+  await writeFile(join(app, "evidence", "broken.json"), "{ not json");
+  expect(await run(verifyCommand, app)).toBe(1);
+  expect(out[0]).toMatch(/evidence\/broken\.json/);
 
   let stdout = "";
   out = [];

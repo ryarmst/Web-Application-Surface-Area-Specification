@@ -1,7 +1,7 @@
 // `wasms store …`: the model store (notes/m5-plan.md, phase S1).
-import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { SqliteStore, StoreError, exportFolder, importFolder, type ChangeMeta, type Changeset, type Store } from "@wasms/store";
+import { defaultActor } from "./actor.js";
 
 export const STORE_USAGE = `  wasms store <command> [--store <dir>]  The model store (default: $WASMS_STORE, then .wasms/store)
       init                                Create an empty store
@@ -23,6 +23,7 @@ interface Parsed {
 }
 
 const VALUED = new Set(["--store", "--slug", "--doc", "--limit", "--actor", "--message"]);
+const FLAGS = new Set(["--update", "--clean", "--force"]);
 
 function parse(args: string[]): Parsed {
   const positional: string[] = [];
@@ -34,7 +35,8 @@ function parse(args: string[]): Parsed {
       const v = args[++i];
       if (v === undefined) throw new StoreError("invalid", `${a} needs a value.`);
       flags.set(a, v);
-    } else flags.set(a, true);
+    } else if (FLAGS.has(a)) flags.set(a, true);
+    else throw new StoreError("invalid", `Unknown option ${a}.\nUsage:\n${STORE_USAGE}`);
   }
   return { positional, flags };
 }
@@ -60,10 +62,11 @@ export async function storeCommand(args: string[], log: (s: string) => void = co
   const { positional, flags } = parsed;
   const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
   const dir = resolve(text("--store") ?? process.env.WASMS_STORE ?? ".wasms/store");
+  const actor = text("--actor") ?? defaultActor();
   const meta = (source: ChangeMeta["source"], tool: string): ChangeMeta => ({
     source,
     tool,
-    actor: text("--actor") ?? userInfo().username,
+    ...(actor && { actor }),
     ...(text("--message") && { message: text("--message") }),
   });
   if (!sub || !["init", "list", "import", "export", "log", "show", "accept", "reject", "revert"].includes(sub)) {
@@ -120,7 +123,11 @@ export async function storeCommand(args: string[], log: (s: string) => void = co
           log("Usage: wasms store log <slug> [--doc <id>] [--limit <n>]");
           return 2;
         }
-        const limit = text("--limit") ? Number(text("--limit")) : undefined;
+        const limit = flags.has("--limit") ? Number(text("--limit")) : undefined;
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+          log("--limit needs a whole number of at least 1.");
+          return 2;
+        }
         const doc = text("--doc");
         if (doc) {
           const revisions = await store.history(slug, doc);

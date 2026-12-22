@@ -103,6 +103,20 @@ class ChangesetBackend extends BrowserBackend {
   accepted: Array<{ id: string; force: boolean }> = [];
   /** What accepting writes, as another program would. */
   pendingDocs: WasmsDocument[] = [];
+  /** Changesets waiting for review, as the store counts them. */
+  pending = 0;
+
+  async listApps() {
+    return (await super.listApps()).map((a) => ({ ...a, counts: { ...a.counts, pending: this.pending } }));
+  }
+  async loadApp(slug: string) {
+    const loaded = await super.loadApp(slug);
+    return { ...loaded, summary: { ...loaded.summary, counts: { ...loaded.summary.counts, pending: this.pending } } };
+  }
+  async rejectChangeset(slug: string, id: string): Promise<ChangesetResult> {
+    this.pending--;
+    return { changeset: { id, app: slug, at: "", source: "llm", status: "rejected", counts: { put: 1, deleted: 0 } }, conflicts: [] };
+  }
 
   async saveChanges(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string) {
     this.saves.push({ put: change.put.map((d) => d.id), delete: change.delete, ...(message && { message }) });
@@ -163,5 +177,18 @@ describe("saving to a store and resolving changesets", () => {
     ]);
     expect(doc(LOGIN).name).toBe("Imported");
     expect(s().changesVersion).toBe(version + 1);
+  });
+
+  it("keeps the open application's pending count up to date when nothing else changed", async () => {
+    const { backend, s } = await open();
+    const pending = () => s().app!.summary.counts.pending;
+    expect(pending()).toBe(0);
+    const { graph } = s().app!;
+    backend.pending = 2; // queued by another program
+    await s().reloadFromDisk();
+    expect(pending()).toBe(2);
+    await resolveChangeset("reject", "chg_1");
+    await vi.waitFor(() => expect(pending()).toBe(1));
+    expect(s().app!.graph).toBe(graph);
   });
 });

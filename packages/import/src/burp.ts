@@ -38,6 +38,11 @@ export function splitHttpMessage(bytes: Buffer): RawMessage {
 
 const header = (headers: HarHeader[], name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
 
+/** Decompressed bodies larger than this are kept compressed: a small response can expand without limit. */
+export const MAX_DECODED_BODY = 64 * 1024 * 1024;
+
+const parseUrl = (url: string): URL | undefined => (URL.canParse(url) ? new URL(url) : undefined);
+
 function dechunk(body: Buffer): Buffer {
   const parts: Buffer[] = [];
   let at = 0;
@@ -45,7 +50,7 @@ function dechunk(body: Buffer): Buffer {
     const lineEnd = body.indexOf("\r\n", at);
     if (lineEnd < 0) break;
     const size = parseInt(body.subarray(at, lineEnd).toString("latin1").split(";")[0]!, 16);
-    if (!Number.isFinite(size) || size === 0) break;
+    if (!(size > 0)) break; // the last chunk, or not a size
     parts.push(body.subarray(lineEnd + 2, lineEnd + 2 + size));
     at = lineEnd + 2 + size + 2;
   }
@@ -55,13 +60,14 @@ function dechunk(body: Buffer): Buffer {
 /** The body as the application sent it: chunked transfer coding and gzip, deflate or br content coding removed. */
 function decodeBody(headers: HarHeader[], body: Buffer): Buffer {
   let out = /chunked/i.test(header(headers, "transfer-encoding") ?? "") ? dechunk(body) : body;
+  const limit = { maxOutputLength: MAX_DECODED_BODY };
   const coding = (header(headers, "content-encoding") ?? "").toLowerCase().trim();
   try {
-    if (coding === "gzip" || coding === "x-gzip") out = gunzipSync(out);
-    else if (coding === "deflate") out = inflateSync(out);
-    else if (coding === "br") out = brotliDecompressSync(out);
+    if (coding === "gzip" || coding === "x-gzip") out = gunzipSync(out, limit);
+    else if (coding === "deflate") out = inflateSync(out, limit);
+    else if (coding === "br") out = brotliDecompressSync(out, limit);
   } catch {
-    // Keep the bytes as they are when they do not decode.
+    // Keep the bytes as they are when they do not decode, or decode to too much.
   }
   return out;
 }
@@ -87,7 +93,7 @@ const cookiePairs = (value: string | undefined): HarHeader[] =>
 function setCookie(value: string): HarHeader & { path?: string; expires?: string; httpOnly?: boolean; secure?: boolean } {
   const [pair = "", ...attrs] = value.split(";").map((s) => s.trim());
   const eq = pair.indexOf("=");
-  const cookie: HarHeader & { path?: string; expires?: string; httpOnly?: boolean; secure?: boolean } = { name: pair.slice(0, eq).trim(), value: pair.slice(eq + 1).trim() };
+  const cookie: HarHeader & { path?: string; expires?: string; httpOnly?: boolean; secure?: boolean } = { name: pair.slice(0, Math.max(eq, 0)).trim(), value: pair.slice(eq + 1).trim() };
   for (const a of attrs) {
     const [k = "", v] = a.split("=");
     const key = k.trim().toLowerCase();
@@ -108,7 +114,7 @@ export function rawToHarEntry(request: Buffer, response: Buffer | undefined, bas
   const defaultPort = base.protocol === "https" ? "443" : "80";
   const authority = base.port && base.port !== defaultPort ? `${base.host}:${base.port}` : base.host;
   const url = /^https?:\/\//i.test(target!) ? target! : `${base.protocol}://${authority}${target!.startsWith("/") ? target : `/${target}`}`;
-  const parsed = new URL(url);
+  const parsed = parseUrl(url); // planImport skips an entry whose URL cannot be read
   const reqBody = decodeBody(req.headers, req.body);
   const entry: HarEntry = {
     ...(started && !Number.isNaN(started.getTime()) ? { startedDateTime: started.toISOString() } : {}),
@@ -117,7 +123,7 @@ export function rawToHarEntry(request: Buffer, response: Buffer | undefined, bas
       url,
       httpVersion: version,
       headers: req.headers,
-      queryString: [...parsed.searchParams].map(([name, value]) => ({ name, value })),
+      queryString: [...(parsed?.searchParams ?? [])].map(([name, value]) => ({ name, value })),
       cookies: cookiePairs(header(req.headers, "cookie")),
       ...(reqBody.length ? { postData: { mimeType: header(req.headers, "content-type") ?? "", ...bodyContent(header(req.headers, "content-type") ?? "", reqBody) } } : {}),
       headersSize: -1,
@@ -177,7 +183,7 @@ export function parseBurpXml(text: string): HarEntry[] {
     const request = bytesOf("request");
     if (!request) throw new ImportError(`Burp item ${i + 1} has no request`);
     const url = textOf("url");
-    const parsed = url ? new URL(url) : undefined;
+    const parsed = url ? parseUrl(url) : undefined;
     const protocol = (textOf("protocol") ?? parsed?.protocol.replace(":", "") ?? "http").toLowerCase();
     const host = textOf("host") ?? parsed?.hostname ?? "";
     const port = textOf("port") ?? parsed?.port;
