@@ -10,8 +10,8 @@ Last updated: 2026-12-20.
 | --- | --- |
 | Spec 0.6, `@wasms/core`, CLI, examples (M0–M4) | Done 2026-12-17. 0.6.0 is unreleased; breaking changes are allowed until 1.0. |
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
-| Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue is built with M5 S2 on `m5-store`. |
-| Store, changesets, importers (M5) | Built on `m5-store`: all five phases (store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification). Not yet in `main`. Plan: [m5-plan.md](m5-plan.md). |
+| Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
+| Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
 | MCP server (M6), Burp extension (M8) | Not started. |
 
 ## Active work
@@ -20,7 +20,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M5 S1 to S5: store, serve and explorer, evidence, HAR, Burp and OpenAPI import, verification | `m5-store` (all session branches merged in) | Claude, main WASMS session | Merged and checked on `m5-store`; not in `main` |
+| None at present | | | |
 
 ## Files
 

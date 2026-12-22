@@ -1,6 +1,6 @@
 # Authoring a Model
 
-In the full WASMS roadmap, most of a model will be populated by importers (Burp, HAR, OpenAPI) and MCP tools (milestones M5 and M6). Today, you author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve` (see Step 6).
+Most of a model can come from importers: `wasms import har`, `burp` and `openapi` write into a store or a folder ([packages/import](../packages/import/README.md)), and MCP tools (milestone M6) are planned. You author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve`, on folders or on a store (see Step 6).
 
 Because WASMS schemas validate **structure only** ([Validation](validation.md)), you can start small—with rough drafts and zero Observations—and build up coverage iteratively using `wasms lint` and `wasms matrix`.
 

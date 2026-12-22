@@ -4,7 +4,8 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-20 | M5 fixes: `wasms verify` no longer verifies an Observation by the exchanges it was recorded from (ADR 0026 amended); traffic imports name a new application after its slug. | (this commit) |
+| 2026-12-22 | M5 finished: questions settled as built, notes closed, open items moved to `TODO.md`; `main` fast-forwarded to `m5-store`, session branches removed. | (this commit) |
+| 2026-12-20 | M5 fixes: `wasms verify` no longer verifies an Observation by the exchanges it was recorded from (ADR 0026 amended); traffic imports name a new application after its slug. | `fb7f603` |
 | 2026-12-20 | M5 S2 and S5 merged into `m5-store`. | `822deaa` |
 | 2026-12-20 | M5 S2: `wasms serve --store`, the explorer's `store` backend (saves as changesets), document history in the Inspector, and the changeset review queue (**Changes** view); store schema 3 (`settings`). Branch `claude/m5-serve-9d48c2`. | `1fc2b6a` |
 | 2026-12-20 | M5 S5: OpenAPI import and export (`wasms import openapi`, `wasms export openapi`), offline verification (`wasms verify`, `provenance.corroboratedBy`) and provenance write rules in the store (ADR 0026). Branch `claude/m5-openapi-e35fbc`. | `863d0be` |

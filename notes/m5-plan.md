@@ -1,6 +1,6 @@
 # M5 plan: store, changesets and importers
 
-Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 take the recommended answers until Ryan says otherwise. **All five phases (S1 to S5) built** and merged on branch `m5-store` (2026-12-20); not yet in `main`. The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
+Status: **accepted 2026-12-20; SQLite chosen** (question 1). Questions 2 to 5 took the recommended answers (see the end). **Done 2026-12-22:** all five phases (S1 to S5) built, merged on `m5-store` and fast-forwarded into `main`; see "Finishing M5". The scope comes from milestone M5 in [plan-0.6.md](plan-0.6.md) and the decisions behind it: F8 and [ADR 0002](../docs/decisions/0002-storage-and-interchange.md) (storage), F1, Q6 and [ADR 0006](../docs/decisions/0006-evidence.md) (evidence), F16, Q5 and [ADR 0011](../docs/decisions/0011-provenance-and-verification.md) (provenance and verification), F22 (Burp import) and F24 (OpenAPI).
 
 ## Goal
 
@@ -172,10 +172,29 @@ Fixes made on `m5-store` after merging S2 and S5 (2026-12-20), at Ryan's request
 - **Imported applications are named after the slug.** A traffic import that creates the application names it `--name`, or else the `--app` slug (for `--out`, the folder name), not the host (`127.0.0.1:8081`). The description still records the origin. OpenAPI import still uses the spec's title.
 - Two S2 tests queued `llm` writes that left documents verified, which the S5 rules refuse. They now propose `verified: false`.
 
-## Questions for Ryan
+## Finishing M5
 
-1. ~~**Database**~~: SQLite, decided 2026-12-20.
-2. **Folders after M5:** keep folder workspaces as a full alternative to the store, editable in `wasms serve` as now (recommended, since git review of models depends on them), or make the store the only editable form, with folders used only for import and export?
-3. **Review queue default:** apply changesets at once and keep the queue optional (Q5, recommended), or hold changesets from importers and LLMs for review by default?
-4. **Verification:** confirm that M5 verifies offline only, and that live replay is the orchestrator's job.
-5. **Test traffic:** which application should S4's importer be tested against? A capture from one of the `wasms-targets` applications is assumed.
+Plan written 2026-12-22, after all five phases were merged on `m5-store`.
+
+- [x] Settle the plan's questions as built (below).
+- [x] Close the notes: `TODO.md`, `plan-0.6.md`, the status board, the work log.
+- [x] Move what M5 leaves open to `TODO.md` (below).
+- [x] Run the full check and Playwright on the final tree.
+- [x] Fast-forward `main` to `m5-store` locally.
+- [x] Remove the merged session worktrees and local branches.
+- [ ] **Ryan:** push `main` (CI runs, and GitHub Pages redeploys the explorer), and delete the merged branches on GitHub (`explorer-workbench`, `fix-0.6.1`, `wasms-0.6`, `wasms-engine-integration`).
+
+**Left open, moved to `TODO.md`:**
+- Refuse stale saves. Explorer saves are last-write-wins, though each change records its base revision. The store could take expected revisions and refuse with a conflict, as accept and revert already do. It matters little while the explorer reloads within a second of another program's write. It needs the explorer to keep each document's revision and offer "save anyway".
+- Let `createApp` hold a changeset pending, so a pending import into a new application does not need the importer's workaround (S4).
+- Reverting a purge changeset restores references whose files may already be deleted (S3 limit).
+
+## Questions for Ryan (settled)
+
+1. **Database:** SQLite, decided 2026-12-20.
+2. **Folders after M5:** folder workspaces stay a full alternative to the store, editable in `wasms serve`. Built that way in S2.
+3. **Review queue default:** changesets are applied at once; the queue holds those created as pending (`--pending`). Built that way in S2.
+4. **Verification:** offline only; live replay is the orchestrator's and http-engine's job ([ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md)).
+5. **Test traffic:** a capture of `wasms-targets` shopfront (S4 fixtures).
+
+Questions 2 to 5 took the recommended answers, and the code is built on them. They can be revisited.

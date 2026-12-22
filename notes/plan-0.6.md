@@ -1,6 +1,6 @@
 # WASMS 0.6: decisions and plan
 
-Status: **M0–M4 implemented on 2026-12-17. M7 implemented on 2026-12-20** as explorer phases E0–E5 ([archive/explorer-plan.md](archive/explorer-plan.md)), except the changeset review queue, which needs M5's store. **M5 is next** ([m5-plan.md](m5-plan.md)); M6 and M8 are not started. Current state and who is working on what: [README.md](README.md). Deviation: TypeScript types are hand-written, not generated ([ADR 0020](../docs/decisions/0020-tooling.md)). Decisions were made by Ryan on 2026-12-14 to 2026-12-17 in response to [archive/spec-review-2026-12-12.md](archive/spec-review-2026-12-12.md); finding numbers (F1–F25) refer to that review. Revisions on 2026-12-17 fold in Gemini's review (`gemini/recommendations-for-0.6.md`, kept outside the repository, R1–R14); see [archive/gemini-reconciliation.md](archive/gemini-reconciliation.md).
+Status: **M0–M4 implemented on 2026-12-17. M7 implemented on 2026-12-20** as explorer phases E0–E5 ([archive/explorer-plan.md](archive/explorer-plan.md)); its changeset review queue came with M5. **M5 implemented on 2026-12-22** as phases S1 to S5 ([m5-plan.md](m5-plan.md)), with verification offline only (replay is left to the orchestrator). M6 and M8 are not started. Current state and who is working on what: [README.md](README.md). Deviation: TypeScript types are hand-written, not generated ([ADR 0020](../docs/decisions/0020-tooling.md)). Decisions were made by Ryan on 2026-12-14 to 2026-12-17 in response to [archive/spec-review-2026-12-12.md](archive/spec-review-2026-12-12.md); finding numbers (F1–F25) refer to that review. Revisions on 2026-12-17 fold in Gemini's review (`gemini/recommendations-for-0.6.md`, kept outside the repository, R1–R14); see [archive/gemini-reconciliation.md](archive/gemini-reconciliation.md).
 
 Guiding rule (from the versioning decision): **break freely until first deployment, then avoid breaking changes.** 0.6 is therefore a deliberate clean break from 0.5; after the first real deployment, changes should be additive.
 
@@ -147,7 +147,7 @@ Each milestone ends with something that can be checked. Milestones 1–3 are spe
 - CLI `wasms validate | lint | migrate`; the 0.5 → 0.6 migration of the example.
 - `rest-transformer` and the explorer switch to the core types.
 
-**M5: Store, changesets, importers**
+**M5: Store, changesets, importers** (done 2026-12-22; verification is offline, [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md))
 - SQLite store with revisions; lossless JSON import/export; the evidence store.
 - Provenance-driven writes and automatic verification (replay against response signatures, corroboration across sources); an optional changeset review queue.
 - Evidence retention policy (samples, size cap, static/binary skip, pinning) and a purge command.
