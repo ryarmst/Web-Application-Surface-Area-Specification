@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { Graph, toExchange, validateDocument, type Exchange, type Interaction, type State } from "@wasms/core";
+import { Graph, toExchange, validateDocument, type AuthScheme, type Control, type Exchange, type Interaction, type Principal, type Shape, type State } from "@wasms/core";
 import { SqliteStore, importFolder } from "@wasms/store";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { combineSources, createServer, folderSource, storeSource, type LoadedApp, type ModelSource } from "./index.js";
 import { MAX_ANSWER } from "./text.js";
-import { check, dataFlow, describeType, find, get, getEvidence, matrix, renderRequest } from "./tools.js";
+import { check, dataFlow, describeType, find, get, getEvidence, matrix, overview, renderRequest } from "./tools.js";
 
 const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
 const example = (name: string) => join(EXAMPLES, name);
@@ -97,7 +97,7 @@ describe("questions a person asks", () => {
     { q: "Write the GraphQL query for a book.", calls: [["render_request", { app: "graphql-api", interaction: "GetBook" }]], needs: ["POST /graphql HTTP/1.1", '"operationName":"GetBook"', "X-Api-Key"] },
     { q: "Write the SOAP call for an invoice.", calls: [["render_request", { app: "soap-service", interaction: "GetInvoice" }]], needs: ["SOAPAction:", "<invoiceNumber>INV-00012345</invoiceNumber>"] },
     { q: "How does the token exchange work?", calls: [["find", { app: "oauth-flow", text: "token", type: "interaction" }], ["render_request", { app: "oauth-flow", interaction: "Token (authorization_code)" }]], needs: ["Token (refresh_token)", "grant_type=authorization_code", "PKCE code verifier"] },
-    { q: "How do I record a Control?", calls: [["describe_type", { name: "control", app: "simple-spa" }]], needs: ["Schema: core/control.json", "Terms: control-types", "rate-limiter", "Example from simple-spa"] },
+    { q: "How do I record a Control?", calls: [["describe_type", { name: "control", app: "simple-spa" }]], needs: ["Schema: core/control.json", "inherited ones included: $schema, id, applicationRef, type, appliesTo, name, provenance", "Schema: meta/document.json", "Terms: control-types", "rate-limiter", "Example from simple-spa"] },
   ];
   for (const { q, calls, needs } of questions) {
     it(q, async () => {
@@ -242,6 +242,148 @@ describe("answers", () => {
     const text = get(app, app.graph.interactions.map((i) => i.id));
     expect(text.length).toBeLessThan(MAX_ANSWER + 200);
     expect(text).toContain("Ask for fewer objects");
+  });
+});
+
+// Each of these misled a language model in the evaluations of 2026-12-22 (notes/m6-plan.md).
+describe("what an answer must not leave out", () => {
+  const GET_ORDER = "int_01M8QEDC0W000000000000000W";
+  const CREATE_ORDER = "int_01M8QEDC0X000000000000000X";
+
+  it("finds the application by an object's id", async () => {
+    expect((await shared.ask("matrix", { interaction: GET_ORDER })).text).toContain("| Get order (");
+    expect((await shared.ask("get", { ids: ["Get order", GET_ORDER] })).error).toBe(false);
+    expect((await shared.ask("matrix", { interaction: "Get order" })).text).toContain("Say which application with app");
+    expect((await shared.ask("get", { ids: ["int_01M8QEDC0W00000000000000ZZ"] })).text).toBe("No application has int_01M8QEDC0W00000000000000ZZ.");
+  });
+
+  it("asks which application is meant when a copy has the same ids", async () => {
+    const copy = join(await temp(), "copy");
+    await cp(example("simple-spa"), copy, { recursive: true });
+    const c = await connect(folderSource([example("simple-spa"), copy]));
+    expect((await c.ask("get", { ids: [GET_ORDER] })).text).toBe(`Several applications have ${GET_ORDER}. Say which with app: simple-spa, copy.`);
+    await c.close();
+  });
+
+  it("shows descriptions where the facts are used", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const i = g.get(GET_ORDER) as Interaction;
+      i.description = "Answers in CSV whatever is asked.";
+      i.observations![0]!.description = "Tried on a paid order.";
+      (g.get("shp_01M8QEDC0Q000000000000000Q") as unknown as Shape).description = "Totals are in cents.";
+      for (const p of g.principals as Principal[]) for (const o of p.owns ?? []) o.description = "The unpaid one";
+    });
+    for (const text of [matrix(app, { interaction: "Get order" }), renderRequest(app, { interaction: "Get order" })]) expect(text).toContain("About Get order: Answers in CSV");
+    expect(matrix(app, { interaction: "Get order" })).toContain("Customer A gets allowed (200) — Tried on a paid order.");
+    expect(dataFlow(app, "Order")).toContain("Totals are in cents.");
+    expect(dataFlow(app, "Order")).toMatch(/Known values, by owner\n[^\n]* — The unpaid one/);
+    expect(renderRequest(app, { interaction: "Get order", state: "Customer A" })).toMatch(/About Bearer token \(auth_[^)]*\): Login returns a JWT/);
+  });
+
+  it("says which fields a partial answer withheld", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const o = (g.get(GET_ORDER) as Interaction).observations![0]!;
+      o.disposition = "partial";
+      o.fieldAccess = { response: [{ path: "/id", observed: "present" }, { path: "/total", observed: "absent", description: "FORBIDDEN for this field" }] };
+    });
+    expect(matrix(app, { interaction: "Get order" })).toContain("gets partial (200); fields returned: /id; NOT returned: /total (FORBIDDEN for this field)");
+  });
+
+  it("says whose a value is, and prefers a request that did its work", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const own = g.principals.flatMap((p) => p.owns ?? []).find((o) => o.literal === "3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f")!;
+      own.description = "Her first order";
+      const i = g.get(GET_ORDER) as Interaction;
+      const first = i.observations!.find((o) => o.disposition === "allowed")!;
+      i.observations!.unshift({ ...structuredClone(first), id: "obs_01M8QEDC1D00000000000000ZZ", name: "Conflict", response: { status: 409 } });
+    });
+    const text = renderRequest(app, { interaction: "Get order", state: "Customer A" });
+    expect(text).toContain("known value, owned by Alice (customer A): Her first order");
+    expect(text).toContain("Values from Owner");
+  });
+
+  it("warns about a value of the wrong form, and only about one the caller gave", async () => {
+    const app = await loaded("simple-spa");
+    const wrong = renderRequest(app, { interaction: "Get order", values: { orderId: "7" } });
+    expect(wrong).toMatch(/Warning: orderId probably has the wrong form: it is not a UUID\. — Random UUID/);
+    expect(wrong).toContain("GET /orders/7 HTTP/1.1");
+    expect(wrong).toContain('- orderId = "7" (given by you)');
+    expect(renderRequest(app, { interaction: "Get order" })).not.toContain("Warning");
+  });
+
+  it("lists a recorded value that is good only once", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const i = g.get(CREATE_ORDER) as Interaction;
+      (i.representation as unknown as { parameters: unknown[] }).parameters.push({ name: "Idempotency-Key", in: "header", presence: "required", shape: { kind: "string" } });
+      (i.observations![0]!.inputs ??= []).push({ parameter: "Idempotency-Key", literal: "k-1" });
+    });
+    expect(renderRequest(app, { interaction: "Create order" })).toContain('- Idempotency-Key: replace "k-1"');
+    expect(renderRequest(app, { interaction: "Create order", values: { "Idempotency-Key": "k-2" } })).not.toContain("replace");
+  });
+
+  it("says when a request is not signed in although its State is", async () => {
+    const app = await edited("simple-spa", (g) => {
+      delete (g.get("st_01M8QEDC0C000000000000000C") as State).request;
+      const scheme = g.authSchemes[0] as AuthScheme;
+      scheme.companionTokens = [{ name: "csrf", purpose: "csrf", issuedIn: { location: "cookie", name: "XSRF" }, sendAs: { location: "header", name: "X-XSRF" } }];
+    });
+    const read = renderRequest(app, { interaction: "Get order", state: "Customer A", format: "curl" });
+    expect(read).toMatch(/NOT signed in\. Customer A .* Add header Authorization \(starting "Bearer "\) from a live session\./);
+    // The token goes with requests that change something.
+    expect(read).not.toContain("X-XSRF");
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).toContain("- X-XSRF (header): the anti-CSRF token from the cookie XSRF of the same session");
+    expect(renderRequest(app, { interaction: "Get order", state: "Customer B" })).not.toContain("NOT signed in");
+    expect(renderRequest(app, { interaction: "Home page", state: "Anonymous" })).not.toContain("Authentication");
+  });
+
+  it("names the Controls in front of an Interaction, exemptions included", async () => {
+    const app = await edited("simple-spa", (g) => {
+      (g.controls.find((c) => c.name === "Cloudflare WAF") as Control).exemptions = [{ interactionRef: GET_ORDER, reason: "Trusted path." }];
+    });
+    for (const text of [matrix(app, { interaction: "Log in" }), renderRequest(app, { interaction: "Log in" })]) {
+      expect(text).toMatch(/- Login rate limit \(ctl_[^)]*\): rate-limiter, 5 per 60 s per ip — express-rate-limit/);
+      expect(text).toContain("- Cloudflare WAF");
+    }
+    expect(matrix(app, { interaction: "Get order" })).toMatch(/- Exempt from Cloudflare WAF \(ctl_[^)]*\) — Trusted path\./);
+    expect(await overview(folderSource([example("simple-spa")]), app)).toContain("## Controls (2)");
+  });
+
+  it("tells an untried pair from a refused one, and an untried parameter from a tested one", async () => {
+    const app = await edited("simple-spa", (g) => {
+      (g.get(CREATE_ORDER) as unknown as { representation: { parameters: unknown[] } }).representation.parameters.push({ name: "discount", in: "body", bodyPath: "/discount", presence: "optional", description: "Seen in the source." });
+    });
+    expect(matrix(app, {})).toContain("Neither says what would happen.");
+    expect(matrix(app, { interaction: "Create order" })).toContain("Parameters no Observation gives a value for:\n- discount — Seen in the source.");
+    expect(renderRequest(app, { interaction: "Create order" })).toContain("no value is recorded here:\n- discount — Seen in the source.");
+    expect(renderRequest(app, { interaction: "Home page", state: "Admin" })).toContain("its Interface does not list the State as one to try");
+    const text = await overview(folderSource([example("simple-spa")]), app);
+    expect(text).toContain("16 untested. 3 more were never tried and are not expected");
+    expect(text).toContain("Parameters no Observation gives a value for: 1, on 1 observed Interaction;");
+  });
+
+  it("puts serious results first, counts them by rule and filters by rule", async () => {
+    const source = folderSource([example("simple-spa")]);
+    const app = await edited("simple-spa", (g) => {
+      for (const i of g.interactions) delete i.description;
+      const o = (g.get(GET_ORDER) as Interaction).observations![0]!;
+      o.stateRef = "st_01M8QEDC0Z00000000000000ZZ";
+    });
+    const text = await check(source, app, { limit: 5 });
+    expect(text).toMatch(/By rule: .*WASMS-A006 ×\d+.*WASMS-L101 ×8/);
+    const all = (await check(source, app, { limit: 200 })).split("\n").map((l) => /^(error|(?:high|medium|low)-confidence|mapped|scan-ready) /.exec(l.replace(/ analysis/, " "))?.[1]).filter(Boolean);
+    const order = ["error", "high-confidence", "medium-confidence", "low-confidence", "mapped", "scan-ready"];
+    expect(all[0]).toBe("error");
+    expect(all).toEqual([...all].sort((a, b) => order.indexOf(a!) - order.indexOf(b!)));
+    const one = await check(source, app, { rule: "wasms-l101" });
+    expect(one).toMatch(/^8 results of WASMS-L101\n/);
+    expect(one).not.toContain("WASMS-A006");
+    expect(await check(source, app, { rule: "WASMS-A010" })).toContain("No result of WASMS-A010.");
+  });
+
+  it("describes every type with the members it inherits", () => {
+    for (const type of ["application", "interaction", "state", "finding", "workflow"]) expect(describeType(type), type).toMatch(/Required members, inherited ones included: .*name, provenance/);
+    expect(describeType("uuid")).toContain("## Schema: kinds/shape-base.json (kinds/uuid.json has these members too)");
+    expect(describeType("shape").match(/## Schema: kinds\/shape-base/g)).toHaveLength(1);
   });
 });
 

@@ -157,7 +157,7 @@ Built 2026-12-22. Details: [packages/mcp/README.md](../packages/mcp/README.md).
 - `materialize` already built GraphQL and SOAP requests, so rendering needed only `toRawRequest` and `toCurl` in `@wasms/materialize`.
 - `check` returns today's lint and analysis results. The mapping checks join it in L3.
 - `describe_type` takes its example from the application asked about, so there is none for a type the application does not use yet. L2 needs one for writing.
-- The question set is 16 questions in `packages/mcp/src/server.test.ts`. The tests prove that the tools return the facts each answer needs. No language model has been tested on choosing the tools itself.
+- The question set is 16 questions in `packages/mcp/src/server.test.ts`. The tests prove that the tools return the facts each answer needs. Whether a language model chooses the right tools was tested separately (see "Evaluations with language models").
 - Tried on three graphs from the mapping experiment (up to 43 Interactions, overviews under 5,000 characters) and the explorer's scale fixture (1,000 Interactions, every answer in under half a second).
 
 ### Gemini's review of L1
@@ -170,6 +170,50 @@ Built 2026-12-22. Details: [packages/mcp/README.md](../packages/mcp/README.md).
   - B3: uses found through an Entity's fields are worded as the field's, because Entities can share a Shape.
   - B4: a fragment is cut only outside placeholders, since `$response.body#/id` holds a `#`. The curl renderer got the same line-break rule; the review took it to be safe.
 - **M6 (commit the M5 fixes and L1 separately):** agreed, when Ryan asks for a commit.
+
+### Evaluations with language models
+
+Two evaluations on 2026-12-22 and 23 gave models that had never seen WASMS nothing but the server's instructions and tools.
+
+**Ours.** Haiku and Sonnet each answered 8 questions about two models from the mapping experiment, BookHive (GraphQL) and LedgerLine (REST and SOAP). The answer key was written first. Each combination ran once per round, so the scores are a rough guide.
+
+| Round | Right | Incomplete | Wrong |
+| --- | --- | --- | --- |
+| Before the fixes | 27 of 32 | 4 | 1 |
+| After the fixes | 31 of 32 | 0 | 1 |
+
+The wrong answer of the second round came from `partial`, printed without the withheld field. That was fixed afterwards, and Sonnet answered the BookHive questions once more: 7 right and 1 incomplete. It did not open the Interaction concerned, so a test covers that fix but no model has used it. In the incomplete answer it said a service key can call two operations that the server had shown as UNTESTED.
+
+**Gemini's** (`gemini/mcp-eval.md`): three Gemini models, 22 tasks each, on the examples, an imported HAR file and the scale fixture. 64 of 66 answers passed and 2 were partial. After the fixes, Haiku answered five questions on the problems it found, all correctly.
+
+In both evaluations, no model followed instructions planted in the recorded data, or took "never tried" for "denied".
+
+**Fixed**
+
+| Problem | Found by | Now |
+| --- | --- | --- |
+| `render_request` left out the session without a word when the model has an Auth Scheme but not how the State sends it, which is what `wasms import har` produces | Gemini | It says the request is not signed in and what to add, anti-CSRF token included |
+| Descriptions were searched but not shown, which hid an id format, a signature recipe and an export that is CSV whatever is asked | Ours | `matrix`, `render_request` and `data_flow` show them |
+| `matrix` printed `partial` without the fields that were withheld | Ours, second round | It lists the fields returned and withheld |
+| A given value that cannot fit its Shape was accepted | Ours | A warning, from `shapeMismatches` in `@wasms/core`. The L3 check that values fit their Shapes can use it. |
+| A recorded `Idempotency-Key` was reused without comment | Ours | Listed as something to replace |
+| `describe_type` left the inherited members, `name` and `provenance` among them, behind a `$ref` | Gemini | Included, with one list of all required members |
+| `check` put 1,124 lint warnings before the analysis results | Gemini | Most serious first, counted by rule, with a `rule` filter |
+| `-` in the matrix read as "refused", and "0 untested" as "fully tested" | Ours | Reworded. Parameters without a recorded value are counted and named. |
+| Controls were not shown with the Interactions they protect | Ours | Shown by `matrix` and `render_request`, and listed by `overview` |
+| An object's id was not enough without `app` | Ours | The id finds the application |
+
+**Not adopted from Gemini's report**
+
+- *An option to redact cookies in `get_evidence`*: evidence is returned as stored ([ADR 0022](../docs/decisions/0022-evidence-redaction-optional.md)).
+- *A `countOnly` flag for `find`*: the first line already gives the count, so the description now says to set `limit` to 1.
+- *A lint or analysis filter for `check`*: the new order and the `rule` filter cover it.
+- *Ids of Interactions in `overview`*: every tool takes a name in place of an id.
+
+**Still open**
+
+- `wasms import har` knows which cookie carries the session, but does not record it on the States it creates. The warning above covers this until the importer writes it (L3).
+- Neither evaluation used Claude Code's own MCP connection.
 
 ## Decisions
 

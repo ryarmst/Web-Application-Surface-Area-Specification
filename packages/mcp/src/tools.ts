@@ -4,6 +4,8 @@ import {
   analyzeGraph,
   applySuppressions,
   authzCells,
+  isStateChanging,
+  shapeMismatches,
   effectiveMethod,
   interactionSummary,
   lintGraph,
@@ -14,7 +16,9 @@ import {
   SCHEMA_BASE,
   typeOfId,
   objectTypeInfo,
+  type AuthScheme,
   type AuthzCell,
+  type Control,
   type Entity,
   type Disposition,
   type Exchange,
@@ -27,6 +31,7 @@ import {
   type Observation,
   type Principal,
   type Reference,
+  type Shape,
   type State,
 } from "@wasms/core";
 import { hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type Slot } from "@wasms/materialize";
@@ -36,11 +41,25 @@ import { MAX_ANSWER, TYPES, capped, captured, count, fullPath, json, label, oneL
 /** A question that cannot be answered as asked. The message tells the model what to change. */
 export class QueryError extends Error {}
 
-/** The application a question is about. It may be left out when there is only one. */
-export async function openApp(source: ModelSource, slug: string | undefined): Promise<LoadedApp> {
+/**
+ * The application a question is about. It may be left out when there is only one,
+ * or when the question names an object by its id, which only one of them has.
+ */
+export async function openApp(source: ModelSource, slug: string | undefined, refs: Array<string | undefined> = []): Promise<LoadedApp> {
   let wanted = slug;
   if (!wanted) {
     const apps = await source.list();
+    const id = refs.map((r) => r?.trim()).find((r) => r && typeOfId(r));
+    if (apps.length > 1 && id) {
+      const holders: LoadedApp[] = [];
+      for (const a of apps) {
+        const app = await source.load(a.slug);
+        if (app?.graph.has(id)) holders.push(app);
+      }
+      if (holders.length === 1) return holders[0]!;
+      if (holders.length) throw new QueryError(`Several applications have ${id}. Say which with app: ${holders.map((a) => a.slug).join(", ")}.`);
+      throw new QueryError(`No application has ${id}.`);
+    }
     if (apps.length !== 1) throw new QueryError(apps.length ? `Say which application with app: ${apps.map((a) => a.slug).join(", ")}.` : "There are no applications.");
     wanted = apps[0]!.slug;
   }
@@ -121,19 +140,23 @@ export async function overview(source: ModelSource, app: LoadedApp): Promise<str
   }
   section("States", "state");
   section("Auth Schemes", "authScheme");
+  section("Controls", "control", 20);
   section("Findings", "finding", 20);
-  const rest = (["targetScope", "role", "principal", "entity", "shape", "workflow", "control", "context"] as ObjectType[]).map((t) => [t, idsOf(graph, t).length] as const).filter(([, n]) => n);
+  const rest = (["targetScope", "role", "principal", "entity", "shape", "workflow", "context"] as ObjectType[]).map((t) => [t, idsOf(graph, t).length] as const).filter(([, n]) => n);
   if (rest.length) out.push(`\nAlso: ${rest.map(([t, n]) => `${t} ${n}`).join(", ")}.`);
 
   const cells = authzCells(graph).flatMap((r) => [...r.cells.values()]);
   const untested = cells.filter((c) => c.kind === "untested").length;
+  const unlisted = cells.filter((c) => c.kind === "not-applicable").length;
+  const unsent = interactions.map((i) => neverSent(graph, i).length).filter(Boolean);
   const observations = [...graph.observations.values()];
   const verified = observations.filter(({ observation: o, interaction: i }) => (o.provenance ?? i.provenance)?.verified).length;
   const lint = lintGraph(graph, { evidence: new Set(await source.evidence(app.slug)) });
   const level = (l: LintLevel) => lint.filter((f) => f.level === l).length;
   out.push(
     "",
-    `Coverage: ${cells.filter((c) => c.kind === "observed").length} State and Interaction pairs observed, ${untested} untested.`,
+    `Coverage: ${cells.filter((c) => c.kind === "observed").length} State and Interaction pairs observed, ${untested} untested.${unlisted ? ` ${unlisted} more were never tried and are not expected, because the Interface does not list the State.` : ""} A pair counts as observed after one request, whatever its values.`,
+    ...(unsent.length ? [`Parameters no Observation gives a value for: ${unsent.reduce((a, b) => a + b, 0)}, on ${count(unsent.length, "observed Interaction")}; matrix names them for one interaction.`] : []),
     `Observations: ${observations.length}, ${verified} verified.`,
     `Lint: ${count(level("error"), "error")}, ${count(level("mapped"), "mapped warning")}, ${count(level("scan-ready"), "scan-ready note")}.`,
   );
@@ -299,8 +322,53 @@ export interface MatrixArgs {
 const cellText = (cell: AuthzCell | undefined) =>
   !cell || cell.kind === "not-applicable" ? "-" : cell.kind === "untested" ? "UNTESTED" : [...new Set(cell.dispositions.map((d) => d ?? "?"))].join("+");
 
+/** What a person wrote about something, after a list entry. */
+const said = (text: string | undefined, max = 300) => (text?.trim() ? ` — ${oneLine(text, max)}` : "");
+
+type Parameter = { name: string; description?: string; shapeRef?: string; shape?: Shape };
+
+/** What an Interaction takes, whatever its protocol. */
+function parametersOf(i: Interaction): Parameter[] {
+  const rep = i.representation as unknown as Record<string, Parameter[] | undefined>;
+  return ["parameters", "variables", "arguments", "headers"].flatMap((key) => rep[key] ?? []);
+}
+
+/** Parameters of an observed Interaction that no Observation, and no State it was tried as, gives a value for. Not "never sent": an importer withholds passwords. */
+function neverSent(graph: Graph, i: Interaction): Parameter[] {
+  const observations = i.observations ?? [];
+  if ((i.representation as { direction?: string }).direction === "server-to-client") return [];
+  // Without recorded inputs nothing is known about what was sent. An inline GraphQL argument is in the document.
+  if (!observations.some((o) => o.inputs?.length)) return [];
+  const sent = new Set(observations.flatMap((o) => [...(o.inputs ?? []), ...((graph.get(o.stateRef) as State | undefined)?.request?.inputs ?? [])].map((x) => (x.parameter ?? x.name)?.toLowerCase())));
+  const inline = new Set(((i.representation as { arguments?: Parameter[] }).arguments ?? []).map((a) => a.name));
+  return parametersOf(i).filter((p) => !sent.has(p.name.toLowerCase()) && !inline.has(p.name));
+}
+
+function controlLine(graph: Graph, c: Control): string {
+  const limits = (c.rateLimits ?? []).map((r) => `${r.limit} per ${r.windowSeconds} s per ${r.key}${r.keyName ? ` (${oneLine(r.keyName, 40)})` : ""}`).join(", ");
+  return `- ${label(graph, c.id)}: ${[c.type, limits].filter(Boolean).join(", ")}${said(c.description, 500)}`;
+}
+
+/** The Controls in front of an Interaction, and those it is exempt from. */
+function controlsOn(graph: Graph, i: Interaction): string[] {
+  const active = graph.activeControls(i);
+  const exempt = graph.controls.flatMap((c) => (c.exemptions ?? []).filter((e) => e.interactionRef === i.id).map((e) => `- Exempt from ${label(graph, c.id)}${said(e.reason)}`));
+  const lines = [...active.map((c) => controlLine(graph, c)), ...exempt];
+  return lines.length ? ["", "Controls that apply:", ...lines.slice(0, 12), ...(lines.length > 12 ? [`… ${lines.length - 12} more; use find with type control.`] : [])] : [];
+}
+
+/** Which fields came back or were withheld: what "partial" means for one Observation. */
+function fieldsOf(o: Observation): string {
+  const groups = new Map<string, string[]>();
+  const add = (what: string, path: string, about?: string) => (groups.get(what) ?? groups.set(what, []).get(what)!).push(`${oneLine(path, 80)}${about ? ` (${oneLine(about, 120)})` : ""}`);
+  for (const f of o.fieldAccess?.response ?? []) add(f.observed === "absent" ? "NOT returned" : "returned", f.path, f.description);
+  for (const f of o.fieldAccess?.request ?? []) add(f.observed, f.path, f.description);
+  const parts = [...groups].map(([what, paths]) => `${what}: ${paths.slice(0, 8).join(", ")}${paths.length > 8 ? `, … ${paths.length - 8} more` : ""}`);
+  return parts.length ? `; fields ${parts.join("; ")}` : "";
+}
+
 function observationLine(graph: Graph, o: Observation): string {
-  return `  ${o.id}  ${oneLine(nameOf(graph, o.id))}: ${oneLine(nameOf(graph, o.stateRef), 60)} gets ${o.disposition ?? "no disposition"}${o.response?.status ? ` (${o.response.status})` : ""}${o.contextRefs?.length ? ` in ${o.contextRefs.map((c) => oneLine(nameOf(graph, c), 40)).join(", ")}` : ""}`;
+  return `  ${o.id}  ${oneLine(nameOf(graph, o.id))}: ${oneLine(nameOf(graph, o.stateRef), 60)} gets ${o.disposition ?? "no disposition"}${o.response?.status ? ` (${o.response.status})` : ""}${o.contextRefs?.length ? ` in ${o.contextRefs.map((c) => oneLine(nameOf(graph, c), 40)).join(", ")}` : ""}${fieldsOf(o)}${said(o.description)}`;
 }
 
 export function matrix(app: LoadedApp, args: MatrixArgs): string {
@@ -320,16 +388,21 @@ export function matrix(app: LoadedApp, args: MatrixArgs): string {
   const cellName = (s: string) => oneLine(s, 60).replace(/\|/g, "/");
   const out = [
     `States: ${states.map((s) => label(graph, s.id)).join("; ")}`,
-    "UNTESTED: the State applies and was never tried. -: the State does not apply. A cell with several results depends on the request; ask for one interaction to see each.",
+    "UNTESTED: never tried. -: never tried either, and not expected, because the Interface does not list the State. Neither says what would happen. A cell with several results depends on the request; ask for one interaction to see each.",
     "",
     `| Interaction | ${states.map((s) => cellName(s.name)).join(" | ")} |`,
     `|${" --- |".repeat(states.length + 1)}`,
     ...page.map((r) => `| ${cellName(r.interaction.name)} (${r.interaction.id}) | ${states.map((s) => cellText(r.cells.get(s.id))).join(" | ")} |`),
   ];
   if (page.length === 1) {
+    const { interaction: only } = page[0]!;
     const wanted = new Set(states.map((s) => s.id));
-    const observations = (page[0]!.interaction.observations ?? []).filter((o) => wanted.has(o.stateRef));
+    if (only.description) out.push("", `About ${oneLine(only.name)}: ${oneLine(only.description, 1000)}`);
+    const observations = (only.observations ?? []).filter((o) => wanted.has(o.stateRef));
     if (observations.length) out.push("", "Observations:", ...observations.map((o) => observationLine(graph, o)));
+    const unsent = neverSent(graph, only);
+    if (unsent.length) out.push("", "Parameters no Observation gives a value for:", ...unsent.map((p) => `- ${oneLine(p.name, 60)}${said(p.description)}`));
+    out.push(...controlsOn(graph, only));
   }
   return capped(`${out.join("\n")}${pageNote(page.length, offset, rows.length)}`, "Use a lower limit, or one state.");
 }
@@ -428,7 +501,10 @@ export function dataFlow(app: LoadedApp, ref: string): string {
       if (!found.has(use.text)) found.add(`${use.text}${how}`);
     }
   }
-  const out = starts.map((id) => `# ${label(graph, id)}  | ${typeOfId(id)} | ${summary(graph, id, typeOfId(id)!)}`);
+  const out = starts.map((id) => {
+    const { description } = graph.get(id) as { description?: string };
+    return `# ${label(graph, id)}  | ${typeOfId(id)} | ${summary(graph, id, typeOfId(id)!)}${description ? `\n${oneLine(description, 600)}` : ""}`;
+  });
   const section = (title: string, found: Map<string, Set<string>>) => {
     if (!found.size) return;
     out.push(`\n## ${title}`);
@@ -444,7 +520,7 @@ export function dataFlow(app: LoadedApp, ref: string): string {
   section("Also mentioned by", uses.other);
   const sessions = sessionUses(graph, new Set(via.keys()));
   if (sessions.length) out.push("\n## Sent with every request as a session value by", ...sessions);
-  const owners = graph.principals.flatMap((p: Principal) => (p.owns ?? []).filter((o) => starts.includes(o.entityRef) || (o.shapeRef !== undefined && starts.includes(o.shapeRef))).map((o) => `- ${label(graph, p.id)}: ${o.literal === undefined ? "value not recorded" : oneLine(JSON.stringify(o.literal))}`));
+  const owners = graph.principals.flatMap((p: Principal) => (p.owns ?? []).filter((o) => starts.includes(o.entityRef) || (o.shapeRef !== undefined && starts.includes(o.shapeRef))).map((o) => `- ${label(graph, p.id)}: ${o.literal === undefined ? "value not recorded" : oneLine(JSON.stringify(o.literal))}${said(o.description)}`));
   if (owners.length) out.push("\n## Known values, by owner", ...owners);
   if (containers.length) out.push(`\nContained in: ${containers.map((id) => label(graph, id)).join("; ")}`);
   if (out.length === starts.length) out.push("Nothing in the model refers to it.");
@@ -486,6 +562,78 @@ function slotNeed(graph: Graph, s: Slot): string {
   return `- ${s.parameter}${where}: ${how}`;
 }
 
+/** A recorded value that was meant for one request: sending it again tests something else, or fails. */
+function usedOnce(s: Slot): boolean {
+  if (s.origin !== "observation" || s.value.kind !== "literal") return false;
+  const header = s.locator[0] !== undefined && "in" in s.locator[0] && s.locator[0].in === "header";
+  return /(^|[^a-z])idempotency/i.test(s.parameter) || ["nonce", "csrf-token", "signature"].includes(s.semantic ?? "") || (header && s.semantic === "timestamp");
+}
+
+/** Whose a value is, when a test user is known to own it. */
+function ownerOf(graph: Graph, s: Slot, value: JsonValue): string {
+  for (const p of graph.principals) {
+    const own = (p.owns ?? []).find((o) => o.literal !== undefined && String(o.literal) === String(value) && (s.entityRef ? o.entityRef === s.entityRef : !!s.shapeRef && o.shapeRef === s.shapeRef));
+    if (own) return `owned by ${oneLine(p.name, 60)}${own.description ? `: ${oneLine(own.description, 80)}` : ""}`;
+  }
+  return "";
+}
+
+/** The values a request carries, where each comes from, and what the model says about it. */
+function valueLines(graph: Graph, interaction: Interaction, slots: Slot[]): { values: string[]; wrong: string[]; replace: string[]; left: string[] } {
+  const parameters = new Map(parametersOf(interaction).map((p) => [p.name, p]));
+  const out = { values: [] as string[], wrong: [] as string[], replace: [] as string[], left: [] as string[] };
+  for (const s of slots) {
+    if (s.origin !== "observation" && s.origin !== "parameter") continue;
+    const p = parameters.get(s.parameter);
+    const shape = p?.shape ?? (s.shapeRef ? (graph.get(s.shapeRef) as Shape | undefined) : undefined);
+    const about = [p?.description, shape?.description && `${shape.name ? `${oneLine(shape.name, 60)}: ` : ""}${shape.description}`].filter(Boolean).join(" ");
+    if (s.value.value === undefined) {
+      if (s.value.kind === "missing" && s.presence !== "required") out.left.push(`- ${oneLine(s.parameter, 60)}${said(about)}`);
+      continue;
+    }
+    const value = oneLine(JSON.stringify(s.value.value), 120);
+    const from = s.value.kind === "supplied" ? "given by you" : s.value.kind === "role-relative" ? "known value" : "recorded";
+    const owner = ownerOf(graph, s, s.value.value);
+    out.values.push(`- ${oneLine(s.parameter, 60)} = ${value} (${from}${owner ? `, ${owner}` : ""})${said(about)}`);
+    if (usedOnce(s)) out.replace.push(`- ${oneLine(s.parameter, 60)}: replace ${value}, which was recorded from an earlier request and is probably good only once`);
+    if (s.value.kind === "supplied" && shape) {
+      for (const m of shapeMismatches(graph, shape, s.value.value).slice(0, 5)) {
+        out.wrong.push(`Warning: ${oneLine(s.parameter, 60)}${m.path} probably has the wrong form: ${m.reason}.${said(m.shape.description)}`);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * What a signed-in State's session should add to the request and does not. Models made
+ * from traffic often know the Auth Scheme and not yet how the State sends it.
+ */
+function missingSession(graph: Graph, interaction: Interaction, sender: State | undefined, slots: Slot[]): string[] {
+  if (!sender) return [];
+  const scheme = sender.authSchemeRef ? (graph.get(sender.authSchemeRef) as AuthScheme | undefined) : undefined;
+  if (!scheme) {
+    return sender.principalRef && !sender.request?.inputs?.length ? [`- Authentication: the request carries none. The model does not say how ${label(graph, sender.id)} signs in.`] : [];
+  }
+  // SOAP names an element by its path; the last part is enough.
+  const last = (name: string) => name.toLowerCase().split("/").pop()!;
+  const sent = new Set(slots.map((s) => last(s.parameter)));
+  const identifiers = scheme.sessionIdentifiers ?? [];
+  const out: string[] = [];
+  // One is enough, because a scheme can accept its session in several places.
+  if (identifiers.length ? !identifiers.some((s) => sent.has(last(s.name))) : !sender.request?.inputs?.length) {
+    const how = identifiers.map((s) => `${s.location} ${s.name}${s.valuePrefix ? ` (starting ${JSON.stringify(s.valuePrefix)})` : ""}`).join(" or ");
+    out.push(`- Authentication: the request above is NOT signed in. ${label(graph, sender.id)} uses ${label(graph, scheme.id)}, ${sender.request?.inputs?.length ? "whose values have no place in this Interaction's request" : `and the model does not say how the State sends it. ${how ? `Add ${how} from a live session` : "Read the Auth Scheme"}`}.`);
+  }
+  for (const t of scheme.companionTokens ?? []) {
+    if ((t.appliesTo ?? "state-changing") === "state-changing" && !isStateChanging(interaction)) continue;
+    if (sent.has(last(t.sendAs.name))) continue;
+    const from = t.issuedIn?.location ? ` from the ${t.issuedIn.location}${t.issuedIn.name ? ` ${t.issuedIn.name}` : ""} of the same session` : "";
+    out.push(`- ${t.sendAs.name} (${t.sendAs.location}): the ${t.purpose === "csrf" ? "anti-CSRF token" : `value ${t.name}`}${from}`);
+  }
+  return out;
+}
+
 const SENDABLE = new Set(["rest", "document", "graphql", "soap"]);
 
 export function renderRequest(app: LoadedApp, args: RenderArgs): string {
@@ -502,11 +650,13 @@ export function renderRequest(app: LoadedApp, args: RenderArgs): string {
     observation = own[0]!;
   } else {
     // Prefer a request that worked, as the State asked for.
-    const best = (list: Observation[]) => list.find((o) => o.disposition === "allowed") ?? list[0];
+    // An importer calls a 409 allowed too: the State got through, but the request did not do its work.
+    const best = (list: Observation[]) => list.find((o) => o.disposition === "allowed" && Number(o.response?.status ?? 200) < 400) ?? list.find((o) => o.disposition === "allowed") ?? list[0];
     observation = best(stateId ? all.filter((o) => o.stateRef === stateId) : all);
     if (!observation && stateId) {
       observation = best(all);
-      if (observation) notes.push(`This State was never tried on this Interaction. The values come from ${label(graph, observation.id)}, recorded as ${oneLine(nameOf(graph, observation.stateRef))}, so they may name that user's data.`);
+      const listed = authzCells(graph).find((r) => r.interaction.id === interaction.id)?.cells.get(stateId)?.kind !== "not-applicable";
+      if (observation) notes.push(`This State was never tried on this Interaction${listed ? "" : ", and its Interface does not list the State as one to try"}. The values come from ${label(graph, observation.id)}, recorded as ${oneLine(nameOf(graph, observation.stateRef))}, so they may name that user's data.`);
     }
     if (observation && !notes.length) notes.push(`Values from ${label(graph, observation.id)}, which got ${observation.disposition ?? "no recorded disposition"}.`);
     if (!observation) notes.push("The Interaction has no Observations, so no working values are known.");
@@ -531,13 +681,21 @@ export function renderRequest(app: LoadedApp, args: RenderArgs): string {
   const state = template.source.stateRef;
   const out = [`${label(graph, interaction.id)} as ${state ? label(graph, state) : "no State"}`, ...notes];
   if (interaction.safety && interaction.safety !== "safe") out.push(`Sending this has an effect on the application: ${interaction.safety}.`);
+  const { values, wrong, replace, left } = valueLines(graph, interaction, template.slots);
+  out.push(...wrong);
   out.push("", args.format === "curl" ? toCurl(template) : toRawRequest(template).replace(/\r\n/g, "\n").trimEnd());
-  const open = openSlots(template);
-  if (open.length) out.push("", "Fill in before sending:", ...open.map((s) => slotNeed(graph, s)));
+  const fill = [...missingSession(graph, interaction, sender, template.slots), ...openSlots(template).map((s) => slotNeed(graph, s)), ...replace];
+  if (fill.length) out.push("", "Fill in or change before sending:", ...fill);
+  if (values.length) out.push("", "Values in the request:", ...values);
+  if (left.length) out.push("", "Left out, because they are optional and no value is recorded here:", ...left);
+  if (interaction.description) out.push("", `About ${oneLine(interaction.name)}: ${oneLine(interaction.description, 1000)}`);
+  const scheme = sender?.authSchemeRef ? (graph.get(sender.authSchemeRef) as AuthScheme | undefined) : undefined;
+  if (scheme?.description) out.push("", `About ${label(graph, scheme.id)}: ${oneLine(scheme.description, 1000)}`);
+  out.push(...controlsOn(graph, interaction));
   const session = template.session?.establishedBy;
   if (session) out.push("", `The session comes from the workflow ${label(graph, session.workflowRef)}.`);
   const several = template.slots.filter((s) => (s.value.candidates?.length ?? 0) > 1);
-  for (const s of several) out.push(`${s.parameter}: the model knows ${count(s.value.candidates!.length, "value")} that fit; the first is used. All: ${oneLine(JSON.stringify(s.value.candidates), 400)}`);
+  for (const s of several) out.push(`${s.parameter}: the model knows ${count(s.value.candidates!.length, "value")} that fit; the first is used. All: ${s.value.candidates!.slice(0, 20).map((v) => `${oneLine(JSON.stringify(v), 80)}${((owner) => (owner ? ` (${owner})` : ""))(ownerOf(graph, s, v))}`).join(", ")}${s.value.candidates!.length > 20 ? ", …" : ""}`);
   if (hasBrokenLines(template)) out.push("Note: a header or the URL holds a line break in the model; it is written as a space here.");
   for (const d of template.diagnostics) out.push(`Note: ${d.message}`);
   if (args.format !== "curl" && template.request.body) out.push("Content-Length is left out; the client that sends the request adds it.");
@@ -627,7 +785,7 @@ async function evidenceFor(source: ModelSource, app: LoadedApp, about: string | 
   return { exchanges };
 }
 
-export async function check(source: ModelSource, app: LoadedApp, args: { level?: LintLevel; about?: string; limit?: number; offset?: number }): Promise<string> {
+export async function check(source: ModelSource, app: LoadedApp, args: { level?: LintLevel; about?: string; rule?: string; limit?: number; offset?: number }): Promise<string> {
   const { graph } = app;
   const about = args.about ? resolve(graph, args.about) : undefined;
   const owner = about ? (graph.get(about) ? about : graph.observation(about)!.interaction.id) : undefined;
@@ -643,15 +801,24 @@ export async function check(source: ModelSource, app: LoadedApp, args: { level?:
   const { active, suppressed } = applySuppressions(analyzeGraph(graph, { exchanges }), suppressions);
   // A result about two objects, such as conflicting Observations, belongs to both.
   const analysis = active.filter((r) => !about || [r.id, ...(r.related ?? [])].some((id) => id === about || (!pointer && graph.observation(id)?.interaction.id === about)));
-  const rows = [
-    ...lint.map((f) => `${f.level}  ${f.rule}  ${f.id ? label(graph, f.id) : app.slug}${f.path ?? ""}: ${oneLine(f.message, 400)}${f.suggestion ? ` (${oneLine(f.suggestion)})` : ""}`),
-    ...analysis.map((r) => `${r.confidence}-confidence analysis  ${r.rule}  ${label(graph, r.id)}: ${oneLine(r.message, 400)}${r.suggestion ? ` (${oneLine(r.suggestion)})` : ""}`),
-  ];
+  const rule = args.rule?.trim().toUpperCase();
+  // Most serious first: broken documents, then analysis by confidence, then missing detail.
+  const CONFIDENCE = { high: 1, medium: 2, low: 3 };
+  const LEVEL = { error: 0, mapped: 4, "scan-ready": 5 };
+  const all = [
+    ...lint.map((f) => ({ rank: LEVEL[f.level], rule: f.rule, text: `${f.level}  ${f.rule}  ${f.id ? label(graph, f.id) : app.slug}${f.path ?? ""}: ${oneLine(f.message, 400)}${f.suggestion ? ` (${oneLine(f.suggestion)})` : ""}` })),
+    ...analysis.map((r) => ({ rank: CONFIDENCE[r.confidence], rule: r.rule, text: `${r.confidence}-confidence analysis  ${r.rule}  ${label(graph, r.id)}: ${oneLine(r.message, 400)}${r.suggestion ? ` (${oneLine(r.suggestion)})` : ""}${graph.observation(r.id)?.observation.description ? ` Note on the Observation: ${oneLine(graph.observation(r.id)!.observation.description!, 300)}` : ""}` })),
+  ].sort((a, b) => a.rank - b.rank);
+  const rows = all.filter((r) => !rule || r.rule === rule).map((r) => r.text);
   if (note) problems.push(note);
+  if (rule && !rows.length) problems.push(`No result of ${oneLine(rule, 40)}.`);
   if (!rows.length && !problems.length) return `No problems found${about ? ` in ${label(graph, about)}` : ""}.`;
   const offset = args.offset ?? 0;
   const page = rows.slice(offset, offset + (args.limit ?? 60));
-  const head = `${count(lint.length, "lint result")}, ${count(analysis.length, "analysis result")}${suppressed.length && !about ? `, ${suppressed.length} accepted earlier and not shown` : ""}`;
+  const head = rule && rows.length ? `${count(rows.length, "result")} of ${rule}` : `${count(lint.length, "lint result")}, ${count(analysis.length, "analysis result")}${suppressed.length && !about ? `, ${suppressed.length} accepted earlier and not shown` : ""}`;
+  const byRule = new Map<string, number>();
+  for (const r of all) byRule.set(r.rule, (byRule.get(r.rule) ?? 0) + 1);
+  if (byRule.size > 1 && rows.length > page.length) problems.push(`By rule: ${[...byRule].map(([name, n]) => `${name} ×${n}`).join(", ")}`);
   return capped([head, ...problems, ...page].join("\n") + pageNote(page.length, offset, rows.length), "Use a lower limit.");
 }
 
@@ -704,7 +871,14 @@ export function describeType(name: string | undefined, app?: LoadedApp): string 
     if (registry) return terms(registry);
     throw new QueryError(`${JSON.stringify(name)} is not a type, protocol, Shape Kind, registry or schema path.\n${describeType(undefined)}`);
   }
-  const out = [`## Schema: ${path}\n${JSON.stringify((schemas as Record<string, unknown>)[SCHEMA_BASE + path])}`];
+  type Schema = { required?: string[]; allOf?: Array<{ $ref?: string }> };
+  const schema = (schemas as unknown as Record<string, Schema>)[SCHEMA_BASE + path]!;
+  // What a schema takes from the one it extends is as binding as its own part, and easily missed behind a $ref.
+  const bases = (schema.allOf ?? []).flatMap((a) => (a.$ref && !a.$ref.startsWith("#") ? [new URL(a.$ref, SCHEMA_BASE + path).href] : []))
+    .filter((url) => /\/(meta\/document|kinds\/shape-base)\.json$/.test(url));
+  const required = [...new Set([schema, ...bases.map((url) => (schemas as unknown as Record<string, Schema>)[url]!)].flatMap((s) => s.required ?? []))];
+  const out = [`## Schema: ${path}${bases.length && required.length ? `\nRequired members, inherited ones included: ${required.join(", ")}` : ""}\n${JSON.stringify(schema)}`];
+  for (const url of bases) out.push(`## Schema: ${url.slice(SCHEMA_BASE.length)} (${path} has these members too)\n${JSON.stringify((schemas as Record<string, unknown>)[url])}`);
   // The document schema only points at the Kinds; what every Shape can have is here.
   if (type === "shape") out.push(`## Schema: kinds/shape-base.json (every Kind has these; ask for a Kind by name for its own)\n${JSON.stringify((schemas as Record<string, unknown>)[`${SCHEMA_BASE}kinds/shape-base.json`])}`);
   for (const registry of (type && TERMS[type]) ?? []) out.push(terms(registry));

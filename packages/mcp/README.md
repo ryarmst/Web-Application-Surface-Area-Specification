@@ -36,16 +36,20 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `overview` | What an application is made of, and how much is tested and verified |
 | `find` | Which objects match some words, a type, a method, a tag, or a path. A real path or URL such as `/orders/42` finds the Interaction that serves it; a URL matches only its own host. |
 | `get` | Whole objects as JSON, or a part by JSON Pointer |
-| `matrix` | What each State got from each Interaction, and what was never tested |
+| `matrix` | What each State got from each Interaction, and what was never tested. For one Interaction also its description, each Observation's notes, parameters with no recorded value, and the Controls in front of it. |
 | `data_flow` | Where a Shape or Entity is sent, returned and changed, including inside other Shapes and as a session value |
-| `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in. Covers `rest`, `document`, `graphql` and `soap`. |
+| `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in, where each value comes from, and how the State signs in. Covers `rest`, `document`, `graphql` and `soap`. |
 | `get_evidence` | A recorded request and response |
-| `check` | Lint and analysis results, including evidence that contradicts the model. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
-| `describe_type` | The JSON Schema, registered terms and an example for a type |
+| `check` | Lint and analysis results, including evidence that contradicts the model, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
+| `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type |
 
-Objects can be named by id, slug or exact name. When a name fits several, the answer lists them. `app` can be left out when there is only one application. Answers are plain text of at most 40,000 characters, evidence included; lists are paged with `limit` and `offset`.
+Objects can be named by id, slug or exact name. When a name fits several, the answer lists them. `app` can be left out when there is only one application, or when an object is named by its id. Answers are plain text of at most 40,000 characters, evidence included; lists are paged with `limit` and `offset`.
 
-When `render_request` is not told which Observation to use, it takes one that was allowed. If the State was never tried on the Interaction, it borrows another State's values and says so.
+When `render_request` is not told which Observation to use, it takes one that was allowed. If the State was never tried on the Interaction, it borrows another State's values and says so. It also points out what would make the request fail or mislead:
+
+- a value given by the caller that does not fit the parameter's Shape, such as `5` where the Shape is base64;
+- a recorded value that is probably good only once, such as an `Idempotency-Key`;
+- a session the request does not carry, because the model knows the Auth Scheme and not how the State sends it. `wasms import har` leaves models in this state.
 
 ## What the model sees
 

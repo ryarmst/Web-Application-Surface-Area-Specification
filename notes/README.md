@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ## Where things stand
 
@@ -12,7 +12,7 @@ Last updated: 2026-12-22.
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
 | Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
-| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (read-only `wasms mcp`) done; L2 to L5 not started. |
+| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (read-only `wasms mcp`) done and tried with language models; L2 to L5 not started. |
 | Burp extension (M8) | Not started. |
 
 ## Active work
