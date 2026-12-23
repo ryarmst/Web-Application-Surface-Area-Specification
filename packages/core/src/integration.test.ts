@@ -30,10 +30,6 @@ function graph(extra: (ids: { app: string; tgt: string; ifc: string; int: string
 const rules = (g: Graph) => lintGraph(g).map((f) => f.rule);
 
 describe("unauthenticated disposition", () => {
-  it("is a valid disposition", () => {
-    expect(validateAgainst(schemaUrl("primitives/disposition.json"), "unauthenticated").valid).toBe(true);
-  });
-
   it("needs a signature (L202), which an Auth Scheme or the State can supply", () => {
     const st = newId("state");
     const auth = newId("authScheme");

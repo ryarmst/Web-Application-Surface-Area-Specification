@@ -126,12 +126,6 @@ describe("graph model", () => {
     expect(FOCUS_LIMIT).toBeGreaterThan(two.nodes.length);
   });
 
-  it("focus does not walk through hubs, but counts what lies beyond them", () => {
-    const two = focus(graph, LOGIN, 2);
-    // simple-spa has no hub above the limit: nothing is counted as beyond.
-    expect(two.nodes.every((n) => !n.more)).toBe(true);
-  });
-
   it("focus on an Observation draws its Interaction", () => {
     const obs = (graph.get(LOGIN) as { observations: Array<{ id: string }> }).observations[0]!.id;
     expect(focus(graph, obs, 1).nodes.find((n) => n.hops === 0)!.id).toBe(LOGIN);

@@ -213,6 +213,7 @@ describe("signatures and path inference", () => {
     expect(rest({ method: "POST", path: "/o", requestContentType: "application/json" })).toBe(
       rest({ method: "POST", path: "/o", requestContentType: "application/json", parameters: [{ name: "a", in: "body", bodyPath: "/a" }] }),
     );
+    expect(rest({ method: "POST", path: "/o", requestContentType: "application/json" })).toBe("rest POST /o application/json");
     expect(rest({ method: "GET", path: "/o", requestContentType: "application/json" })).toBe("rest GET /o");
   });
 

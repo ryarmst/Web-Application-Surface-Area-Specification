@@ -88,14 +88,6 @@ describe("workbench shell", () => {
     expect(panel.textContent).toContain("stateRef");
   });
 
-  it("selecting a row updates the URL and the Inspector", async () => {
-    await open("#/app/simple-spa/surface");
-    const row = screen.getAllByRole("row").find((r) => r.textContent?.includes("/auth/login"))!;
-    fireEvent.click(row);
-    expect(window.location.hash).toContain(`sel=${LOGIN}`);
-    await waitFor(() => expect(within(pane("inspector")!).getByRole("heading", { name: "Log in" })).toBeTruthy());
-  });
-
   it("collapses and restores panes with [ and ], per view", async () => {
     await open("#/app/simple-spa/surface");
     act(() => {

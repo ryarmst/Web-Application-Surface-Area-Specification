@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   Graph,
-  canonicalEntry,
   expressionsIn,
   hashEntry,
   idTime,
@@ -46,10 +45,6 @@ describe("expressions", () => {
     expect(parseExpression("$secrets.acme/customer-a").path).toEqual(["acme/customer-a"]);
   });
 
-  it("rejects unknown roots", () => {
-    expect(() => parseExpression("$nope.x")).toThrow(/unknown expression root/);
-  });
-
   it("parses templates with escapes", () => {
     expect(parseTemplate("Bearer {$session.token}")).toEqual([{ text: "Bearer " }, { expression: expect.objectContaining({ root: "session", path: ["token"] }) }]);
     expect(parseTemplate('{{"a": 1}}')).toEqual([{ text: '{"a": 1}' }]);
@@ -67,18 +62,11 @@ describe("expressions", () => {
 });
 
 describe("signatures", () => {
-  const rest = (path: string, extra: Partial<Interaction["representation"]> = {}) =>
-    ({ protocol: "rest", representation: { method: "GET", path, ...extra } }) as unknown as Interaction;
+  const rest = (path: string) => ({ protocol: "rest", representation: { method: "GET", path } }) as unknown as Interaction;
 
   it("ignores path parameter names and content-type parameters", () => {
     expect(interactionSignature(rest("/users/{id}"))).toBe(interactionSignature(rest("/users/{userId}/")));
     expect(normalizeContentType("Application/JSON; charset=utf-8")).toBe("application/json");
-  });
-
-  it("includes content type only when there is a body", () => {
-    const withBody = rest("/a", { method: "POST", requestContentType: "application/json", parameters: [{ name: "body", in: "body" }] } as never);
-    expect(interactionSignature(withBody)).toBe("rest POST /a application/json");
-    expect(interactionSignature(rest("/a", { requestContentType: "application/json" } as never))).toBe("rest GET /a");
   });
 
   it("infers path templates", () => {
@@ -122,12 +110,6 @@ describe("evidence", () => {
     cache: {},
     timings: { send: 0, wait: 10, receive: 2 },
   };
-
-  it("hashes independently of timing", async () => {
-    const later = { ...entry, startedDateTime: "2026-02-02T00:00:00Z", time: 99 };
-    expect(await hashEntry(entry)).toBe(await hashEntry(later));
-    expect(canonicalEntry(entry)).not.toContain("startedDateTime");
-  });
 
   it("redacts only what the rules name", () => {
     const { entry: r, redactions } = redactEntry(entry, { headers: CREDENTIAL_HEADERS, cookies: ["sid"], bodyPointers: ["/password"] });

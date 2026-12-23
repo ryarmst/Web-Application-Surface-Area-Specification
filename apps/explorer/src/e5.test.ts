@@ -1,8 +1,9 @@
 import { ANALYSIS_RULES, Graph, LINT_RULES, OBJECT_TYPES, type AnalysisResult, type WasmsDocument } from "@wasms/core";
+import { act, renderHook } from "@testing-library/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { TYPE_META } from "./design/objectTypes";
 import { activeAnalysis } from "./validation/active";
-import { matchingInteractions, sharedFilterStore } from "./views/surface/shared";
+import { matchingInteractions, useInteractionFilter } from "./views/surface/shared";
 import { describe, expect, it } from "vitest";
 import { BundledBackend } from "./backends/bundled";
 import { authzMatrix } from "./model/describe";
@@ -312,10 +313,10 @@ describe("the Interaction filter shared by the table and the graph (plan 5.3)", 
   });
 
   it("belongs to one application", () => {
-    sharedFilterStore.getState().set("simple-spa", { text: "orders", columns: {} });
-    const state = sharedFilterStore.getState();
-    expect(state.slug === "simple-spa" ? state.query.text : "").toBe("orders");
-    expect(state.slug === "graphql-api" ? state.query.text : "").toBe("");
-    sharedFilterStore.getState().set("simple-spa", { text: "", columns: {} });
+    const spa = renderHook(() => useInteractionFilter("simple-spa")).result;
+    const other = renderHook(() => useInteractionFilter("graphql-api")).result;
+    act(() => spa.current[1]({ text: "orders", columns: {} }));
+    expect(spa.current[0].text).toBe("orders");
+    expect(other.current[0]).toEqual({ text: "", columns: {} });
   });
 });

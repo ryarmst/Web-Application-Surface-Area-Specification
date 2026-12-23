@@ -26,17 +26,18 @@ export function contrast(a: string, b: string): number {
 const TEXT = /^(fg-[123]|accent|d-|m-|sev-|v-)/;
 const BACKGROUNDS = ["bg-0", "bg-1", "bg-2", "bg-3"];
 
+const DARK = block(':root,\n:root[data-theme="dark"]');
+const LIGHT = block(':root[data-theme="light"]');
+
+it("both themes define the same tokens", () => {
+  expect(Object.keys(DARK).length).toBeGreaterThan(30);
+  expect(Object.keys(DARK).sort()).toEqual(Object.keys(LIGHT).sort());
+});
+
 describe.each([
-  ["dark", ':root,\n:root[data-theme="dark"]'],
-  ["light", ':root[data-theme="light"]'],
-])("%s theme", (_name, selector) => {
-  const tokens = block(selector);
-
-  it("defines the same tokens as the other theme", () => {
-    expect(Object.keys(tokens).length).toBeGreaterThan(30);
-    expect(Object.keys(tokens).sort()).toEqual(Object.keys(block(':root[data-theme="light"]')).sort());
-  });
-
+  ["dark", DARK],
+  ["light", LIGHT],
+])("%s theme", (_name, tokens) => {
   it.each(Object.keys(tokens).filter((t) => TEXT.test(t)))("--%s is legible on every background", (token) => {
     for (const bg of BACKGROUNDS) expect(contrast(tokens[token]!, tokens[bg]!), `${token} on ${bg}`).toBeGreaterThanOrEqual(4.5);
   });

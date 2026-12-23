@@ -4,7 +4,8 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-23 | `wasms mcp` fixes from two evaluations with language models ([m6-plan.md](m6-plan.md#evaluations-with-language-models)). | (this commit) |
+| 2026-12-23 | Test review: six redundant unit tests removed, and two that could not fail (the shared Interaction filter, the light theme's tokens) rewritten. | (this commit) |
+| 2026-12-23 | `wasms mcp` fixes from two evaluations with language models ([m6-plan.md](m6-plan.md#evaluations-with-language-models)). | `791c9b4` |
 | 2026-12-22 | M6 planned; phase L1: `@wasms/mcp` and `wasms mcp` (read-only query tools), raw and curl rendering for all four HTTP protocols ([m6-plan.md](m6-plan.md)). | `cbbf87c` |
 | 2026-12-22 | Fixes from Gemini's review of M5 ([m5-plan.md](m5-plan.md#geminis-review-of-m5)). | `d654d55` |
 | 2026-12-22 | M5 finished: questions settled as built, notes closed, open items moved to `TODO.md`; `main` fast-forwarded to `m5-store`, session branches removed. | `f481bd7` |
