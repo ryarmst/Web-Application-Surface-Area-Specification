@@ -97,7 +97,7 @@ From Ryan's follow-up to F10. **A `Control` object** with types such as `waf`, `
 | # | Topic | Decision |
 | --- | --- | --- |
 | F21 | Core | **The JSON Schemas plus a written lint-rule spec are the contract.** A thin TypeScript `@wasms/core` (types generated from the schemas, loader, validator, linter, signature function) serves the CLI, editor, importers and MCP server. Engines in other languages generate their own types. |
-| F22 | Burp | **Offline import first** (HAR/Burp XML into Exchanges, then Interactions, Shapes and Observations, written with provenance and attributed to Principals through AuthScheme `sessionIdentifiers`), **then a Montoya extension** ("Send to WASMS", live sync, open in Repeater with the State applied). |
+| F22 | Burp | **Offline import first** (HAR/Burp XML into Exchanges, then Interactions, Shapes and Observations, written with provenance and attributed to Principals through AuthScheme `sessionIdentifiers`), **then a Montoya extension** (revised 2026-12-27: the tester suggests what selected traffic shows, a queue holds the suggestions, and a language model or a person processes them; open in Repeater with the State applied). See M8. |
 | F23 | LLMs | **An MCP server plus compact views.** Query tools (find interactions, authz matrix, data flow for a Shape) and validated write tools that record provenance (`source: llm`), plus a token-efficient summary format. |
 | F24 | Interop | **OpenAPI export** (REST, one-way, lossy) and **OpenAPI import**, the latter marked *documented, not observed*. |
 | F25 | Editor | **Grow `apps/explorer` into the editor**, with a small API server over the store and `@wasms/core`. First views: authz matrix, site-map tree, data-flow view, object editor with inline lint, verification status, and an optional changeset review queue. |
@@ -159,17 +159,52 @@ Each milestone ends with something that can be checked. Milestones 1–3 are spe
 **M7: Editor** (done 2026-12-20, except the changeset review queue)
 - Explorer becomes the editor, with an API server. Authz matrix, site-map tree, data-flow, object editor with lint, verification status, optional changeset review queue. Because the interchange format is ULID-only, the editor (with CLI scaffolding and the Burp extension) is the main authoring path and must make authoring easy.
 
-**M8: Burp extension**
-- Montoya extension: send to WASMS, live sync, open in Repeater with the State applied.
-- Traffic is treated by Burp tool (added 2026-12-27), so that payloads do not enter the model as paths, parameters and values:
-  - Proxy: live sync, for hosts in a Target Scope only.
-  - Repeater: sent only when the tester picks a request. *Proposed; still an open decision in the constructor's design.*
-  - Intruder, Scanner and other extensions: not sent, unless the tester selects a request.
-- Optional connection to [`wasms-constructor`](https://github.com/ryarmst/wasms-constructor/blob/main/docs/design.md) (added 2026-12-27), which lets a person test alongside its agent. There is one Burp extension for both, and it lives in this repository.
-  - Without a constructor, the extension sends traffic to WASMS. With one connected, it sends traffic only to the constructor's intake, marked with the person and the Burp tool. The constructor's captures are then imported into WASMS, so nothing is imported twice. Repeater traffic is sent to the intake and held there until the tester picks a request.
-  - It shows the constructor's leads, lets the tester mark a request as a lead, and answers its requests for a code (SMS, for example).
-  - `wasms-constructor` defines and versions the intake format. The extension checks the version when it connects.
-  - M8 does not depend on the constructor. This connection can come after the rest.
+**M8: Burp extension** (revised 2026-12-27: suggestions replace live sync)
+
+Burp traffic does not map to a model by itself, because the meaning of a request needs context. The tester therefore picks what matters and suggests what it shows. A language model or a person turns each suggestion into model changes later.
+
+1. **Select.** In any Burp tool, the tester picks one or more exchanges, or part of one (a header, a field).
+2. **Suggest.** The tester says what it shows and adds a note. "Not sure" is allowed.
+3. **Queue.** The suggestion and its exchanges are stored through `wasms serve`. Nothing enters the model.
+4. **Process.** A language model (through `wasms mcp`) or a person (in the explorer) takes the item, looks at the existing model, and writes a changeset, asks the tester a question, or declines with a reason.
+5. **Trace.** The item keeps the id of its changeset, and the tester sees the result in Burp.
+
+What a suggestion holds:
+
+| Field | Holds |
+| --- | --- |
+| Exchanges | One or more, in order. For a request changed in Repeater, also the original if Burp has it. |
+| Type | Interface, Interaction, Observation, Workflow (the exchanges are its steps), State, Auth Scheme, Shape, Entity, Control, Finding, "not sure" or "follow up" |
+| About | An existing object, if the tester chose one |
+| Sent as | A State, or unknown |
+| Meaning | A disposition, such as `denied` for a 404 that means "not yours" |
+| Modified | Whether the tester changed the request, and the Burp tool it came from |
+| Note, person, time | |
+| Status | `queued`, `claimed`, `question`, `done` (with the changeset) or `declined` (with the reason) |
+
+- **The type is a hint.** One exchange often gives several objects: an Observation needs an Interaction, which needs an Interface. The processor decides.
+- **Sent as, Meaning and Modified matter most,** because the traffic does not show them.
+- **Code does the mechanical part.** The importer's functions draft the path template, parameters and Shapes for the selected exchanges, and the processor starts from that draft.
+- **The queue is separate from the changeset review queue.** That one holds finished document changes, so it comes after this one. The review rule in [m6-plan.md](m6-plan.md#which-writes-wait-for-review) applies to what a processor writes, and what a language model writes stays unverified.
+- **Evidence.** The purge must keep the exchanges of an open suggestion, as it does for a pending changeset. Pinning does not suit this, because the store never removes a pin.
+- **A claim expires,** so that an interrupted processor does not hold an item.
+- **Traffic is untrusted.** The processor gets exchanges marked as captured data. The tester's fields are kept apart from them.
+
+Also in M8: open an Interaction in Repeater with the State applied.
+
+| Needed | From |
+| --- | --- |
+| A table for suggestions, and purge protection | Store |
+| Endpoints to add and list suggestions | `wasms serve` |
+| A view of the queue, to process it by hand | Explorer |
+| Tools to list, claim and settle suggestions, and `propose_changes` to write the result | M6 (L2). Until then a person processes the queue. |
+
+*Done when:* a tester suggests one Interaction, one denied Observation and one three-step Workflow from Burp, and a language model turns them into a model that passes lint, with each changeset traceable to its suggestion. An Intruder run adds nothing.
+
+Optional, later:
+
+- **Background capture.** Proxy traffic for hosts in a Target Scope is kept as evidence for the processor to look things up, such as the same request sent by another user. It is off by default and never mapped automatically.
+- **A connection to [`wasms-constructor`](https://github.com/ryarmst/wasms-constructor/blob/main/docs/design.md).** The extension shows its leads and answers its requests for a code (SMS, for example). Suggestions go to WASMS with or without it. There is one Burp extension for both projects, and it lives in this repository.
 
 **Later:** the orchestrator (engine + WASMS → changesets), and the TestCase/check-registry question.
 

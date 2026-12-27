@@ -87,6 +87,8 @@ Passing the checks does not mark anything verified, for the reason ADR 0026 give
 | `propose_changes` | Adds, edits or deletes documents through one changeset with a message. Mints ids, fills provenance, and returns schema and lint errors in a form the agent can act on. `dryRun` checks without writing. |
 | `record_gap` | Notes something the model cannot express, or a lead not followed up |
 
+The suggestion queue of the Burp extension (M8, planned 2026-12-27) adds tools here to list, claim and settle suggestions. They belong with L2, since the result is written with `propose_changes`. See [plan-0.6.md](plan-0.6.md).
+
 `ingest_capture` takes a file from a folder named at startup. A capture written by a browser or proxy is evidence; an exchange typed out by a model is not, and it would cost tokens to send.
 
 Results are compact text by default. `find` pages its results.
