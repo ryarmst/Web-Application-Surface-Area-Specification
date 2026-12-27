@@ -161,6 +161,15 @@ Each milestone ends with something that can be checked. Milestones 1–3 are spe
 
 **M8: Burp extension**
 - Montoya extension: send to WASMS, live sync, open in Repeater with the State applied.
+- Traffic is treated by Burp tool (added 2026-12-27), so that payloads do not enter the model as paths, parameters and values:
+  - Proxy: live sync, for hosts in a Target Scope only.
+  - Repeater: sent only when the tester picks a request. *Proposed; still an open decision in the constructor's design.*
+  - Intruder, Scanner and other extensions: not sent, unless the tester selects a request.
+- Optional connection to [`wasms-constructor`](https://github.com/ryarmst/wasms-constructor/blob/main/docs/design.md) (added 2026-12-27), which lets a person test alongside its agent. There is one Burp extension for both, and it lives in this repository.
+  - Without a constructor, the extension sends traffic to WASMS. With one connected, it sends traffic only to the constructor's intake, marked with the person and the Burp tool. The constructor's captures are then imported into WASMS, so nothing is imported twice. Repeater traffic is sent to the intake and held there until the tester picks a request.
+  - It shows the constructor's leads, lets the tester mark a request as a lead, and answers its requests for a code (SMS, for example).
+  - `wasms-constructor` defines and versions the intake format. The extension checks the version when it connects.
+  - M8 does not depend on the constructor. This connection can come after the rest.
 
 **Later:** the orchestrator (engine + WASMS → changesets), and the TestCase/check-registry question.
 
