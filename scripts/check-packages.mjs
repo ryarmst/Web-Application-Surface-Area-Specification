@@ -2,7 +2,7 @@
 // repository, and uses them there. Inside the repository, imports work through the workspace links
 // even if a package leaves its compiled code out. Run `npm run build` first.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,8 @@ for (const p of packages) {
 }
 
 const project = mkdtempSync(join(tmpdir(), "wasms-packages-"));
-const run = (command, args, cwd = project) => execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+const run = (command, args, cwd = project, input = "") =>
+  execFileSync(command, args, { cwd, input, encoding: "utf8", stdio: "pipe", timeout: 60_000, shell: process.platform === "win32" });
 try {
   const packed = JSON.parse(run("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", project, ...packages.flatMap((p) => ["-w", p.name])], root));
   for (const { name, files } of Object.values(packed)) {
@@ -41,16 +42,28 @@ try {
     }
   }
 
-  mkdirSync(join(project, "models"));
-  for (const example of readdirSync(join(root, "examples"), { withFileTypes: true }).filter((d) => d.isDirectory())) {
-    cpSync(join(root, "examples", example.name), join(project, "models", example.name), { recursive: true });
+  // The command as `npx wasms` starts it, with one use of each package that it depends on.
+  const wasms = (what, args, expected, input = "") => {
     try {
-      run(process.execPath, [join(project, "node_modules/@wasms/cli/dist/cli.js"), "validate", join("models", example.name)]);
+      const output = run(join(project, "node_modules", ".bin", "wasms"), args, project, input);
+      if (!output.includes(expected)) problems.push(`wasms ${what} doesn't print "${expected}": ${output.slice(0, 200)}`);
     } catch (e) {
-      problems.push(`wasms validate ${example.name} fails: ${/^\w*Error.*$/m.exec(e.stderr)?.[0] ?? e.message}`);
+      problems.push(`wasms ${what} fails: ${/^\w*Error.*$/m.exec(e.stderr)?.[0] ?? e.message}`);
     }
-  }
-  console.log(`Checked ${packages.length} packages and ${entries.length} imports in an empty project.`);
+  };
+  cpSync(join(root, "examples"), join(project, "examples"), { recursive: true });
+  const examples = readdirSync(join(project, "examples"), { withFileTypes: true }).filter((d) => d.isDirectory());
+  for (const { name } of examples) wasms(`validate ${name}`, ["validate", join("examples", name)], "");
+  const spa = join("examples", "simple-spa");
+  const interaction = readdirSync(join(project, spa, "interactions")).find((f) => f.endsWith(".json")).replace(".json", "");
+  wasms("materialize", ["materialize", spa, interaction], interaction);
+  wasms("store init", ["store", "init", "--store", "store"], "");
+  wasms("store import", ["store", "import", spa, "--store", "store"], "");
+  wasms("store list", ["store", "list", "--store", "store"], "simple-spa");
+  wasms("export openapi", ["export", "openapi", spa], '"openapi"');
+  const hello = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "check", version: "0" } } };
+  wasms("mcp", ["mcp", spa], '"serverInfo"', JSON.stringify(hello) + "\n");
+  console.log(`Checked ${packages.length} packages, ${entries.length} imports and the wasms command in an empty project.`);
 } finally {
   rmSync(project, { recursive: true, force: true });
 }
