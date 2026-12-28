@@ -7,16 +7,19 @@
   "bin": {
     "wasms": "./dist/cli.js"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
-    "@wasms/core": "*",
-    "@wasms/materialize": "*",
-    "@wasms/store": "*",
-    "@wasms/import": "*",
-    "@wasms/mcp": "*",
+    "@wasms/core": "0.6.0",
+    "@wasms/materialize": "0.6.0",
+    "@wasms/store": "0.6.0",
+    "@wasms/import": "0.6.0",
+    "@wasms/mcp": "0.6.0",
     "yaml": "^2.8.1"
   },
   "devDependencies": {

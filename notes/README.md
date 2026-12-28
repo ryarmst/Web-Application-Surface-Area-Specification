@@ -21,6 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
+| Packages that work outside this repository ([issue 29](https://github.com/ryarmst/The-Orchestrator/issues/29)) | `claude/milestone-0` | Claude | Done, not merged |
 
 ## Files
 
@@ -36,8 +37,8 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 - **One piece of work, one branch.** Branch from `main`. Sessions that run at the same time each use their own git worktree, so they never edit the same checkout.
 - **Commits and pushes happen only when Ryan asks.** Pushing `main` redeploys the hosted explorer (GitHub Pages).
-- **Checks before a commit:** `npm run generate:check && npm run build && npm test && npm run validate && npm run lint`, plus `npm run e2e` in `apps/explorer` for explorer changes. CI runs the same checks on every push.
+- **Checks before a commit:** `npm run generate:check && npm run build && npm test && npm run validate && npm run lint`, plus `npm run check:packages` for changes to a `package.json`, and `npm run e2e` in `apps/explorer` for explorer changes. CI runs the same checks on every push.
 - **Reviews by other models** (Gemini) are written to `gemini/` at the repository root, which `.git/info/exclude` keeps out of git. Assess each finding on its merits. Record what was adopted or declined in the plan or the commit message.
 - **Record finished work** in [worklog.md](worklog.md) in one or two lines. The details belong in the commit message.
 - **Move finished plans to [archive/](archive/)** and point any links at the new path.
-- **Related repositories:** `~/projects/http-engine` (the scanning engine) and `~/Orchestrator` (the orchestrator, with its own `TODO.md`). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).
+- **Related repositories:** `~/projects/http-engine` (the scanning engine) and [The-Orchestrator](https://github.com/ryarmst/The-Orchestrator) (the orchestrator, with its [issues board](https://github.com/ryarmst/The-Orchestrator/issues)). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).

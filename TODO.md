@@ -14,7 +14,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 
 - [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools is done; next L2 writing, L3 mapping traffic, L4 discovery, L5 protocol definitions
 - [ ] **M8** Burp Montoya extension
-- [ ] **Later** Orchestrator (tracked in `~/Orchestrator/TODO.md`); decide whether TestCases and a check registry belong in the spec
+- [ ] **Later** Orchestrator (tracked on [its issues board](https://github.com/ryarmst/The-Orchestrator/issues)); decide whether TestCases and a check registry belong in the spec
 
 ## Open
 

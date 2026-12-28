@@ -12,15 +12,18 @@
       "import": "./dist/index.js"
     }
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
-    "@wasms/core": "*",
-    "@wasms/materialize": "*",
-    "@wasms/store": "*",
+    "@wasms/core": "0.6.0",
+    "@wasms/materialize": "0.6.0",
+    "@wasms/store": "0.6.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
