@@ -188,7 +188,7 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** The full URL of an Interaction when its Target Scope gives a base. */
+/** Matches the paths a template such as /orders/{id} stands for. */
 function templateRegex(template: string): RegExp {
   const parts = template.split(/(\{[^}]+\})/).map((p) => (p.startsWith("{") ? "[^/]+" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   return new RegExp(`^${parts.join("")}$`);

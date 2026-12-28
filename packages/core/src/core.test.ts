@@ -164,6 +164,16 @@ describe("migrate 0.5", () => {
     expect(validateDocument(technology).errors).toEqual([]);
     expect(technology).toMatchObject({ name: "Spring Boot", product: "spring-boot", version: "3.2" });
   });
+
+  it("gives every 0.5 Technology a valid product name", () => {
+    const productOf = (name: string) => {
+      const { documents } = migrate05([{ id: "acme:app", name: "Acme", targetScopeRefs: [] }, { id: "library:technology:some-lib", name, version: "1" }] as never);
+      const technology = documents.find((d) => typeOfId(d.id) === "technology")!;
+      expect(validateDocument(technology).errors, name).toEqual([]);
+      return (technology as { product?: string }).product;
+    };
+    expect(["Foo - Bar", "ASP.NET Core", "C++", "Next .js", "a..b", "日本"].map(productOf)).toEqual(["foo-bar", "asp.net-core", "c", "next-js", "a.b", "some-lib"]);
+  });
 });
 
 describe("lint", () => {

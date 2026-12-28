@@ -1,4 +1,4 @@
-import { Graph, validateDocument, type Exchange, type Technology, type WasmsDocument } from "@wasms/core";
+import { Graph, validateDocument, type Engagement, type Exchange, type ScopeRule, type Technology, type WasmsDocument } from "@wasms/core";
 import { IDBFactory } from "fake-indexeddb";
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,19 @@ const GET_ORDER = "int_01M8QEDC0W000000000000000W";
 const stateNamed = (name: string) => graph.states.find((s) => s.name === name)!.id;
 
 describe("edit model", () => {
+  it("a delete never widens an Engagement: its last in-scope rule stays, pointing at nothing", () => {
+    const engagement = (inScope: ScopeRule[]) => newDocument(graph, "engagement", { name: "Test", inScope }) as unknown as Engagement;
+    const only = engagement([{ interactionRefs: [GET_ORDER] }]);
+    const both = engagement([{ interactionRefs: [GET_ORDER] }, { interactionRefs: [LOGIN] }]);
+    const g = new Graph([...[...graph.documents.values()].map((d) => d.doc), only, both]);
+    const plan = planDelete(g, [GET_ORDER]);
+    expect(plan.broken.map((r) => r.owner)).toContain(only.id);
+    expect(plan.cleanable.map((r) => r.owner)).toContain(both.id);
+    const set = applyDelete(g, plan, { cascade: true, dependents: true, clean: true });
+    expect(set.upsert.some((d) => d.id === only.id)).toBe(false);
+    expect((set.upsert.find((d) => d.id === both.id) as Engagement).inScope).toEqual([{ interactionRefs: [LOGIN] }]);
+  });
+
   it("sets and removes nested fields; an empty value removes the field", () => {
     const doc: Doc = { a: { b: [1, 2] } };
     setPath(doc, ["a", "c", "d"], "x");

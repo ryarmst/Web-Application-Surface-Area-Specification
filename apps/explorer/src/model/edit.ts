@@ -235,6 +235,17 @@ function cleanable(r: Reference): boolean {
   return OPTIONAL_REFS.has(r.field);
 }
 
+/**
+ * Whether a delete would take the last thing an Engagement lists as in scope. An
+ * Engagement with no such rule covers everything, so its references are left
+ * pointing at nothing, for the user to change.
+ */
+function emptiesScope(graph: Graph, id: string, gone: Set<string>): boolean {
+  const rules = graph.engagements.find((e) => e.id === id)?.inScope ?? [];
+  const left = (refs?: string[]) => refs?.filter((r) => !gone.has(r));
+  return !rules.some((r) => hasSelector({ ...r, targetScopeRefs: left(r.targetScopeRefs), interfaceRefs: left(r.interfaceRefs), interactionRefs: left(r.interactionRefs) } as ScopeRule));
+}
+
 export function planDelete(graph: Graph, ids: string[], options: { cascade?: boolean; dependents?: boolean } = {}): DeletePlan {
   const cascade = options.cascade ?? true;
   const gone = new Set(ids);
@@ -261,7 +272,8 @@ export function planDelete(graph: Graph, ids: string[], options: { cascade?: boo
   const isGone = (r: Reference) => gone.has(r.from) || gone.has(r.owner);
   const refs: Reference[] = [];
   for (const id of gone) for (const r of graph.edgesOf(id).incoming) if (r.kind !== "derived" && !isGone(r) && !(r.kind === "containment" && r.from !== r.owner)) refs.push(r);
-  return { ids, contained, dependents, cleanable: refs.filter(cleanable), broken: refs.filter((r) => !cleanable(r)) };
+  const canClean = (r: Reference) => cleanable(r) && !(pointerSegments(r.path)[0] === "inScope" && emptiesScope(graph, r.owner, gone));
+  return { ids, contained, dependents, cleanable: refs.filter(canClean), broken: refs.filter((r) => !canClean(r)) };
 }
 
 /** The changes a delete makes: removes the objects (and, by the plan, their contents) and cleans references. */

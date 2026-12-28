@@ -28,6 +28,15 @@ function encodingName(ref: string): string {
   return ENCODING_RENAMES[base] ?? base;
 }
 
+/** A name as a registry term: words joined by single separators (primitives/vocabulary-term.json). Empty when it has no usable character. */
+const vocabularyTerm = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9._:]+/g, "-")
+    .replace(/[-._:]*-[-._:]*/g, "-")
+    .replace(/([._:])[._:]+/g, "$1")
+    .replace(/^[-._:]+|[-._:]+$/g, "");
+
 function classify(doc: J): ObjectType | "dataModel" | undefined {
   const id: string = doc.id ?? "";
   if (doc.kind && typeof doc.kind === "string" && doc.kind.includes("/kinds/")) return "shape";
@@ -351,7 +360,7 @@ export function migrate05(documents: unknown[], options: { now?: number; applica
         break;
       case "technology": {
         const t = envelope(doc, "technology", "core/technology.json");
-        t.product = String(doc.name ?? doc.id.split(":").pop()).trim().toLowerCase().replace(/[^a-z0-9._:-]+/g, "-").replace(/^-+|-+$/g, "");
+        t.product = vocabularyTerm(String(doc.name ?? "")) || vocabularyTerm(doc.id.split(":").pop()!) || "unknown";
         if (doc.version) t.version = String(doc.version);
         out.push(t);
         break;
