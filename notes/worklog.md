@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-28 | Engagements replace review status (ADR 0027), computation steps in Workflows (ADR 0028) and Technologies as objects (ADR 0029). Explorer: Workflow editor, Edit Mode and the other changes from the design review, and graph lines that avoid objects. | `f69c4be` |
 | 2026-12-27 | M8 plan: testers suggest what selected traffic shows, and a queue holds the suggestions for processing. Replaces live sync ([plan-0.6.md](plan-0.6.md)). | (this commit) |
 | 2026-12-23 | Test review: six redundant unit tests removed, and two that could not fail (the shared Interaction filter, the light theme's tokens) rewritten. | (this commit) |
 | 2026-12-23 | `wasms mcp` fixes from two evaluations with language models ([m6-plan.md](m6-plan.md#evaluations-with-language-models)). | `791c9b4` |

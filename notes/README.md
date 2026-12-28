@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-28.
 
 ## Where things stand
 
@@ -21,10 +21,6 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Engagement object, `reviewStatus` removed (ADR 0027) | branch `engagements-workflows-technologies` | Claude, with Ryan | In review |
-| Technology object (ADR 0029) | branch `engagements-workflows-technologies` | Claude, with Ryan | In review |
-| Explorer design review: templates and Edit Mode | branch `engagements-workflows-technologies` | Claude, with Ryan | In review |
-| Workflow editor in the Explorer, steps 1 to 3: blocks, order, connections, IF/ELSE, computation steps (ADR 0028) | branch `engagements-workflows-technologies` | Claude, with Ryan | In review |
 
 ## Files
 
