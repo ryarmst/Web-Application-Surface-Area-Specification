@@ -2,6 +2,8 @@ export * from "./types.js";
 export * from "./ids.js";
 export * from "./validate.js";
 export * from "./graph.js";
+export * from "./scope.js";
+export * from "./technology.js";
 export * from "./describe.js";
 export * from "./fit.js";
 export * from "./export.js";

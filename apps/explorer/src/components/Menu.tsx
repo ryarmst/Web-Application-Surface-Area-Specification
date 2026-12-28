@@ -6,6 +6,8 @@ export interface MenuItem {
   disabled?: boolean;
   checked?: boolean;
   hint?: string;
+  /** Shown on hover, where the label alone is terse. */
+  title?: string;
   /** A checkbox that leaves the menu open, for choosing several things in turn. */
   toggle?: boolean;
 }
@@ -54,6 +56,7 @@ export function Menu({ label, icon, items, align = "left", title }: { label?: st
                 role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
                 aria-checked={item.checked}
                 disabled={item.disabled}
+                title={item.title}
                 onClick={() => {
                   if (!item.toggle) setOpen(false);
                   item.onSelect();

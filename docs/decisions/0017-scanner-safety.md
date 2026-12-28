@@ -1,7 +1,7 @@
 # ADR 0017: Scanner safety
 
 - Status: Accepted
-- Date: 2026-12-17
+- Date: 2026-12-17. Amended by [ADR 0027](0027-engagements.md): `excludes` means dangerous in any test; a test's scope is in its Engagement.
 - Review findings: F15 ([notes/plan-0.6.md](../../notes/plan-0.6.md))
 
 ## Context

@@ -2,7 +2,7 @@
 
 **Evidence** is the proof behind a WASMS model: individual **HAR 1.2** HTTP request/response entries that are **trimmed at ingest** (and redacted only when the importer asks for it), then stored by the `sha256` hash of their canonical content.
 
-Graph documents (Observations, Findings, Controls, technologies, and `provenance`) never embed raw HTTP dumps—they reference exchanges cleanly by hash (`sha256:<64 hex chars>`).
+Graph documents (Observations, Findings, Controls, Technologies, and `provenance`) never embed raw HTTP dumps—they reference exchanges cleanly by hash (`sha256:<64 hex chars>`).
 
 ---
 

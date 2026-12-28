@@ -3,6 +3,7 @@
 // vectors in test-vectors/computed-functions.json are the reference.
 import { DOMParser } from "@xmldom/xmldom";
 import * as xpath from "xpath";
+import { compileRegex } from "./criteria.js";
 import { renderTemplate, type ExpressionScope, type ParsedExpression } from "./expressions.js";
 import { canonicalJson } from "./signature.js";
 import type { ComputedValue, JsonValue } from "./types.js";
@@ -154,6 +155,29 @@ function extract(args: Record<string, JsonValue>): JsonValue | undefined {
   return value;
 }
 
+const textOf = (value: JsonValue): string => (typeof value === "string" ? value : canonicalJson(value));
+
+function base64Decode(text: string): string {
+  const body = text.replace(/={1,2}$/, "").replace(/-/g, "+").replace(/_/g, "/");
+  if (!/^[A-Za-z0-9+/]*$/.test(body) || body.length % 4 === 1) throw new Error("not Base64 text");
+  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+/** A JSON number, or text written as one. */
+function numberOf(value: JsonValue | undefined, name: string): number {
+  if (typeof value === "string" && /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(value)) return Number(value);
+  if (typeof value !== "number") throw new Error(`${name} is not a number`);
+  return value;
+}
+
+function add(args: Record<string, JsonValue>): number {
+  const terms = [numberOf(args.value, "value"), numberOf(args.by ?? 1, "by")];
+  const sum = terms[0]! + terms[1]!;
+  if ([...terms, sum].some((n) => Math.abs(n) > Number.MAX_SAFE_INTEGER)) throw new Error("the number is too large to add to exactly");
+  return sum;
+}
+
 /** Compute a `computed` value. Unresolved arguments leave the value undefined and are reported. */
 export async function computeValue(computed: ComputedValue, scope: ExpressionScope, options: ComputeOptions = {}): Promise<ComputeResult> {
   const unresolved: ParsedExpression[] = [];
@@ -188,6 +212,19 @@ export async function computeValue(computed: ComputedValue, scope: ExpressionSco
         if (variant !== "standard" && variant !== "url") throw new Error(`unknown variant '${variant}'`);
         return { value: base64(valueBytes(args.input ?? ""), variant), unresolved };
       }
+      case "base64-decode":
+        return { value: base64Decode(textOf(args.input ?? "")), unresolved };
+      case "url-decode":
+        // Decodes UTF-8 and throws on a broken escape; `+` stays.
+        return { value: decodeURIComponent(textOf(args.input ?? "")), unresolved };
+      case "replace": {
+        if (args.regex === undefined) throw new Error("replace needs a regex");
+        const regex = compileRegex(textOf(args.regex));
+        const text = textOf(args.with ?? "");
+        return { value: textOf(args.input ?? "").replace(new RegExp(regex.source, `${regex.flags}g`), () => text), unresolved };
+      }
+      case "add":
+        return { value: add(args), unresolved };
       case "url-encode":
         return { value: percentEncode(typeof args.input === "string" ? args.input : canonicalJson(args.input ?? "")), unresolved };
       case "now": {

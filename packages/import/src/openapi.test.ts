@@ -80,7 +80,7 @@ describe("planOpenApi", () => {
     expect(graph.application).toMatchObject({ name: "Bookshop", slug: "books", extensions: { [OPENAPI_EXTENSION]: { version: "2.4.0" } } });
 
     const list = byOp(plan.documents, "listBooks");
-    expect(list).toMatchObject({ name: "List books", description: "Books in the catalogue, a page at a time.", group: "Books", safety: "safe", reviewStatus: "unreviewed" });
+    expect(list).toMatchObject({ name: "List books", description: "Books in the catalogue, a page at a time.", group: "Books", safety: "safe" });
     expect(list.representation).toMatchObject({ method: "GET", path: "/books", responseContentType: "application/json" });
     // The referenced Limit parameter is resolved; the Accept header is one OpenAPI says to ignore.
     expect(params(list).map((p) => `${p.in}:${p.name}:${p.presence}:${p.shape?.kind}`)).toEqual(["query:limit:optional:integer", "query:genre:optional:enum"]);

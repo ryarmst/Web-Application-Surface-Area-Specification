@@ -37,7 +37,7 @@ test.describe("E1 core workbench", () => {
 
     // The hover toolbar offers the main actions.
     await page.locator(`.gnode[data-id="${LOGIN}"]`).hover();
-    await expect(page.locator(".node-toolbar").getByRole("button", { name: "Compose request" })).toBeVisible();
+    await expect(page.locator(".node-toolbar").getByRole("button", { name: "Send to Composer" })).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -85,7 +85,7 @@ test.describe("E1 core workbench", () => {
     await page.goto("./#/app/simple-spa/surface");
     await surface(page).getByRole("row", { name: /auth\/login/ }).click({ button: "right" });
     const menu = page.getByRole("menu", { name: "Actions for Log in" });
-    await expect(menu.getByRole("menuitem")).toContainText(["Inspect", "Compose request", "Copy as cURL", "Focus in graph"]);
+    await expect(menu.getByRole("menuitem")).toContainText(["Inspect", "Send to Composer", "Copy as cURL", "Focus in graph"]);
     await menu.getByRole("menuitem", { name: "Copy as cURL" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl -X POST 'https:\/\/api\.acme-store\.test\/auth\/login'/);
 

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/engagement.json",
+  "title": "Engagement",
+  "description": "One test of the Application: when it runs and what it may cover. Nothing in the rest of the model refers to it, so one model serves many Engagements.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/engagement.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/engagement"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "The Application under test."
+    },
+    "startsOn": {
+      "type": "string",
+      "format": "date",
+      "description": "First day of testing (YYYY-MM-DD)."
+    },
+    "endsOn": {
+      "type": "string",
+      "format": "date",
+      "description": "Last day of testing (YYYY-MM-DD)."
+    },
+    "inScope": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scopeRule"
+      },
+      "description": "What the test covers. Without any rule, it covers everything."
+    },
+    "outOfScope": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scopeRule"
+      },
+      "description": "What the test leaves out. Wins over inScope."
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef"
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "scopeRule": {
+      "type": "object",
+      "description": "Selects Interactions. An Interaction matches when any selector names it.",
+      "properties": {
+        "targetScopeRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/targetScope"
+          },
+          "uniqueItems": true
+        },
+        "interfaceRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interface"
+          },
+          "uniqueItems": true
+        },
+        "interactionRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "uniqueItems": true
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Interactions with one of these group values."
+        },
+        "urlPattern": {
+          "$ref": "../primitives/regex.json",
+          "description": "Matched against the Interaction's URL (base URL plus path) and against its path alone."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why, as agreed with the client."
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "targetScopeRefs"
+          ]
+        },
+        {
+          "required": [
+            "interfaceRefs"
+          ]
+        },
+        {
+          "required": [
+            "interactionRefs"
+          ]
+        },
+        {
+          "required": [
+            "groups"
+          ]
+        },
+        {
+          "required": [
+            "urlPattern"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

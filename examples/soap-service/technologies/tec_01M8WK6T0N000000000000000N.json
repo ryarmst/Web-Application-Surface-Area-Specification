@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8WK6T0N000000000000000N",
+  "applicationRef": "app_01M8WK6T0D000000000000000D",
+  "name": "IIS",
+  "description": "Web server of the billing host.",
+  "product": "iis",
+  "category": "web-server",
+  "appliesTo": {
+    "targetScopeRefs": [
+      "tgt_01M8WK6T010000000000000001"
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -329,7 +329,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         const app = get().app;
         if (!app) return false;
         if (app.backend.readOnly) {
-          notify(`${app.backend.label} are read-only: make an editable copy first`);
+          notify("Switch to Edit Mode to change a template");
           return false;
         }
         const upsert = changes.upsert.filter((d) => !same(app.graph.get(d.id) as WasmsDocument | undefined, d));

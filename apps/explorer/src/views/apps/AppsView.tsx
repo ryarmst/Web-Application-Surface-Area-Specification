@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { serverSession } from "../../backends/server";
-import type { AppSummary } from "../../backends/types";
+import { exportApps } from "../../actions/commands";
+import { splitApplications, type AppSummary } from "../../backends/types";
 import { notify } from "../../actions/notice";
 import { appHref, navigate } from "../../routing";
 import { useExplorer } from "../../store/explorer";
@@ -8,8 +9,15 @@ import { useExplorer } from "../../store/explorer";
 async function readFiles(files: FileList): Promise<Array<{ path: string; json: unknown }>> {
   const out: Array<{ path: string; json: unknown }> = [];
   for (const file of Array.from(files)) {
+    const folderPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+    // A zip is opened when chosen itself, not when it happens to lie in a chosen folder.
+    if (!folderPath && /\.zip$/i.test(file.name)) {
+      const { readZip } = await import("../../export/zip");
+      for (const f of readZip(file.name, new Uint8Array(await file.arrayBuffer()))) out.push(f);
+      continue;
+    }
     if (!file.name.endsWith(".json")) continue;
-    const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+    const path = folderPath || file.name;
     try {
       out.push({ path, json: JSON.parse(await file.text()) });
     } catch {
@@ -19,7 +27,7 @@ async function readFiles(files: FileList): Promise<Array<{ path: string; json: u
   return out;
 }
 
-const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Workspace folder", store: "Store", bundled: "Example" };
+const BACKEND_LABEL: Record<AppSummary["backend"], string> = { browser: "This browser", server: "Workspace folder", store: "Store", bundled: "Template" };
 
 /**
  * Application management (plans E0 and E3): list applications with their
@@ -42,6 +50,7 @@ export function AppsView() {
   const session = serverSession();
   const onServer = writable?.kind === "server";
   const where = workspace.copyTarget;
+  const own = apps.filter((a) => a.backend !== "bundled");
 
   const run = async (work: () => Promise<string | void>) => {
     setBusy(true);
@@ -59,8 +68,17 @@ export function AppsView() {
   const onFiles = (files: FileList | null) => {
     if (!files?.length) return;
     void run(async () => {
-      const summary = await importFiles(await readFiles(files));
-      return `Imported ${summary.name}: ${summary.counts.documents} documents, ${summary.counts.evidence} exchanges.`;
+      const imported: AppSummary[] = [];
+      for (const group of splitApplications(await readFiles(files))) {
+        try {
+          imported.push(await importFiles(group));
+        } catch (err) {
+          if (!imported.length) throw err;
+          throw new Error(`Imported ${imported.map((a) => a.name).join(", ")}, then stopped: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      const total = (key: "documents" | "evidence") => imported.reduce((n, a) => n + a.counts[key], 0);
+      return `Imported ${imported.map((a) => a.name).join(", ")}: ${total("documents")} documents, ${total("evidence")} exchanges.`;
     });
   };
 
@@ -73,7 +91,15 @@ export function AppsView() {
             Import folder
           </button>
           <button className="btn" disabled={!writable || busy} onClick={() => filesInput.current?.click()}>
-            Import files
+            Import zip or files
+          </button>
+          <button
+            className="btn"
+            disabled={!own.length || busy}
+            title={own.length ? "Download every application except templates as one zip" : "No applications of your own to export"}
+            onClick={() => void run(() => exportApps(own, `wasms-applications-${new Date().toLocaleDateString("en-CA")}`))}
+          >
+            Export all
           </button>
           <input ref={folderInput} type="file" hidden multiple {...{ webkitdirectory: "" }} onChange={(e) => {
               void onFiles(e.target.files);
@@ -82,7 +108,7 @@ export function AppsView() {
             }}
             data-testid="import-folder"
           />
-          <input ref={filesInput} type="file" hidden multiple accept="application/json,.json" onChange={(e) => {
+          <input ref={filesInput} type="file" hidden multiple accept="application/json,.json,application/zip,.zip" onChange={(e) => {
               void onFiles(e.target.files);
               e.target.value = "";
             }}
@@ -105,10 +131,11 @@ export function AppsView() {
         ) : session?.store ? (
           session.store.apps ? null : "Imports and copies become new applications in the store."
         ) : writable ? (
-          "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an export folder (application.json and one folder per object type) or individual JSON files."
+          "Imported applications are kept in this browser's storage and are not uploaded anywhere. Import an exported zip, an export folder (application.json and one folder per object type) or individual JSON files."
         ) : (
           "This page cannot store applications: browser storage is unavailable."
-        )}
+        )}{" "}
+        Exports include captured requests and responses, which may contain credentials.
       </p>
       {message && (
         <p className={`notice ${message.kind === "error" ? "error" : "ok"}`} role={message.kind === "error" ? "alert" : "status"}>
@@ -178,6 +205,9 @@ export function AppsView() {
                       Copy
                     </button>
                   )}
+                  <button className="btn small" disabled={busy} title="Download as a zip" onClick={() => void run(() => exportApps([a], a.slug))}>
+                    Export
+                  </button>
                   {a.backend === "server" && (
                     <button
                       className="btn small"

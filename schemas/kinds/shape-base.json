@@ -94,15 +94,6 @@
       "type": "string",
       "minLength": 1
     },
-    "reviewStatus": {
-      "type": "string",
-      "enum": [
-        "unreviewed",
-        "in-progress",
-        "reviewed",
-        "out-of-scope"
-      ]
-    },
     "extensions": {
       "type": "object",
       "propertyNames": {

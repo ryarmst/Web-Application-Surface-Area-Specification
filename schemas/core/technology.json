@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "title": "Technology",
+  "description": "A product the Application is believed to use, such as a server, framework or parser: what gave it away and where it applies.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../meta/document.json"
+    }
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://wasms.dev/schemas/0.6/core/technology.json",
+      "description": "Versioned schema URL this document conforms to."
+    },
+    "id": {
+      "$ref": "../meta/ids.json#/$defs/technology"
+    },
+    "applicationRef": {
+      "$ref": "../meta/ids.json#/$defs/application",
+      "description": "Owning Application."
+    },
+    "product": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: technologies."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version as seen, e.g. 2.15.2 or 2.x. Left out when unknown."
+    },
+    "category": {
+      "$ref": "../primitives/vocabulary-term.json",
+      "description": "Registry: technology-categories."
+    },
+    "indicators": {
+      "type": "array",
+      "description": "What gave the Technology away.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The text or behaviour that points to it, e.g. a class name in a stack trace or a Server header."
+          },
+          "seenAtRef": {
+            "anyOf": [
+              {
+                "$ref": "../meta/ids.json#/$defs/targetScope"
+              },
+              {
+                "$ref": "../meta/ids.json#/$defs/interface"
+              },
+              {
+                "$ref": "../meta/ids.json#/$defs/interaction"
+              },
+              {
+                "$ref": "../meta/ids.json#/$defs/observation"
+              }
+            ],
+            "description": "Where it was seen."
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/evidence-ref.json"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "appliesTo": {
+      "type": "object",
+      "description": "Where it is believed to be used. Any selector matches. When absent, not known yet.",
+      "properties": {
+        "targetScopeRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/targetScope"
+          },
+          "uniqueItems": true
+        },
+        "interfaceRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interface"
+          },
+          "uniqueItems": true
+        },
+        "interactionRefs": {
+          "type": "array",
+          "items": {
+            "$ref": "../meta/ids.json#/$defs/interaction"
+          },
+          "uniqueItems": true
+        },
+        "parameters": {
+          "type": "array",
+          "description": "Single parameters, for a component that handles one field.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "interactionRef": {
+                "$ref": "../meta/ids.json#/$defs/interaction"
+              },
+              "parameter": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the representation parameter."
+              }
+            },
+            "required": [
+              "interactionRef",
+              "parameter"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "$schema",
+    "id",
+    "applicationRef",
+    "product"
+  ],
+  "unevaluatedProperties": false
+}

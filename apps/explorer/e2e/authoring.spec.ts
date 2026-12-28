@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 const LOGIN = "int_01M8QEDC0S000000000000000S";
@@ -17,20 +18,31 @@ const saveButton = (page: Page) => page.getByRole("group", { name: "Editing" }).
 /** Opens the bundled example, then edits a copy of it in this browser. Returns the copy's slug. */
 async function editableCopy(page: Page, view = "surface", query = ""): Promise<string> {
   await page.goto(`./#/app/simple-spa/${view}${query}`);
-  await page.getByRole("button", { name: "Edit a copy" }).first().click();
+  await page.getByRole("button", { name: "Switch to Edit Mode" }).first().click();
   await expect(page).not.toHaveURL(/\/app\/simple-spa\//);
   await expect(saveButton(page)).toHaveText(/Saved/);
   return /#\/app\/([^/]+)\//.exec(page.url())![1]!;
 }
 
 test.describe("authoring", () => {
-  test("a bundled example is read-only until copied", async ({ page }) => {
+  test("a template cannot be edited until Edit Mode is on", async ({ page }) => {
     await page.goto("./#/app/simple-spa/surface");
-    await expect(page.getByRole("button", { name: "Edit a copy" }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Switch to Edit Mode" }).first()).toBeVisible();
     await page.getByRole("row", { name: /auth\/login/ }).click();
     await expect(pane(page, "inspector").getByLabel("Safety")).toHaveCount(0);
     await page.getByRole("row", { name: /auth\/login/ }).click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Delete…" })).toHaveCount(0);
+  });
+
+  test("an object opened from a template has no banner, and Edit Mode returns to the same copy", async ({ page }) => {
+    await page.goto(`./#/app/simple-spa/object/${LOGIN}`);
+    await expect(page.getByRole("region", { name: "Object", exact: true })).toBeVisible();
+    await expect(page.locator(".topbar .tag")).toHaveText("Template");
+    await expect(page.getByText(/read-only/i)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Switch to Edit Mode" })).toHaveCount(1);
+    const first = await editableCopy(page);
+    await expect(page.locator(".topbar .tag")).toHaveCount(0);
+    expect(await editableCopy(page)).toBe(first);
   });
 
   test("inline edits are undoable, saved on Ctrl+S and still there after a reload", async ({ page }) => {
@@ -71,10 +83,10 @@ test.describe("authoring", () => {
     await grid.getByRole("row", { name: /auth\/logout/ }).click({ modifiers: ["Control"] });
     const bar = page.getByRole("toolbar", { name: "Bulk actions" });
     await expect(bar).toContainText("2 Interactions selected");
-    await bar.getByRole("button", { name: "Review" }).click();
-    await page.getByRole("menuitem", { name: "in-progress" }).click();
-    await expect(grid.getByRole("row", { name: /auth\/logout/ })).toContainText("in-progress");
-    await expect(grid.getByRole("row", { name: /Select POST/ }).first()).toContainText("in-progress");
+    await bar.getByRole("button", { name: "Safety" }).click();
+    await page.getByRole("menuitem", { name: "external-side-effect" }).click();
+    await expect(grid.getByRole("row", { name: /auth\/logout/ })).toContainText("external-side-effect");
+    await expect(grid.getByRole("row", { name: /Select POST/ }).first()).toContainText("external-side-effect");
     await expect(saveButton(page)).toHaveText("Save 2");
     await page.locator(".grid-scroll").focus();
     await page.keyboard.press("Control+a");
@@ -118,10 +130,47 @@ test.describe("authoring", () => {
     await expect(inspector.getByLabel("Disposition")).toHaveValue("not-found");
     await inspector.getByRole("tab", { name: "Evidence" }).click();
     await expect(inspector.getByRole("tabpanel")).toContainText("404");
-    await expect(page.locator(".statusbar")).toContainText("5 exchanges");
+    await expect(page.locator(".statusbar")).toContainText("6 exchanges");
     await page.keyboard.press("Control+s");
     await expect(saveButton(page)).toHaveText("Saved");
     expect(errors).toEqual([]);
+  });
+
+  test("a Technology is recorded where it was seen, then filters Surface", async ({ page }) => {
+    await editableCopy(page);
+    await page.locator(".grid-body [role=row]").filter({ hasText: "Get order" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Record Technology…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Record a Technology" });
+    await dialog.getByLabel("Product").fill("jackson");
+    await dialog.getByLabel("Product").press("Enter");
+    await expect(dialog.getByRole("button", { name: "Record Technology" })).toBeDisabled();
+    await dialog.getByLabel("What gave it away").fill("The error names com.fasterxml.jackson.core.JsonParseException");
+    await page.screenshot({ path: "test-results/record-technology.png" });
+    await dialog.getByRole("button", { name: "Record Technology" }).click();
+    await expect(dialog).toHaveCount(0);
+    const inspector = pane(page, "inspector");
+    await expect(inspector).toContainText("1 of 8 Interactions");
+    await expect(inspector).toContainText("JsonParseException");
+    await page.screenshot({ path: "test-results/technology-inspector.png" });
+    await page.goto(page.url().replace(/#.*sel=(tec_\w+).*/, (all, id) => `${all.replace(/surface.*/, "surface")}?technology=${id}&sel=${id}`));
+    await expect(page.locator(".grid-body [role=row]")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /^using jackson/ })).toBeVisible();
+    // The same product again adds to the one recorded.
+    await page.getByRole("button", { name: /^using jackson/ }).click();
+    await page.locator(".grid-body [role=row]").filter({ hasText: "Create order" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Record Technology…" }).click();
+    await dialog.getByLabel("Product").fill("jackson");
+    await dialog.getByLabel("Product").press("Enter");
+    await dialog.getByLabel("What gave it away").fill("Same error");
+    await dialog.getByRole("button", { name: "Add to jackson" }).click();
+    await expect(inspector).toContainText("2 of 8 Interactions");
+    // An unfinished indicator stays out of the model.
+    await page.goto(page.url().replace(/#.*sel=(tec_\w+).*/, (all, id) => all.replace(/surface.*/, `object/${id}`)));
+    const saved = await saveButton(page).textContent();
+    await page.getByRole("button", { name: "Indicator", exact: true }).click();
+    await expect(page.getByText("Not saved until it says what was seen.")).toBeVisible();
+    await expect(saveButton(page)).toHaveText(saved!);
+    await page.screenshot({ path: "test-results/technology-form.png", fullPage: true });
   });
 
   test("quick capture of an unknown cURL request scaffolds a new Interaction with parameters", async ({ page }) => {
@@ -251,7 +300,35 @@ test.describe("authoring", () => {
     await page.keyboard.type("export");
     const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
     expect(download.suggestedFilename()).toBe(`${slug}.zip`);
-    await expect(page.locator(".statusbar")).toContainText(/Exported 4\d files/);
+    await expect(page.locator(".statusbar")).toContainText(/Exported 5\d files/);
+  });
+
+  test("the Applications page exports one or all applications, and imports the zip", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("./#/apps");
+    await expect(page.getByRole("button", { name: "Export all" })).toBeDisabled();
+    for (const slug of ["simple-spa", "graphql-api"]) {
+      await page.locator(`tr[data-slug="${slug}"]`).getByRole("button", { name: "Copy" }).click();
+      await expect(page.getByRole("status")).toContainText("Copied");
+      await expect(page.getByRole("button", { name: "Export all" })).toBeEnabled();
+    }
+    const own = page.locator("tbody tr", { hasText: "This browser" });
+    await expect(own).toHaveCount(2);
+
+    const [one] = await Promise.all([page.waitForEvent("download"), page.locator('tr[data-slug="simple-spa"]').getByRole("button", { name: "Export" }).click()]);
+    expect(one.suggestedFilename()).toBe("simple-spa.zip");
+
+    const [all] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export all" }).click()]);
+    expect(all.suggestedFilename()).toMatch(/^wasms-applications-\d{4}-\d\d-\d\d\.zip$/);
+    await expect(page.getByRole("status")).toContainText("from 2 applications");
+
+    const zip = { name: all.suggestedFilename(), mimeType: "application/zip", buffer: await readFile(await all.path()) };
+    await page.getByTestId("import-files").setInputFiles(zip);
+    await expect(page.getByRole("status")).toContainText("Imported");
+    await expect(own).toHaveCount(4);
+    await page.getByTestId("import-files").setInputFiles({ ...zip, name: "bad.zip", buffer: Buffer.from("not a zip") });
+    await expect(page.getByRole("alert")).toContainText("bad.zip is not a readable zip file");
+    expect(errors).toEqual([]);
   });
 
   test("review E2 fixes: base URL typing, Ctrl+S in the JSON editor, filtered bulk actions, dialog shortcuts, separate tabs", async ({ page, context }) => {

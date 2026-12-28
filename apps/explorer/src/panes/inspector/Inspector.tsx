@@ -1,8 +1,8 @@
-import { exportPathFor, typeOfId, type Exchange, type Graph, type Interaction, type LintFinding, type Observation, type Reference, type SchemaError } from "@wasms/core";
+import { exportPathFor, scopeOf, technologiesOf, technologyUse, typeOfId, type Engagement, type Exchange, type Graph, type Interaction, type LintFinding, type Observation, type Reference, type SchemaError, type Technology } from "@wasms/core";
 import { Check, Copy, Flag, GitCompare, Maximize2, Plus } from "lucide-react";
 import { openAddObservation, openAddParameter, openEvidenceDiff, openRaiseFinding } from "../../dialogs/lazy";
 import { CheckField, SelectField, setField, TextField, useWritable } from "../../editors/fields";
-import { DISPOSITIONS, evidenceRefs, groupsOf, REVIEW, SAFETY } from "../../model/vocab";
+import { DISPOSITIONS, evidenceRefs, groupsOf, SAFETY } from "../../model/vocab";
 import { FINDING_STATUS, type Doc } from "../../model/edit";
 import { useEffect, useState, type ReactNode } from "react";
 import { DispositionMark, LevelBadge, Method, SeverityBadge } from "../../components/badges";
@@ -10,6 +10,7 @@ import { EmptyState, ObjectLink, TypeIcon } from "../../components/objects";
 import { TYPE_META } from "../../design/objectTypes";
 import { nameOf, objectOf, operationOf } from "../../model/describe";
 import { appHref, useRoute } from "../../routing";
+import { useEngagement } from "../../store/engagement";
 import { useExplorer, type LoadedApp } from "../../store/explorer";
 import { evidenceIn } from "./evidence";
 import { HistoryTab } from "./History";
@@ -120,6 +121,7 @@ function Field({ label, term, children }: { label: string; term?: string; childr
 
 function Summary({ graph, id, source }: { graph: Graph; id: string; source?: string }) {
   const writable = useWritable();
+  const engagement = useEngagement(graph);
   const obj = objectOf(graph, id) as Record<string, unknown> & { description?: string; provenance?: { origin: string; verified: boolean; confidence: number } };
   const type = typeOfId(id);
   /** The hover definition of one of this type's fields. */
@@ -135,6 +137,8 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
     const i = obj as unknown as Interaction;
     const { verb, target } = operationOf(i);
     const groups = groupsOf(graph);
+    const scope = engagement && scopeOf(graph, engagement, i);
+    const uses = technologiesOf(graph, i);
     const withEvidence = (i.observations ?? []).filter((o) => evidenceRefs(o as unknown as Doc).length).length;
     specific = (
       <>
@@ -154,11 +158,21 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
         <Field label="Group" term={f("group")}>
           {ed(i.group, () => <TextField label="Group" value={i.group} options={groups} onCommit={(v) => set(["group"], v.trim(), "Set group")} />)}
         </Field>
-        <Field label="Review" term={"concept.review-status"}>
-          {ed(i.reviewStatus, () => <SelectField label="Review status" value={i.reviewStatus} empty="unreviewed (default)" options={REVIEW} onChange={(v) => set(["reviewStatus"], v, "Set review status")} />)}
-        </Field>
+        {scope && (
+          <Field label="Scope" term={"type.engagement"}>
+            {scope.inScope ? "In scope" : `Out of scope${scope.reason ? `: ${scope.reason}` : ""}`} <span className="muted">· {engagement!.name}</span>
+          </Field>
+        )}
         <Field label="Observations" term={f("observations")}>{i.observations?.length ?? 0}</Field>
         <Field label="Controls" term={"type.control"}>{links(graph.activeControls(i).map((c) => c.id))}</Field>
+        <Field label="Technologies" term={"type.technology"}>
+          {uses.length > 0 &&
+            uses.map((u) => (
+              <div key={u.technology.id}>
+                <ObjectLink graph={graph} id={u.technology.id} /> {(u.basis === "seen" || u.parameters) && <span className="muted">· {u.basis === "seen" ? "seen here" : u.parameters!.join(", ")}</span>}
+              </div>
+            ))}
+        </Field>
         <Field label="Findings" term={"type.finding"}>{links(graph.findingsFor(i.id).map((f) => f.id))}</Field>
       </>
     );
@@ -236,6 +250,47 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
         </Field>
         <Field label="Code" term={f("code")}>{String(obj.code ?? "")}</Field>
         <Field label="Targets" term={f("targetRefs")}>{links(obj.targetRefs)}</Field>
+      </>
+    );
+  } else if (type === "technology") {
+    const t = obj as unknown as Technology;
+    const uses = graph.interactions.filter((i) => technologyUse(graph, t, i)?.basis === "applies").length;
+    specific = (
+      <>
+        <Field label="Product" term={f("product")}>
+          <span className="mono">{[t.product, t.version].filter(Boolean).join(" ")}</span>
+        </Field>
+        <Field label="Category" term={f("category")}>{t.category}</Field>
+        <Field label="Gave it away" term={f("indicators")}>
+          {!!t.indicators?.length &&
+            t.indicators.map((n, k) => (
+              <div key={k}>
+                {n.description} {link(n.seenAtRef)}
+              </div>
+            ))}
+        </Field>
+        <Field label="Applies to" term={f("appliesTo")}>
+          {t.appliesTo ? `${uses} of ${graph.interactions.length} Interactions` : "Not known yet"}
+        </Field>
+      </>
+    );
+  } else if (type === "engagement") {
+    const e = obj as unknown as Engagement;
+    const left = graph.interactions.filter((i) => !scopeOf(graph, e, i).inScope).length;
+    const reasons = (e.outOfScope ?? []).filter((r) => r.reason);
+    specific = (
+      <>
+        <Field label="Dates">{[e.startsOn, e.endsOn].filter(Boolean).join(" to ")}</Field>
+        <Field label="Covers">{`${graph.interactions.length - left} of ${graph.interactions.length} Interactions`}</Field>
+        <Field label="Left out" term={f("outOfScope")}>
+          {reasons.length > 0 && (
+            <div>
+              {reasons.map((r, n) => (
+                <div key={n}>{r.reason}</div>
+              ))}
+            </div>
+          )}
+        </Field>
       </>
     );
   } else if (type === "interface") {

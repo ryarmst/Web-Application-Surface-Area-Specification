@@ -30,7 +30,6 @@
   },
   "safety": "state-changing",
   "group": "Authentication",
-  "reviewStatus": "reviewed",
   "observations": [
     {
       "id": "obs_01M8QEDC150000000000000015",

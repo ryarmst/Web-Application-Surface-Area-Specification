@@ -29,7 +29,7 @@ it("imports, lists, exports, logs and reverts", async () => {
   expect(out[0]).toMatch(/No store/);
 
   expect(await run("import", src)).toBe(0);
-  expect(out[0]).toMatch(/^imported .* as acme: \d+ documents, 4 exchanges$/);
+  expect(out[0]).toMatch(/^imported .* as acme: \d+ documents, 5 exchanges$/);
   expect(await run("list")).toBe(0);
   expect(out[0]).toMatch(/^acme {2}Acme Store {2}\d+ documents/);
 

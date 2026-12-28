@@ -72,6 +72,7 @@ const METHOD_CLASS = new Set(["get", "post", "put", "patch", "delete"]);
 function cellText(cell: Cell): string {
   if (cell.kind === "untested") return "untested";
   if (cell.kind === "not-applicable") return "not applicable";
+  if (cell.kind === "out-of-scope") return "out of scope";
   return [...new Set(cell.dispositions.map((d) => d ?? "no disposition"))].join(", ");
 }
 
@@ -124,7 +125,7 @@ export const ZoneNode = memo(function ZoneNode({ data, selected, width }: NodePr
   // Zone nodes are few (one per Target Scope and Interface), so following the zoom here is cheap.
   const zoom = useViewportStore((s) => s.transform[2]);
   return (
-    <div className={cls(`zone${v.frame ? " frame" : " closed"}`, data, selected)} data-id={v.id} style={lensStyle(data)} title={v.label}>
+    <div className={cls(`zone${v.frame ? " frame" : " closed"}${v.group ? " group" : ""}`, data, selected)} data-id={v.id} style={lensStyle(data)} title={v.label}>
       <Handles />
       {landmark ? (
         <NodeToolbar isVisible position={Position.Top} align="start" offset={v.type === "interface" ? -20 : 4} className="zone-landmark mono" style={{ maxWidth: Math.max(24, (width ?? 0) * zoom - 6) }}>

@@ -1,8 +1,10 @@
-import { typeOfId } from "@wasms/core";
+import { Graph, typeOfId } from "@wasms/core";
 import { openCapture, openCreate, openDelete, openPrincipalState } from "../dialogs/lazy";
 import { appHref, navigate, parseHash } from "../routing";
+import { layoutStore } from "../store/layout";
 import { remoteCommand } from "../shell/popout";
 import { shortcutsBlocked } from "../shell/Shell";
+import type { AppSummary } from "../backends/types";
 import { flushEdits } from "../editors/flush";
 import { explorerStore } from "../store/explorer";
 import { notify } from "./notice";
@@ -25,29 +27,70 @@ export async function save(): Promise<void> {
 }
 
 export async function exportApp(): Promise<void> {
-  const { app, unsaved } = explorerStore().getState();
-  if (!app) return;
-  const { download, exportZip } = await import("../export/zip");
-  const { blob, files } = await exportZip(app.graph, app.backend, app.summary.slug, app.evidence);
-  download(blob, `${app.summary.slug}.zip`);
-  notify(`Exported ${files.length} files${unsaved.size ? `, including ${unsaved.size} unsaved changes` : ""}`);
+  const { app } = explorerStore().getState();
+  if (app) notify(await exportApps([app.summary], app.summary.slug));
 }
 
-/** Copies a read-only application into writable storage and opens the copy in the same view. */
-export async function editableCopy(): Promise<void> {
+/**
+ * Downloads applications as one zip, a folder for each, and describes the
+ * result. The open application is exported as shown, with its unsaved changes.
+ */
+export async function exportApps(summaries: AppSummary[], filename: string): Promise<string> {
+  flushEdits();
+  const { app, unsaved, workspace } = explorerStore().getState();
+  let unsavedChanges = 0;
+  let unreadable = 0;
+  const sources = [];
+  for (const { slug, backend: kind } of summaries) {
+    if (app?.summary.slug === slug && app.summary.backend === kind) {
+      unsavedChanges = unsaved.size;
+      unreadable += app.fileProblems.length;
+      sources.push({ slug, backend: app.backend, graph: app.graph, evidence: app.evidence });
+      continue;
+    }
+    const backend = workspace.backend(kind)!;
+    const loaded = await backend.loadApp(slug);
+    unreadable += loaded.problems?.length ?? 0;
+    sources.push({ slug, backend, graph: new Graph(loaded.documents), evidence: loaded.evidence });
+  }
+  const { download, exportZip } = await import("../export/zip");
+  const { blob, files } = await exportZip(sources);
+  download(blob, `${filename}.zip`);
+  const from = summaries.length > 1 ? ` from ${summaries.length} applications` : "";
+  const extra = unsavedChanges ? `, including ${unsavedChanges} unsaved ${unsavedChanges === 1 ? "change" : "changes"}` : "";
+  return `Exported ${files.length} files${from}${extra}${unreadable ? `. Left out ${unreadable} unreadable ${unreadable === 1 ? "file" : "files"}` : ""}`;
+}
+
+const editCopyKey = (slug: string) => `wasms-explorer-edit-copy:${slug}`;
+
+/**
+ * Opens the editable copy of a template in the same view. The first switch makes
+ * the copy; later ones return to it while it exists, so edits are not scattered
+ * over several copies.
+ */
+export async function switchToEditMode(): Promise<void> {
   const state = explorerStore().getState();
   const app = state.app;
   if (!app) return;
-  let summary;
+  const key = editCopyKey(app.summary.slug);
+  const earlier = localStorage.getItem(key);
+  let summary = state.apps.find((a) => a.slug === earlier && !a.readOnly);
   try {
-    summary = await state.copyApp(app.summary.slug);
+    if (!summary) {
+      summary = await state.copyApp(app.summary.slug);
+      // The copy keeps the template's ids, so its Composer list and Engagement carry over.
+      const { composerItems, saveComposerItem, engagements, chooseEngagement } = layoutStore.getState();
+      chooseEngagement(summary.slug, engagements[app.summary.slug]);
+      for (const i of composerItems) if (i.slug === app.summary.slug) saveComposerItem(summary.slug, i.id, i.stateRef);
+    }
+    localStorage.setItem(key, summary.slug);
   } catch (err) {
     notify(`Could not copy ${app.summary.name}: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   const route = parseHash(window.location.hash);
   navigate(route.page === "app" ? appHref(summary.slug, route.view, route.args, route.query) : appHref(summary.slug, "surface"));
-  notify(`Editing ${summary.name}, a copy in ${state.workspace.copyTarget}`);
+  notify(`Editing ${summary.name}, stored in ${state.workspace.copyTarget}`);
 }
 
 /** Commands for the open application, for the palette (plan 6, item 5). */
@@ -55,7 +98,7 @@ export function appCommands(): Command[] {
   const { app, unsaved, history } = explorerStore().getState();
   if (!app) return [];
   const out: Command[] = [];
-  if (app.backend.readOnly && explorerStore().getState().workspace.writable) out.push({ id: "copy", label: `Make an editable copy in ${explorerStore().getState().workspace.copyTarget}`, run: editableCopy });
+  if (app.backend.readOnly && explorerStore().getState().workspace.writable) out.push({ id: "copy", label: "Switch to Edit Mode", run: switchToEditMode });
   else {
     out.push(
       { id: "capture", label: "Capture HTTP…", hint: "Shift+N", run: openCapture },

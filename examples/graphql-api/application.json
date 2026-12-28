@@ -4,15 +4,6 @@
   "name": "Bookshelf",
   "slug": "bookshelf",
   "description": "Library catalogue exposed as a single GraphQL endpoint (Apollo Server).",
-  "technologies": [
-    {
-      "name": "graphql-apollo",
-      "version": "4"
-    },
-    {
-      "name": "node.js"
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

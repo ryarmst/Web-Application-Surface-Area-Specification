@@ -19,7 +19,6 @@ import type {
   ShapeRefOrInline,
   SoapRepresentation,
   State,
-  TargetScope,
   Workflow,
 } from "./types.js";
 
@@ -28,8 +27,7 @@ export type AnalysisConfidence = "high" | "medium" | "low";
 /** A change that resolves a result, for tools that can make it (the explorer's quick fixes). */
 export type AnalysisFix =
   | { action: "raise-finding"; label: string; kind: "vulnerability" | "behavior"; code?: string; targetRefs: string[] }
-  | { action: "add-observation"; label: string; interactionRef: string; disposition?: Disposition }
-  | { action: "set-review-status"; label: string; id: string; reviewStatus: "out-of-scope" };
+  | { action: "add-observation"; label: string; interactionRef: string; disposition?: Disposition };
 
 export interface AnalysisResult {
   rule: string;
@@ -68,7 +66,6 @@ export const ANALYSIS_RULES: Record<string, { title: string; confidence: Analysi
   "WASMS-A007": { title: "Secret in a response to a low-privilege State", confidence: "medium" },
   "WASMS-A008": { title: "Unused Observation output or Variable", confidence: "low" },
   "WASMS-A009": { title: "Unsafe fuzzing", confidence: "high" },
-  "WASMS-A010": { title: "Interaction is out of scope", confidence: "high" },
   "WASMS-A011": { title: "Session gap", confidence: "medium" },
   "WASMS-A012": { title: "Overlapping path or duplicate Shape", confidence: "low" },
   "WASMS-A013": { title: "Stale evidence", confidence: "low", evidence: true },
@@ -192,13 +189,6 @@ function strings(value: unknown, out: string[] = []): string[] {
 }
 
 /** The full URL of an Interaction when its Target Scope gives a base. */
-function urlOf(scope: TargetScope | undefined, path: string | undefined): string | undefined {
-  if (!path) return undefined;
-  let base = scope?.baseUrl;
-  if (!base && scope?.hostname) base = `${scope.scheme ?? (scope.tls === false ? "http" : "https")}://${scope.hostname}${scope.port ? `:${scope.port}` : ""}`;
-  return base ? `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}` : undefined;
-}
-
 function templateRegex(template: string): RegExp {
   const parts = template.split(/(\{[^}]+\})/).map((p) => (p.startsWith("{") ? "[^/]+" : p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   return new RegExp(`^${parts.join("")}$`);
@@ -379,27 +369,6 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
       }
     }
 
-    // A010: the Interaction's URL is excluded from its Target Scope.
-    if (on("WASMS-A010") && iface) {
-      const scope = graph.targetScopeOf(iface);
-      const path = pathOf(interaction);
-      const url = urlOf(scope, path);
-      const excluded = (scope?.excludes ?? []).find((pattern) => {
-        try {
-          const re = new RegExp(pattern);
-          return (!!url && re.test(url)) || (!!path && re.test(path));
-        } catch {
-          return false;
-        }
-      });
-      if (excluded && interaction.reviewStatus !== "out-of-scope") {
-        report("WASMS-A010", interaction.id, `${interaction.name} (${url ?? path}) matches ${scope!.name}'s exclusion ${excluded}.`, {
-          suggestion: "Mark it out of scope, or narrow the exclusion.",
-          fixes: [{ action: "set-review-status", label: "Mark out of scope", id: interaction.id, reviewStatus: "out-of-scope" }],
-        });
-      }
-    }
-
     // A016: a state-changing request on a cookie session with no anti-CSRF token.
     if (on("WASMS-A016") && changing && !inAuthFlow && !signsInOrOut && iface) {
       const schemes = new Set<string>(iface.authSchemeRefs ?? []);
@@ -478,7 +447,7 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
         }
       }
     }
-    const IGNORED = new Set(["$schema", "id", "applicationRef", "name", "slug", "description", "provenance", "tags", "extensions", "examples", "group", "reviewStatus"]);
+    const IGNORED = new Set(["$schema", "id", "applicationRef", "name", "slug", "description", "provenance", "tags", "extensions", "examples", "group"]);
     const structure = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(structure);
       if (!value || typeof value !== "object") return value;

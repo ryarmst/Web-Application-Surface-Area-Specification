@@ -85,7 +85,7 @@ export function TextField({
   /** Suggestions shown while typing. */
   options?: string[];
   disabled?: boolean;
-  type?: "text" | "number" | "url";
+  type?: "text" | "number" | "url" | "date";
   className?: string;
 }) {
   const text = value === undefined ? "" : String(value);

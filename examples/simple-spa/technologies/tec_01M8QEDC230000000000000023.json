@@ -1,0 +1,29 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8QEDC230000000000000023",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "body-parser",
+  "description": "Parses JSON request bodies. Whether every endpoint uses it has not been checked.",
+  "product": "body-parser",
+  "category": "parser",
+  "indicators": [
+    {
+      "description": "Malformed JSON returns a stack trace that names node_modules/body-parser/lib/types/json.js.",
+      "seenAtRef": "int_01M8QEDC0X000000000000000X",
+      "evidence": [
+        "sha256:f040a465337fa702d0d4f610865190e63e9f54532ced21d378ea11765df56147"
+      ]
+    }
+  ],
+  "appliesTo": {
+    "interactionRefs": [
+      "int_01M8QEDC0X000000000000000X"
+    ]
+  },
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import"
+  }
+}

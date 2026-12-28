@@ -1,4 +1,4 @@
-import type { Graph, LintFinding } from "@wasms/core";
+import type { Engagement, Graph, LintFinding } from "@wasms/core";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { groupsOf } from "../../model/vocab";
@@ -45,9 +45,9 @@ export function visibleColumnIds<R extends Row>(columns: Array<Column<R>>, layou
  * matches them (free text over the visible columns); undefined when the
  * filter is empty.
  */
-export function matchingInteractions(graph: Graph, validation: Map<string, LintFinding[]>, query: TableQuery, layout: TableLayout | undefined): Set<string> | undefined {
+export function matchingInteractions(graph: Graph, validation: Map<string, LintFinding[]>, query: TableQuery, layout: TableLayout | undefined, engagement?: Engagement): Set<string> | undefined {
   if (!filterActive(query)) return undefined;
   const columns = interactionColumns(graph.states, groupsOf(graph)) as unknown as Array<Column<Row>>;
   const visible = visibleColumnIds(columns, layout).map((id) => columns.find((c) => c.id === id)!);
-  return new Set(applyQuery(interactionRows(graph, validation) as unknown as Row[], columns, { ...query, sort: undefined }, visible).map((r) => r.id));
+  return new Set(applyQuery(interactionRows(graph, validation, engagement) as unknown as Row[], columns, { ...query, sort: undefined }, visible).map((r) => r.id));
 }

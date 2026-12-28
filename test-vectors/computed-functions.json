@@ -380,6 +380,294 @@
       "value": "0GW012014z12"
     },
     {
+      "name": "replace every match",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "a b  c"
+          },
+          "regex": {
+            "literal": " +"
+          },
+          "with": {
+            "literal": "-"
+          }
+        }
+      },
+      "value": "a-b-c"
+    },
+    {
+      "name": "replace with nothing by default",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "id: 42"
+          },
+          "regex": {
+            "literal": "[^0-9]"
+          }
+        }
+      },
+      "value": "42"
+    },
+    {
+      "name": "replace uses the new text as is",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "abc"
+          },
+          "regex": {
+            "literal": "(abc)"
+          },
+          "with": {
+            "literal": "$1$&"
+          }
+        }
+      },
+      "value": "$1$&"
+    },
+    {
+      "name": "replace ignoring case",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "BEARER x"
+          },
+          "regex": {
+            "literal": "(?i)bearer"
+          },
+          "with": {
+            "literal": "Token"
+          }
+        }
+      },
+      "value": "Token x"
+    },
+    {
+      "name": "replace works on the canonical JSON of other values",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "expression": "$vars.obj"
+          },
+          "regex": {
+            "literal": "x"
+          },
+          "with": {
+            "literal": "y"
+          }
+        }
+      },
+      "value": "{\"a\":\"y\",\"b\":1}"
+    },
+    {
+      "name": "replace rejects lookaround",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "abc"
+          },
+          "regex": {
+            "literal": "a(?=b)"
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "replace needs a regex",
+      "computed": {
+        "fn": "replace",
+        "args": {
+          "input": {
+            "literal": "abc"
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "add one by default",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": 7
+          }
+        }
+      },
+      "value": 8
+    },
+    {
+      "name": "add to a number in text",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": "1001"
+          },
+          "by": {
+            "literal": "-2"
+          }
+        }
+      },
+      "value": 999
+    },
+    {
+      "name": "add a decimal",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": 10.5
+          },
+          "by": {
+            "literal": 0.25
+          }
+        }
+      },
+      "value": 10.75
+    },
+    {
+      "name": "add rejects text that is not a number",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": "0x10"
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "add rejects an empty text",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": ""
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "add rejects a result that may not be exact",
+      "computed": {
+        "fn": "add",
+        "args": {
+          "value": {
+            "literal": "9007199254740991"
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "base64-decode standard",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "YT8+w6k="
+          }
+        }
+      },
+      "value": "a?>é"
+    },
+    {
+      "name": "base64-decode url alphabet without padding",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "eyJhbGciOiJub25lIn0"
+          }
+        }
+      },
+      "value": "{\"alg\":\"none\"}"
+    },
+    {
+      "name": "base64-decode url characters",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "YT8-"
+          }
+        }
+      },
+      "value": "a?>"
+    },
+    {
+      "name": "base64-decode rejects other characters",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "YT8 "
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "base64-decode rejects an impossible length",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "YT8+a"
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "base64-decode rejects bytes that are not UTF-8",
+      "computed": {
+        "fn": "base64-decode",
+        "args": {
+          "input": {
+            "literal": "/w=="
+          }
+        }
+      },
+      "error": true
+    },
+    {
+      "name": "url-decode",
+      "computed": {
+        "fn": "url-decode",
+        "args": {
+          "input": {
+            "literal": "a%20b%2f%C3%A9+"
+          }
+        }
+      },
+      "value": "a b/é+"
+    },
+    {
+      "name": "url-decode rejects a broken escape",
+      "computed": {
+        "fn": "url-decode",
+        "args": {
+          "input": {
+            "literal": "100%"
+          }
+        }
+      },
+      "error": true
+    },
+    {
       "name": "unresolved argument",
       "computed": {
         "fn": "sha256",

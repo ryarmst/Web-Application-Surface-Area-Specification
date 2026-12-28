@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8Z5KH190000000000000019",
+  "applicationRef": "app_01M8Z5KH0Y000000000000000Y",
+  "name": "Spring Boot",
+  "description": "Server framework. Which of the hosts use it is not known yet.",
+  "product": "spring-boot",
+  "category": "framework",
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

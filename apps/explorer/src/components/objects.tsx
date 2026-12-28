@@ -1,4 +1,4 @@
-import { typeOfId, type Graph } from "@wasms/core";
+import { typeOfId, type Graph, type ObjectType } from "@wasms/core";
 import type { MouseEvent, ReactNode } from "react";
 import { TYPE_META } from "../design/objectTypes";
 import { nameOf } from "../model/describe";
@@ -9,6 +9,12 @@ export function TypeIcon({ id, size = 14 }: { id: string; size?: number }) {
   if (!type) return null;
   const { icon: Icon, label } = TYPE_META[type];
   return <Icon size={size} strokeWidth={1.75} className="type-icon" aria-label={label} />;
+}
+
+/** The icon of an object type, where there is no object to take it from. */
+export function TypeGlyph({ type, size = 14 }: { type: ObjectType; size?: number }) {
+  const Icon = TYPE_META[type].icon;
+  return <Icon size={size} strokeWidth={1.75} className="type-icon" aria-hidden="true" />;
 }
 
 /** Selects an object, keeping the current view. */

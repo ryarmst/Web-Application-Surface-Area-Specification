@@ -1,4 +1,4 @@
-import { typeOfId, type Graph, type Interaction, type LintFinding, type ObjectType } from "@wasms/core";
+import { typeOfId, type Graph, type Interaction, type LintFinding, type ObjectType, type TargetScope } from "@wasms/core";
 import { TYPE_META } from "../../design/objectTypes";
 import { interactionSummary, operationOf } from "../../model/describe";
 
@@ -11,6 +11,8 @@ export interface TreeNode {
   /** Shown for branches without an object. */
   type?: ObjectType;
   hint?: string;
+  /** A Target Scope's host, always shown beside its name; the hint holds its full base URL. */
+  host?: string;
   children?: TreeNode[];
 }
 
@@ -20,6 +22,12 @@ const byName = (a: { label: string }, b: { label: string }) => a.label.localeCom
 
 const leaf = (id: string, label: string | undefined, hint = ""): TreeNode => ({ key: id, id, label: label || id, hint });
 
+/** A Target Scope's base URL and its host, with the port where one is given. */
+function address(scope: TargetScope): Pick<TreeNode, "hint" | "host"> {
+  const hint = scope.baseUrl ?? "";
+  return { hint, host: URL.canParse(hint) ? new URL(hint).host : undefined };
+}
+
 /** Type groups of the "By type" grouping (plan 4.2). */
 const TYPE_GROUPS: Array<{ key: string; label: string; types: ObjectType[] }> = [
   { key: "surface", label: "Surface", types: ["application", "targetScope", "interface", "interaction"] },
@@ -27,7 +35,9 @@ const TYPE_GROUPS: Array<{ key: string; label: string; types: ObjectType[] }> = 
   { key: "workflows", label: "Workflows", types: ["workflow"] },
   { key: "data", label: "Data", types: ["shape", "entity"] },
   { key: "controls", label: "Controls", types: ["control"] },
+  { key: "technologies", label: "Technologies", types: ["technology"] },
   { key: "findings", label: "Findings", types: ["finding"] },
+  { key: "engagements", label: "Engagements", types: ["engagement"] },
 ];
 
 /** Every object, by group and type. A group of one type lists its objects directly. */
@@ -39,6 +49,7 @@ export function typeTree(graph: Graph): TreeNode[] {
     children: graph
       .all(type)
       .map((d) => leaf(d.id, d.name, type === "interaction" ? interactionSummary(d as Interaction) : ""))
+      .map((n) => (type === "targetScope" ? { ...n, ...address(graph.get(n.id!) as TargetScope) } : n))
       .sort(byName),
   });
   return TYPE_GROUPS.map((group): TreeNode => {
@@ -69,7 +80,7 @@ export function siteTree(graph: Graph): TreeNode[] {
       key: scope.id,
       id: scope.id,
       label: scope.name,
-      hint: scope.baseUrl ?? "",
+      ...address(scope),
       children: graph
         .interfacesOn(scope.id)
         .map((iface) => interfaceNode(iface.id, iface.name, graph.interactionsOf(iface.id)))
@@ -134,22 +145,10 @@ function collapse(node: TreeNode): TreeNode {
   return node;
 }
 
-/** What still needs attention: review status, unverified provenance and validation results. */
+/** What still needs attention: unverified provenance and validation results. */
 export function reviewTree(graph: Graph, validation: Map<string, LintFinding[]>): TreeNode[] {
   const sections: TreeNode[] = [];
   const add = (key: string, label: string, children: TreeNode[]) => children.length && sections.push({ key, label, children: children.sort(byName) });
-  const interactions = graph.interactions;
-  const asLeaf = (i: Interaction) => leaf(i.id, i.name, interactionSummary(i));
-  add(
-    "review:unreviewed",
-    "Unreviewed",
-    interactions.filter((i) => !i.reviewStatus || i.reviewStatus === "unreviewed").map(asLeaf),
-  );
-  add(
-    "review:in-progress",
-    "In progress",
-    interactions.filter((i) => i.reviewStatus === "in-progress").map(asLeaf),
-  );
   const unverified: TreeNode[] = [];
   for (const [id, { doc }] of graph.documents) {
     const type = typeOfId(id);

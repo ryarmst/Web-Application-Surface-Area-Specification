@@ -22,6 +22,7 @@ import type {
   ShapeDocument,
   SoapRepresentation,
   State,
+  Technology,
   Workflow,
   WorkflowStep,
 } from "./types.js";
@@ -67,7 +68,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L004": { level: "error", title: "Interaction protocol differs from its Interface" },
   "WASMS-L005": { level: "error", title: "Two Interactions on one Interface share a signature" },
   "WASMS-L006": { level: "error", title: "Path tokens and path parameters differ" },
-  "WASMS-L007": { level: "error", title: "Input names an unknown parameter" },
+  "WASMS-L007": { level: "error", title: "Input or Technology names an unknown parameter" },
   "WASMS-L008": { level: "error", title: "Input Shape conflicts with its parameter's Shape" },
   "WASMS-L009": { level: "error", title: "Undeclared Observation Variable" },
   "WASMS-L010": { level: "error", title: "Invalid runtime expression" },
@@ -80,6 +81,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L017": { level: "error", title: "$steps used outside a Workflow" },
   "WASMS-L018": { level: "error", title: "Invalid Criterion" },
   "WASMS-L019": { level: "error", title: "Secret value written into the graph" },
+  "WASMS-L020": { level: "error", title: "Computation step reads a request, response or session" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -111,8 +113,8 @@ const VOCAB_FIELDS: Array<{ match: (path: string[], docType: string | undefined)
   { match: (p) => p.at(-1) === "dimension", registry: "context-dimensions" },
   { match: (p) => p.at(-3) === "requiredClientTraits" && p.at(-1) === "type", registry: "client-trait-types" },
   { match: (p) => p.at(-3) === "sinks" && p.at(-1) === "type", registry: "sink-types" },
-  { match: (p) => p.at(-3) === "technologies" && p.at(-1) === "name", registry: "technologies" },
-  { match: (p) => p.at(-1) === "technology", registry: "technologies" },
+  { match: (p, t) => t === "technology" && p.length === 1 && p[0] === "product", registry: "technologies" },
+  { match: (p, t) => t === "technology" && p.length === 1 && p[0] === "category", registry: "technology-categories" },
   { match: (p) => p.at(-1) === "fn", registry: "computed-functions" },
   { match: (p) => p.at(-2) === "encodings" || (p.at(-3) === "encodings" && p.at(-1) === "encoding"), registry: "encodings" },
 ];
@@ -156,7 +158,7 @@ function pathTokens(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
 }
 
-interface ParamInfo {
+export interface ParamInfo {
   name: string;
   shapeRef?: string;
   shape?: Shape;
@@ -181,10 +183,17 @@ function criterionRefs(c: Criterion): Array<{ root: string; path: string[] }> {
   return out;
 }
 
+/** What a `simple` Criterion's condition reads of an exchange or Principal, which criterionRefs leaves out. */
+function exchangeRefs(c: Criterion): Array<{ root: string; path: string[] }> {
+  if (c.type && c.type !== "simple") return [];
+  return [...c.condition.replace(/"[^"]*"|'[^']*'/g, "").matchAll(/\$(request|response|principal|statusCode|url|method)\b/g)].map((m) => ({ root: m[1]!, path: [] }));
+}
+
 /** Header, cookie and query names that carry credentials when given as literals in a State. */
 const CREDENTIAL_NAME = /authorization|cookie|token|session|sess|sid|api[-_]?key|secret|password|passwd|credential|jwt|bearer/i;
 
-function parametersOf(interaction: Interaction): ParamInfo[] {
+/** The parameters an Interaction declares, whatever its protocol. */
+export function parametersOf(interaction: Interaction): ParamInfo[] {
   const rep = interaction.representation as Record<string, unknown>;
   switch (interaction.protocol) {
     case "rest":
@@ -302,7 +311,9 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
       if (needsEvidence && prov?.origin === "observed" && !prov.evidence?.length) report("WASMS-L206", "observed but no evidence linked", { id, path });
     };
     // An Interaction's evidence lives on its Observations, which may override its provenance.
-    provenanceChecks(base.provenance, "/provenance", docType !== "interaction");
+    // A Technology's is on its indicators.
+    const evidenced = docType === "interaction" || (docType === "technology" && !!(doc as Technology).indicators?.some((i) => i.evidence?.length));
+    provenanceChecks(base.provenance, "/provenance", !evidenced);
     if (docType === "interaction") {
       ((doc as Interaction).observations ?? []).forEach((o, oi) => provenanceChecks(o.provenance, `/observations/${oi}/provenance`, true));
     }
@@ -334,6 +345,16 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
 
   // Workflows
   for (const wf of graph.workflows) lintWorkflow(graph, wf, report);
+
+  // Technologies
+  for (const technology of graph.technologies) {
+    technology.appliesTo?.parameters?.forEach((p, i) => {
+      const interaction = graph.get(p.interactionRef) as Interaction | undefined;
+      if (interaction && !parametersOf(interaction).some((x) => x.name === p.parameter)) {
+        report("WASMS-L007", `no parameter named '${p.parameter}' on '${interaction.name}'`, { id: technology.id, path: `/appliesTo/parameters/${i}/parameter` });
+      }
+    });
+  }
 
   // Auth Schemes
   for (const scheme of graph.authSchemes) {
@@ -498,6 +519,8 @@ function lintState(graph: Graph, state: State, shapes: Map<string, ShapeDocument
   });
 }
 
+const COMPUTATION_ROOTS = new Set(["inputs", "steps", "workflows", "secrets"]);
+
 function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
   const id = wf.id;
   const all: Array<[WorkflowStep, string]> = [
@@ -515,10 +538,11 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
       }
     }
   }
-  // Outputs each step makes available: its own outputs plus its Observation's.
+  // Outputs each step makes available: its own outputs plus its Observation's, or a computation's `value`.
   const stepOutputs = new Map<string, Set<string>>();
   for (const [step] of all) {
     const names = new Set(Object.keys(step.outputs ?? {}));
+    if (step.computed) names.add("value");
     const owner = step.observationRef ? graph.observation(step.observationRef) : undefined;
     for (const o of owner?.observation.outputs ?? []) names.add(o.name);
     stepOutputs.set(step.stepId, names);
@@ -549,7 +573,25 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
       }
     });
   };
+  // A computation has no exchange and no State to read from.
+  const checkComputation = (refs: () => Array<{ root: string; path: string[] }>, path: string) => {
+    let parsed: Array<{ root: string; path: string[] }>;
+    try {
+      parsed = refs();
+    } catch {
+      return; // L010, L018
+    }
+    for (const e of parsed) if (!COMPUTATION_ROOTS.has(e.root)) report("WASMS-L020", `$${[e.root, ...e.path].join(".")} has no value in a computation step`, { id, path });
+  };
   for (const [step, path] of all) {
+    for (const [name, arg] of Object.entries(step.computed?.args ?? {})) {
+      if (!("expression" in arg)) continue;
+      checkSteps(arg.expression, `${path}/computed/args/${name}/expression`);
+      checkComputation(() => expressionsIn(arg.expression), `${path}/computed/args/${name}/expression`);
+    }
+    if (step.computed)
+      for (const [ai, a] of [...(step.onSuccess ?? []), ...(step.onFailure ?? [])].entries())
+        for (const [ci, c] of (a.criteria ?? []).entries()) checkComputation(() => [...criterionRefs(c), ...exchangeRefs(c)], `${path}/actions/${ai}/criteria/${ci}`);
     (step.bindings ?? []).forEach((bd, bi) => {
       if (bd.expression) checkSteps(bd.expression, `${path}/bindings/${bi}/expression`);
       for (const [name, arg] of Object.entries(bd.computed?.args ?? {})) {

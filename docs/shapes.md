@@ -62,7 +62,7 @@ Wherever a Shape is expected, provide **exactly one** of `shapeRef` or `shape`. 
 | `encodings` | Wire transforms wrapping this value, outermost first (below). |
 | `examples` | Sample illustrative values (never set on `tracking: "secret"` Shapes). |
 | `hints` | Scanner insertion hints (`reflected`, `injectable`, `doNotFuzz`, `sinks`). |
-| `group`, `reviewStatus`, `tags` | Navigation metadata (standalone Shapes). |
+| `group`, `tags` | Navigation metadata (standalone Shapes). |
 
 ---
 

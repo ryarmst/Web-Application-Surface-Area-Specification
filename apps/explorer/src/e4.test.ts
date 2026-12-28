@@ -44,9 +44,9 @@ describe("analysis in the validator (plan E4)", () => {
     const { s } = await opened();
     await s().checkEvidence();
     const linked = new Set(s().app!.graph.interactions.flatMap((i) => (i.observations ?? []).flatMap((o) => (o.evidence ?? []).map((l) => l.ref))));
-    // The example stores 4 exchanges, and its Observations link 3 of them.
+    // The example stores 5 exchanges, and its Observations link 3 of them.
     expect(linked.size).toBe(3);
-    expect(s().app!.evidence.length).toBe(4);
+    expect(s().app!.evidence.length).toBe(5);
     expect(s().evidenceCheck).toMatchObject({ status: "done", results: [], exchanges: 3 });
     expect(s().evidenceCheck.graph).toBe(s().app!.graph);
   });
@@ -83,7 +83,7 @@ describe("analysis in the validator (plan E4)", () => {
   it("exports suppressions in the zip, and an import reads them back", async () => {
     const { s, browser, slug } = await opened();
     await s().suppress(s().validation.analysis, "Accepted");
-    const { files, blob } = await exportZip(s().app!.graph, browser, slug, s().app!.evidence);
+    const { files, blob } = await exportZip([{ graph: s().app!.graph, backend: browser, slug, evidence: s().app!.evidence }]);
     expect(files).toContain(`${slug}/.wasms/suppressions.json`);
     // jsdom's Blob has no arrayBuffer().
     const bytes = await new Promise<ArrayBuffer>((resolve) => {

@@ -74,14 +74,24 @@
       "pattern": "^ctl_[0-9A-HJKMNP-TV-Z]{26}$",
       "description": "Identifier of a control: 'ctl_' followed by a ULID."
     },
+    "technology": {
+      "type": "string",
+      "pattern": "^tec_[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Identifier of a technology: 'tec_' followed by a ULID."
+    },
     "finding": {
       "type": "string",
       "pattern": "^fnd_[0-9A-HJKMNP-TV-Z]{26}$",
       "description": "Identifier of a finding: 'fnd_' followed by a ULID."
     },
+    "engagement": {
+      "type": "string",
+      "pattern": "^eng_[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Identifier of an engagement: 'eng_' followed by a ULID."
+    },
     "any": {
       "type": "string",
-      "pattern": "^(app|tgt|ifc|int|obs|shp|ent|st|ctx|rol|prn|auth|wf|ctl|fnd)_[0-9A-HJKMNP-TV-Z]{26}$",
+      "pattern": "^(app|tgt|ifc|int|obs|shp|ent|st|ctx|rol|prn|auth|wf|ctl|tec|fnd|eng)_[0-9A-HJKMNP-TV-Z]{26}$",
       "description": "Identifier of any WASMS object."
     }
   }

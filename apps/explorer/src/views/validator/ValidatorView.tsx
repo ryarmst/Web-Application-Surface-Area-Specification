@@ -122,8 +122,7 @@ export default function ValidatorView({ graph, sel }: { graph: Graph; sel?: stri
 
   const runFix = (r: AnalysisResult, fix: AnalysisFix) => {
     if (fix.action === "raise-finding") openRaiseFinding(r.id, r, { kind: fix.kind, code: fix.code, targetRefs: fix.targetRefs });
-    else if (fix.action === "add-observation") openAddObservation(fix.interactionRef, undefined, fix.disposition);
-    else void setField(fix.id, ["reviewStatus"], fix.reviewStatus, fix.label);
+    else openAddObservation(fix.interactionRef, undefined, fix.disposition);
   };
 
   const evidenceNote = (): ReactNode => {
@@ -207,7 +206,7 @@ export default function ValidatorView({ graph, sel }: { graph: Graph; sel?: stri
       )}
       {group !== "all" && <p className="view-note">{GROUPS.find((g) => g.group === group)!.text}</p>}
       {(group === "analysis" || group === "all") && evidenceNote()}
-      {group === "analysis" && !canSuppress && <p className="view-note muted">This application is read-only, so suppressions cannot be recorded here. Edit a copy to keep them.</p>}
+      {group === "analysis" && !canSuppress && <p className="view-note muted">Switch to Edit Mode to record suppressions.</p>}
       {validation.status === "done" && shown.length === 0 ? (
         <p className="view-note">No results here.</p>
       ) : (

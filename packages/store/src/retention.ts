@@ -9,7 +9,7 @@ const HASH = /^sha256:[0-9a-f]{64}$/;
 /**
  * `sample`: an entry of an Observation's `evidence`, which retention may drop.
  * `provenance`: a `provenance.evidence` entry. `reference`: any other evidence
- * reference (Finding, Control, technologies).
+ * reference (Finding, Control, Technology).
  */
 export type LinkKind = EvidenceLink["kind"];
 

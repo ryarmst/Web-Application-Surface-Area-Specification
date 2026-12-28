@@ -30,3 +30,6 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0024](0024-request-templates.md) | WASMS materialises engine-neutral request templates |
 | [0025](0025-portable-criteria-and-vectors.md) | A portable Criterion grammar and shared test vectors |
 | [0026](0026-offline-verification-and-write-rules.md) | Offline verification and provenance write rules |
+| [0027](0027-engagements.md) | Engagements hold scope, and review status is removed |
+| [0028](0028-computation-steps.md) | A Workflow step can be a computation |
+| [0029](0029-technologies.md) | Technology is an object |

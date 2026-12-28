@@ -14,11 +14,13 @@ import {
   registries,
   schemas,
   SCHEMA_BASE,
+  technologiesOf,
   typeOfId,
   objectTypeInfo,
   type AuthScheme,
   type AuthzCell,
   type Control,
+  type Engagement,
   type Entity,
   type Disposition,
   type Exchange,
@@ -141,7 +143,9 @@ export async function overview(source: ModelSource, app: LoadedApp): Promise<str
   section("States", "state");
   section("Auth Schemes", "authScheme");
   section("Controls", "control", 20);
+  section("Technologies", "technology", 20);
   section("Findings", "finding", 20);
+  section("Engagements", "engagement", 20);
   const rest = (["targetScope", "role", "principal", "entity", "shape", "workflow", "context"] as ObjectType[]).map((t) => [t, idsOf(graph, t).length] as const).filter(([, n]) => n);
   if (rest.length) out.push(`\nAlso: ${rest.map(([t, n]) => `${t} ${n}`).join(", ")}.`);
 
@@ -180,7 +184,7 @@ export interface FindArgs {
 
 function searchText(graph: Graph, id: string): string {
   const doc = (graph.get(id) ?? graph.observation(id)?.observation) as unknown as Record<string, unknown>;
-  const words: unknown[] = [id, nameOf(graph, id), doc.slug, doc.description, doc.group, doc.kind, doc.semantic, doc.type, doc.code, doc.username, doc.disposition, doc.baseUrl, doc.hostname, doc.urlRegex, doc.standardFlow, doc.technology, doc.dimension, doc.value, ...((doc.sessionIdentifiers as Array<{ name: string }> | undefined) ?? []).map((s) => s.name), ...((doc.entitlements as string[] | undefined) ?? []), ...((doc.tags as string[] | undefined) ?? [])];
+  const words: unknown[] = [id, nameOf(graph, id), doc.slug, doc.description, doc.group, doc.kind, doc.semantic, doc.type, doc.code, doc.username, doc.disposition, doc.baseUrl, doc.hostname, doc.urlRegex, doc.standardFlow, doc.product, doc.version, doc.category, ...((doc.indicators as Array<{ description: string }> | undefined) ?? []).map((i) => i.description), doc.dimension, doc.value, ...((doc.sessionIdentifiers as Array<{ name: string }> | undefined) ?? []).map((s) => s.name), ...((doc.entitlements as string[] | undefined) ?? []), ...((doc.tags as string[] | undefined) ?? [])];
   if (typeOfId(id) === "interaction") {
     const i = doc as unknown as Interaction;
     const rep = i.representation as unknown as Record<string, Array<{ name?: string }> | undefined>;
@@ -314,13 +318,14 @@ export interface MatrixArgs {
   interaction?: string;
   state?: string;
   interface?: string;
+  engagement?: string;
   disposition?: Disposition | "untested";
   limit?: number;
   offset?: number;
 }
 
 const cellText = (cell: AuthzCell | undefined) =>
-  !cell || cell.kind === "not-applicable" ? "-" : cell.kind === "untested" ? "UNTESTED" : [...new Set(cell.dispositions.map((d) => d ?? "?"))].join("+");
+  !cell || cell.kind === "not-applicable" ? "-" : cell.kind === "untested" ? "UNTESTED" : cell.kind === "out-of-scope" ? "OUT OF SCOPE" : [...new Set(cell.dispositions.map((d) => d ?? "?"))].join("+");
 
 /** What a person wrote about something, after a list entry. */
 const said = (text: string | undefined, max = 300) => (text?.trim() ? ` — ${oneLine(text, max)}` : "");
@@ -357,6 +362,12 @@ function controlsOn(graph: Graph, i: Interaction): string[] {
   return lines.length ? ["", "Controls that apply:", ...lines.slice(0, 12), ...(lines.length > 12 ? [`… ${lines.length - 12} more; use find with type control.`] : [])] : [];
 }
 
+/** What an Interaction runs on, as far as anyone knows. */
+function technologiesOn(graph: Graph, i: Interaction): string[] {
+  const lines = technologiesOf(graph, i).map(({ technology: t, basis, parameters }) => `- ${label(graph, t.id)}: ${[t.category, t.version && `version ${oneLine(t.version, 40)}`, basis === "seen" ? "seen here; not recorded as used here" : parameters ? `for ${parameters.map((p) => oneLine(p, 60)).join(", ")}` : ""].filter(Boolean).join(", ")}${said(t.description)}`);
+  return lines.length ? ["", "Technologies:", ...lines.slice(0, 12), ...(lines.length > 12 ? [`… ${lines.length - 12} more; use find with type technology.`] : [])] : [];
+}
+
 /** Which fields came back or were withheld: what "partial" means for one Observation. */
 function fieldsOf(o: Observation): string {
   const groups = new Map<string, string[]>();
@@ -376,10 +387,11 @@ export function matrix(app: LoadedApp, args: MatrixArgs): string {
   const states = args.state ? [graph.get(resolve(graph, args.state, ["state"])) as State] : graph.states;
   const interaction = args.interaction ? resolve(graph, args.interaction, ["interaction"]) : undefined;
   const iface = args.interface ? resolve(graph, args.interface, ["interface"]) : undefined;
+  const engagement = args.engagement ? (graph.get(resolve(graph, args.engagement, ["engagement"])) as Engagement) : undefined;
   if (!states.length) return "The model has no States.";
   const matches = (cell: AuthzCell | undefined) =>
     !args.disposition || (args.disposition === "untested" ? cell?.kind === "untested" : cell?.kind === "observed" && cell.dispositions.includes(args.disposition));
-  const rows = authzCells(graph).filter(
+  const rows = authzCells(graph, engagement).filter(
     (r) => (!interaction || r.interaction.id === interaction) && (!iface || r.interaction.interfaceRef === iface) && states.some((s) => matches(r.cells.get(s.id))),
   );
   if (!rows.length) return "No State and Interaction match.";
@@ -389,6 +401,7 @@ export function matrix(app: LoadedApp, args: MatrixArgs): string {
   const out = [
     `States: ${states.map((s) => label(graph, s.id)).join("; ")}`,
     "UNTESTED: never tried. -: never tried either, and not expected, because the Interface does not list the State. Neither says what would happen. A cell with several results depends on the request; ask for one interaction to see each.",
+    ...(engagement ? [`OUT OF SCOPE: never tried, and ${label(graph, engagement.id)} leaves it out.`] : []),
     "",
     `| Interaction | ${states.map((s) => cellName(s.name)).join(" | ")} |`,
     `|${" --- |".repeat(states.length + 1)}`,
@@ -402,7 +415,7 @@ export function matrix(app: LoadedApp, args: MatrixArgs): string {
     if (observations.length) out.push("", "Observations:", ...observations.map((o) => observationLine(graph, o)));
     const unsent = neverSent(graph, only);
     if (unsent.length) out.push("", "Parameters no Observation gives a value for:", ...unsent.map((p) => `- ${oneLine(p.name, 60)}${said(p.description)}`));
-    out.push(...controlsOn(graph, only));
+    out.push(...controlsOn(graph, only), ...technologiesOn(graph, only));
   }
   return capped(`${out.join("\n")}${pageNote(page.length, offset, rows.length)}`, "Use a lower limit, or one state.");
 }
@@ -826,8 +839,6 @@ export async function check(source: ModelSource, app: LoadedApp, args: { level?:
 
 /** The registries a type's fields draw their terms from. */
 const TERMS: Partial<Record<ObjectType, string[]>> = {
-  application: ["technologies"],
-  interface: ["technologies"],
   interaction: ["computed-functions"],
   observation: ["computed-functions"],
   state: ["computed-functions"],
@@ -837,6 +848,7 @@ const TERMS: Partial<Record<ObjectType, string[]>> = {
   authScheme: ["auth-scheme-types"],
   control: ["control-types", "client-trait-types"],
   workflow: ["standard-flows"],
+  technology: ["technologies", "technology-categories"],
   finding: ["finding-codes"],
 };
 

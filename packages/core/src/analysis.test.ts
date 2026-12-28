@@ -168,13 +168,6 @@ describe("analysis rules", () => {
     expect(run(fuzzed, "WASMS-A009").map((r) => r.message)).toEqual([expect.stringMatching(/marked doNotFuzz/), expect.stringMatching(/no Workflow that uses it has a teardown/)]);
   });
 
-  it("A010: an Interaction under an excluded URL, unless marked out of scope", () => {
-    const excluded = variant((docs) => (docs.get(CREATE_ORDER).representation.path = "/payments/webhook"));
-    const results = run(excluded, "WASMS-A010");
-    expect(results[0]!.fixes?.[0]).toMatchObject({ action: "set-review-status", reviewStatus: "out-of-scope" });
-    expect(run(variant((docs) => Object.assign(docs.get(CREATE_ORDER), { reviewStatus: "out-of-scope", representation: { ...docs.get(CREATE_ORDER).representation, path: "/payments/webhook" } })), "WASMS-A010")).toEqual([]);
-  });
-
   it("A011: a session identifier a State never sends; cookies are left to the cookie jar", () => {
     expect(run(base, "WASMS-A011")).toEqual([]);
     const missing = variant((docs) => (docs.get(BEARER).sessionIdentifiers = [{ location: "header", name: "X-Session" }]));

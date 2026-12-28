@@ -3,7 +3,7 @@
   "id": "tgt_01M8QEDC020000000000000002",
   "applicationRef": "app_01M8QEDC1N000000000000001N",
   "name": "API",
-  "description": "JSON API. Payment provider callbacks are out of scope.",
+  "description": "JSON API. Tools must not call the payment provider's webhook.",
   "urlRegex": "^https://api\\.acme-store\\.test/",
   "excludes": [
     "^https://api\\.acme-store\\.test/payments/webhook"

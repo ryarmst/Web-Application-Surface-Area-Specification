@@ -4,6 +4,7 @@ import type {
   AuthScheme,
   Context,
   Control,
+  Engagement,
   Entity,
   Finding,
   Interaction,
@@ -15,6 +16,7 @@ import type {
   ShapeDocument,
   State,
   TargetScope,
+  Technology,
   WasmsDocument,
   Workflow,
 } from "./types.js";
@@ -202,8 +204,14 @@ export class Graph {
   get controls(): Control[] {
     return this.all("control");
   }
+  get technologies(): Technology[] {
+    return this.all("technology");
+  }
   get findings(): Finding[] {
     return this.all("finding");
+  }
+  get engagements(): Engagement[] {
+    return this.all("engagement");
   }
 
   interactionsOf(interfaceId: string): Interaction[] {

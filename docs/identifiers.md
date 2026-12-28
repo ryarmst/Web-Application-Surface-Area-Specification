@@ -87,7 +87,7 @@ Every top-level document shares these properties:
 | `tags` | No | Free-form labels for filtering. |
 | `extensions` | No | Tool-specific data under `x-` prefixed keys. |
 
-Interactions, Workflows, and standalone Shapes also support navigation fields (`group` for feature areas like `"Orders"`, and `reviewStatus`: `unreviewed | in-progress | reviewed | out-of-scope`).
+Interactions, Workflows, and standalone Shapes also support `group` for feature areas like `"Orders"`.
 
 ### Provenance (How Much Should We Trust This?)
 
@@ -140,7 +140,9 @@ my-app/
 ├── auth-schemes/auth_….json
 ├── workflows/wf_….json
 ├── controls/ctl_….json
+├── technologies/tec_….json
 ├── findings/fnd_….json
+├── engagements/eng_….json
 └── evidence/<sha256-hex>.json   # Redacted HAR 1.2 exchanges
 ```
 

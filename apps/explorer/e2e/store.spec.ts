@@ -91,7 +91,7 @@ test("signs in to the store and lists its applications", async () => {
   await expect(page.locator('tr[data-slug="simple-spa"]')).toContainText("Store");
   await expect(page.locator('tr[data-slug="shopfront"]')).toContainText("Store");
   // The bundled examples can be copied into the store.
-  await expect(page.locator('tr[data-slug="graphql-api"]')).toContainText("Example");
+  await expect(page.locator('tr[data-slug="graphql-api"]')).toContainText("Template");
 });
 
 test("an edit is saved as one explorer changeset", async () => {

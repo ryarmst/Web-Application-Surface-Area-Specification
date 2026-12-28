@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8T0T30X000000000000000X",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Node.js",
+  "description": "Runtime of the GraphQL server.",
+  "product": "node.js",
+  "category": "runtime",
+  "appliesTo": {
+    "interfaceRefs": [
+      "ifc_01M8T0T3020000000000000002"
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

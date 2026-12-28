@@ -1,16 +1,18 @@
-import type { Graph, ObjectType } from "@wasms/core";
+import { technologyUse, type Graph, type ObjectType, type Technology } from "@wasms/core";
 import { Bookmark, Columns3, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Menu, type MenuItem } from "../../components/Menu";
 import { useSelect } from "../../components/objects";
 import { TYPE_META, TYPE_ORDER } from "../../design/objectTypes";
 import { appHref, navigate, useRoute } from "../../routing";
+import { EngagementPicker } from "../../components/EngagementPicker";
+import { useEngagement } from "../../store/engagement";
 import { useExplorer } from "../../store/explorer";
 import { useWritable } from "../../editors/fields";
 import { groupsOf } from "../../model/vocab";
 import { layoutStore, useLayout, type TableLayout } from "../../store/layout";
 import { useInteractionFilter, visibleColumnIds } from "./shared";
-import { HIDDEN_BY_DEFAULT, interactionColumns, interactionRows, objectColumns, objectRows, type Column, type Row } from "./columns";
+import { HIDDEN_BY_DEFAULT, interactionColumns, interactionRows, objectColumns, objectRows, type Column, type InteractionRow, type Row } from "./columns";
 import { BulkBar } from "./BulkBar";
 import { DataGrid } from "./DataGrid";
 import { applyQuery, EMPTY_QUERY, type TableQuery } from "./query";
@@ -40,12 +42,13 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
   const tables = useLayout((s) => s.tables);
   const savedFilters = useLayout((s) => s.savedFilters).filter((f) => f.type === type);
 
+  const engagement = useEngagement(graph);
   const { rows, columns } = useMemo((): { rows: Row[]; columns: Array<Column<Row>> } => {
     if (type === "interaction") {
-      return { rows: interactionRows(graph, validation), columns: interactionColumns(graph.states, groupsOf(graph)) as unknown as Array<Column<Row>> };
+      return { rows: interactionRows(graph, validation, engagement), columns: interactionColumns(graph.states, groupsOf(graph)) as unknown as Array<Column<Row>> };
     }
     return { rows: objectRows(graph, type), columns: objectColumns(graph, type, validation) };
-  }, [graph, type, validation]);
+  }, [graph, type, validation, engagement]);
 
   // The Interaction filter is shared with the graph; other types keep theirs while their table is open.
   const [shared, setShared] = useInteractionFilter(slug);
@@ -68,14 +71,18 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
       return next;
     });
 
-  // Links from other views ("show its Interactions") arrive as ?interface=<id> or ?scope=<id>: matched by id,
+  // Links from other views ("show its Interactions") arrive as ?interface=, ?scope= or ?technology=<id>: matched by id,
   // shown as removable chips, independent of which columns are visible.
-  const linkFilter = type === "interaction" ? (query0.interface ? { key: "interface", id: query0.interface } : query0.scope ? { key: "scope", id: query0.scope } : undefined) : undefined;
+  const linkFilter = type === "interaction" ? (query0.interface ? { key: "interface", id: query0.interface } : query0.scope ? { key: "scope", id: query0.scope } : query0.technology ? { key: "technology", id: query0.technology } : undefined) : undefined;
   const scoped = useMemo(() => {
     if (!linkFilter) return rows;
+    if (linkFilter.key === "technology") {
+      const technology = graph.get(linkFilter.id) as Technology | undefined;
+      return technology ? rows.filter((r) => technologyUse(graph, technology, r.doc as unknown as InteractionRow["interaction"])) : [];
+    }
     const field = linkFilter.key === "interface" ? "interfaceId" : "scopeId";
     return rows.filter((r) => (r as unknown as Record<string, string>)[field] === linkFilter.id);
-  }, [rows, linkFilter?.key, linkFilter?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [graph, rows, linkFilter?.key, linkFilter?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const clearLink = () => navigate(appHref(slug, "surface", [], { sel, type: query0.type }));
 
   const layout: TableLayout = tables[type] ?? { columns: columns.filter((c) => !HIDDEN_BY_DEFAULT.has(c.id)).map((c) => c.id), widths: {} };
@@ -140,8 +147,8 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
         </select>
         <span className="muted mono">{filtered ? `${shown.length} of ${rows.length}` : rows.length} {plural}</span>
         {linkFilter && (
-          <button className="chip" onClick={clearLink} title={`Show Interactions of every ${linkFilter.key === "scope" ? "Target Scope" : "Interface"}`}>
-            {linkFilter.key === "scope" ? "on" : "in"} {graph.get(linkFilter.id)?.name ?? linkFilter.id} <X size={12} />
+          <button className="chip" onClick={clearLink} title={linkFilter.key === "technology" ? "Show every Interaction" : `Show Interactions of every ${linkFilter.key === "scope" ? "Target Scope" : "Interface"}`}>
+            {linkFilter.key === "scope" ? "on" : linkFilter.key === "technology" ? "using" : "in"} {graph.get(linkFilter.id)?.name ?? linkFilter.id} <X size={12} />
           </button>
         )}
         <input className="filter" type="search" placeholder={`Filter ${plural}`} aria-label={`Filter ${plural}`} value={query.text} onChange={(e) => setQuery({ ...query, text: e.target.value })} />
@@ -156,6 +163,7 @@ export function SurfaceView({ graph, sel }: { graph: Graph; sel?: string }) {
             Clear filters
           </button>
         )}
+        {type === "interaction" && <EngagementPicker graph={graph} />}
         <Menu icon={<Bookmark size={14} />} title="Saved filters" items={filterItems} align="right" />
         <Menu icon={<Columns3 size={14} />} title="Columns" items={columnItems} align="right" />
       </header>

@@ -25,8 +25,9 @@
       "$ref": "../primitives/vocabulary-term.json",
       "description": "Registry: control-types."
     },
-    "technology": {
-      "$ref": "../primitives/vocabulary-term.json"
+    "technologyRef": {
+      "$ref": "../meta/ids.json#/$defs/technology",
+      "description": "The product that acts as this Control."
     },
     "appliesTo": {
       "type": "object",

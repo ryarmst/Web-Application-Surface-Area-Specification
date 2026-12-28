@@ -14,7 +14,7 @@ const results = (page: Page) => page.locator(".validator-table tbody tr:not(.gro
 
 async function editableCopy(page: Page, view: string): Promise<string> {
   await page.goto(`./#/app/simple-spa/${view}`);
-  await page.getByRole("button", { name: "Edit a copy" }).first().click();
+  await page.getByRole("button", { name: "Switch to Edit Mode" }).first().click();
   await expect(page).not.toHaveURL(/\/app\/simple-spa\//);
   await expect(saveButton(page)).toHaveText(/Saved/);
   return /#\/app\/([^/]+)\//.exec(page.url())![1]!;
@@ -82,6 +82,19 @@ test.describe("analysis (plan E4)", () => {
 });
 
 test.describe("matrix and composer (plan 8)", () => {
+  test("an Engagement's rule is saved once it matches something", async ({ page }) => {
+    await editableCopy(page, "object/eng_01M8QEDC1Z000000000000001Z");
+    await page.getByRole("button", { name: "Rule" }).last().click();
+    await expect(page.getByText("Not saved until it matches something.")).toBeVisible();
+    await expect(saveButton(page)).toHaveText(/Saved/);
+    await page.getByLabel("Out of scope rule 3 match by").selectOption({ label: "URL pattern" });
+    await page.getByLabel("Out of scope rule 3 URL pattern").fill("^/orders");
+    await page.getByLabel("Out of scope rule 3 URL pattern").press("Enter");
+    await expect(page.getByText("Not saved until it matches something.")).toHaveCount(0);
+    await expect(saveButton(page)).toHaveText("Save 1");
+    await page.screenshot({ path: "test-results/engagement-form.png" });
+  });
+
   test("matrix filters, and an untested cell adds an Observation", async ({ page }) => {
     await editableCopy(page, "matrix");
     const rows = page.locator(".matrix tbody tr");
@@ -89,9 +102,21 @@ test.describe("matrix and composer (plan 8)", () => {
     await page.getByLabel("Gaps only").check();
     const gaps = await rows.count();
     expect(gaps).toBeLessThan(all);
-    await page.getByLabel("Review status").selectOption("out-of-scope");
-    await expect(rows).toHaveCount(0);
-    await page.getByLabel("Review status").selectOption("");
+    // An Engagement's scope takes what it leaves out off the gaps, and is remembered.
+    await page.getByLabel("Engagement").selectOption({ label: "Customer portal test" });
+    expect(await rows.count()).toBeLessThan(gaps);
+    await page.getByLabel("Gaps only").uncheck();
+    await expect(page.locator(".matrix tr.out-of-scope")).toHaveCount(1);
+    await expect(page.locator(".matrix tr.out-of-scope")).toContainText("Out of scope");
+    await page.screenshot({ path: "test-results/matrix-engagement.png" });
+    // Putting one more Interaction out of scope edits the Engagement, not the Interaction.
+    await page.locator(".matrix tbody th").filter({ hasText: "Create order" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Put out of scope for Customer portal test" }).click();
+    await expect(page.locator(".matrix tr.out-of-scope")).toHaveCount(2);
+    await page.keyboard.press("Control+z");
+    await expect(page.locator(".matrix tr.out-of-scope")).toHaveCount(1);
+    await page.getByLabel("Engagement").selectOption({ label: "None" });
+    await expect(page.locator(".matrix tr.out-of-scope")).toHaveCount(0);
     const cell = page.getByRole("button", { name: /^Add Observation: Create order as Anonymous/ });
     await cell.click();
     await expect(page.getByRole("dialog", { name: /Add Observation · Create order/ }).getByLabel("State")).toHaveValue(/^st_/);
@@ -100,7 +125,11 @@ test.describe("matrix and composer (plan 8)", () => {
 
   test("the composer builds GraphQL requests and copies them as cURL", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto("./#/app/graphql-api/composer");
+    await page.goto("./#/app/graphql-api/surface");
+    await page.locator(".grid-body [role=row]").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Send to Composer" }).click();
+    await page.getByRole("link", { name: /^Composer/ }).click();
+    await page.getByRole("navigation", { name: "Saved requests" }).getByRole("link").first().click();
     await expect(page.locator(".request-url")).toHaveText(/graphql\.bookshelf\.test\/graphql/);
     await expect(page.locator(".raw-editor textarea")).toHaveValue(/operationName/);
     await page.getByRole("button", { name: "Copy as cURL" }).click();

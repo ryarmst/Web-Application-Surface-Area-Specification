@@ -6,12 +6,12 @@ import { Menu } from "../../components/Menu";
 import { TYPE_META } from "../../design/objectTypes";
 import { openDelete } from "../../dialogs/lazy";
 import { editWith } from "../../editors/fields";
-import { groupsOf, NAVIGABLE, REVIEW, SAFETY } from "../../model/vocab";
+import { groupsOf, NAVIGABLE, SAFETY } from "../../model/vocab";
 import type { Doc } from "../../model/edit";
 
 
 /**
- * Bulk actions on the ticked rows (plan 4.3): review status, group, tags,
+ * Bulk actions on the ticked rows (plan 4.3): group, tags,
  * safety, fuzzing, provenance verification and delete. Each is one undoable edit.
  */
 export function BulkBar({ graph, type, ids, hidden = 0, onClear }: { graph: Graph; type: ObjectType; ids: string[]; hidden?: number; onClear(): void }) {
@@ -40,7 +40,6 @@ export function BulkBar({ graph, type, ids, hidden = 0, onClear }: { graph: Grap
         {ids.length} {noun} selected
       </strong>
       {hidden > 0 && <span className="muted">({hidden} more hidden by the filter, left out)</span>}
-      {NAVIGABLE.has(type) && <Menu label="Review" items={REVIEW.map((r) => ({ label: r, onSelect: () => apply(`Set review ${r}`, setKey("reviewStatus", r)) }))} />}
       {type === "interaction" && (
         <>
           <Menu label="Safety" items={SAFETY.map((v) => ({ label: v, onSelect: () => apply(`Set safety ${v}`, setKey("safety", v)) }))} />

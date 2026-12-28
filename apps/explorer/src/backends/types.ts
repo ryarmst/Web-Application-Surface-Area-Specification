@@ -180,6 +180,23 @@ export function classifyFiles(files: Array<{ path: string; json: unknown }>): Ap
   return out;
 }
 
+/**
+ * Splits files that hold several applications, such as an "Export all" zip, by
+ * the folder each application.json is in. Files outside those folders are
+ * dropped; with fewer than two applications the files are one import.
+ */
+export function splitApplications<T extends { path: string }>(files: T[]): T[][] {
+  const roots = files.flatMap((f) => /^(|.*\/)application\.json$/.exec(f.path)?.[1] ?? []);
+  if (roots.length < 2) return [files];
+  const groups = new Map(roots.map((root) => [root, [] as T[]]));
+  const deepestFirst = [...groups.keys()].sort((a, b) => b.length - a.length);
+  for (const file of files) {
+    const root = deepestFirst.find((r) => file.path.startsWith(r));
+    if (root !== undefined) groups.get(root)!.push(file);
+  }
+  return [...groups.values()];
+}
+
 /** Counts shown in application lists. */
 export function countDocuments(documents: WasmsDocument[], evidence: number): AppSummary["counts"] {
   const counts = { documents: documents.length, interactions: 0, states: 0, findings: 0, evidence };

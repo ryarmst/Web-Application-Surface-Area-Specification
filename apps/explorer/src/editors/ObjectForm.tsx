@@ -1,11 +1,12 @@
-import { typeOfId, type Criterion, type Graph, type ObjectType } from "@wasms/core";
+import { hasSelector, parametersOf, typeOfId, type Criterion, type Graph, type Interaction, type ObjectType, type SchemaError, type ScopeRule } from "@wasms/core";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ObjectLink } from "../components/objects";
 import { objectOf } from "../model/describe";
-import { DISPOSITIONS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, REVIEW, SAFETY, evidenceRefs } from "../model/vocab";
+import { DISPOSITIONS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, SAFETY, evidenceRefs } from "../model/vocab";
 import { FINDING_STATUS, newObservation, setFindingKind, type Doc } from "../model/edit";
 import { useExplorer } from "../store/explorer";
+import { openRecordTechnology } from "../dialogs/lazy";
 import { CriterionEditor } from "./CriterionEditor";
 import { RefListPicker, RefPicker } from "./RefPicker";
 import { InlineShape, ShapeEditor } from "./ShapeEditor";
@@ -113,9 +114,6 @@ export function ObjectForm({ id }: { id: string }) {
               <Row label="Group">
                 <TextField label="Group" value={str("group")} options={groupsOf(graph)} onCommit={(v) => set(["group"], v.trim(), "Set group")} />
               </Row>
-              <Row label="Review">
-                <SelectField label="Review status" value={str("reviewStatus")} empty="unreviewed (default)" options={REVIEW} onChange={(v) => set(["reviewStatus"], v, "Set review status")} />
-              </Row>
             </>
           )}
           {(type !== "observation" || !!obj.provenance) && (
@@ -160,8 +158,10 @@ export function ObjectForm({ id }: { id: string }) {
           </dl>
         </Section>
       )}
-      {type === "control" && <ControlForm obj={obj} set={set} errorsAt={errorsAt} />}
+      {type === "control" && <ControlForm id={id} obj={obj} set={set} errorsAt={errorsAt} />}
+      {type === "technology" && <TechnologyForm obj={obj} set={set} errorsAt={errorsAt} />}
       {type === "finding" && <FindingForm id={id} obj={obj} set={set} errorsAt={errorsAt} />}
+      {type === "engagement" && <EngagementForm obj={obj} set={set} errorsAt={errorsAt} />}
       {type === "workflow" && <WorkflowForm obj={obj} set={set} errorsAt={errorsAt} />}
       {type === "context" && (
         <Section title="Context">
@@ -456,7 +456,7 @@ function InterfaceForm({ obj, set, errorsAt }: FormProps) {
   );
 }
 
-function ControlForm({ obj, set, errorsAt }: FormProps) {
+function ControlForm({ id, obj, set, errorsAt }: FormProps & { id: string }) {
   const applies = (obj.appliesTo as Doc | undefined) ?? {};
   return (
     <Section title="Control">
@@ -465,7 +465,12 @@ function ControlForm({ obj, set, errorsAt }: FormProps) {
           <VocabCombobox label="Type" registry="control-types" value={obj.type as string | undefined} onCommit={(v) => set(["type"], v)} />
         </Row>
         <Row label="Technology">
-          <VocabCombobox label="Technology" registry="technologies" value={obj.technology as string | undefined} onCommit={(v) => set(["technology"], v)} />
+          <RefPicker label="Technology" types={["technology"]} value={obj.technologyRef as string | undefined} onChange={(v) => set(["technologyRef"], v)} />
+          {!obj.technologyRef && (
+            <button className="btn small" onClick={() => openRecordTechnology({ control: id })}>
+              <Plus size={12} /> New Technology
+            </button>
+          )}
         </Row>
         <Row label="Target Scopes" errors={errorsAt?.("/appliesTo")}>
           <RefListPicker label="Applies to Target Scopes" types={["targetScope"]} value={(applies.targetScopeRefs as string[] | undefined) ?? []} onChange={(v) => set(["appliesTo", "targetScopeRefs"], v)} />
@@ -484,6 +489,202 @@ function ControlForm({ obj, set, errorsAt }: FormProps) {
         </Row>
       </dl>
     </Section>
+  );
+}
+
+/** Items a list keeps to itself until they are complete, so an unfinished one never reaches the model. */
+function useDrafts(items: Doc[], complete: (item: Doc) => boolean, onChange: (next: Doc[]) => void) {
+  const [drafts, setDrafts] = useState<Doc[]>([]);
+  const change = (next: Doc[]) => {
+    const done = next.filter(complete);
+    setDrafts(next.filter((x) => !complete(x)));
+    if (JSON.stringify(done) !== JSON.stringify(items)) onChange(done);
+  };
+  return { items: [...items, ...drafts], change };
+}
+
+const SEEN_AT: ObjectType[] = ["interaction", "observation", "interface", "targetScope"];
+
+function TechnologyForm({ obj, set, errorsAt }: FormProps) {
+  const graph = useExplorer((s) => s.app?.graph)!;
+  const stored = useExplorer((s) => s.app?.evidence ?? []);
+  const applies = (obj.appliesTo as Doc | undefined) ?? {};
+  const setApplies = (key: string, value: unknown) => {
+    const next = patchOf(applies, key, value);
+    set(["appliesTo"], Object.keys(next).length ? next : undefined, "Edit where it applies");
+  };
+  const refs = (key: string) => (applies[key] as string[] | undefined) ?? [];
+  const indicators = useDrafts((obj.indicators as Doc[] | undefined) ?? [], (i) => !!i.description, (v) => set(["indicators"], v, "Edit what gave it away"));
+  const parameters = useDrafts((applies.parameters as Doc[] | undefined) ?? [], (p) => !!p.interactionRef && !!p.parameter, (v) => setApplies("parameters", v));
+  return (
+    <>
+      <Section title="Technology">
+        <dl className="fields form">
+          <Row label="Product" errors={errorsAt?.("/product")}>
+            <VocabCombobox label="Product" registry="technologies" value={obj.product as string | undefined} onCommit={(v) => v && set(["product"], v)} />
+          </Row>
+          <Row label="Version">
+            <TextField label="Version" mono value={obj.version as string | undefined} onCommit={(v) => set(["version"], v.trim())} />
+          </Row>
+          <Row label="Category" errors={errorsAt?.("/category")}>
+            <VocabCombobox label="Category" registry="technology-categories" value={obj.category as string | undefined} onCommit={(v) => set(["category"], v)} />
+          </Row>
+        </dl>
+      </Section>
+      <Section title="What gave it away">
+        <ListEditor
+          items={indicators.items}
+          addLabel="Indicator"
+          add={(): Doc => ({})}
+          onChange={indicators.change}
+          render={(item, i, update) => {
+            const evidence = (item.evidence as string[] | undefined) ?? [];
+            return (
+              <>
+                <dl className="fields form">
+                  <Row label="What was seen">
+                    <TextField label={`Indicator ${i + 1}`} multiline placeholder="e.g. A stack trace names com.fasterxml.jackson.core" value={item.description as string | undefined} onCommit={(v) => update(patchOf(item, "description", v.trim()))} />
+                  </Row>
+                  <Row label="Seen at">
+                    <RefPicker label={`Indicator ${i + 1} seen at`} types={SEEN_AT} value={item.seenAtRef as string | undefined} onChange={(v) => update(patchOf(item, "seenAtRef", v))} />
+                  </Row>
+                  <Row label="Evidence">
+                    <div className="evidence-checks">
+                      {[...new Set([...evidence, ...stored])].map((h) => (
+                        <CheckField key={h} label={`${h.slice(7, 19)}…`} checked={evidence.includes(h)} onChange={(on) => update(patchOf(item, "evidence", on ? [...evidence, h] : evidence.filter((x) => x !== h)))} />
+                      ))}
+                      {!stored.length && !evidence.length && <span className="muted">No exchanges stored.</span>}
+                    </div>
+                  </Row>
+                </dl>
+                {!item.description && <span className="muted">Not saved until it says what was seen.</span>}
+              </>
+            );
+          }}
+        />
+      </Section>
+      <Section title="Applies to">
+        <p className="muted">Where you believe it is used. Leave this empty while that is not known.</p>
+        <dl className="fields form">
+          <Row label="Target Scopes">
+            <RefListPicker label="Applies to Target Scopes" types={["targetScope"]} value={refs("targetScopeRefs")} onChange={(v) => setApplies("targetScopeRefs", v)} />
+          </Row>
+          <Row label="Interfaces">
+            <RefListPicker label="Applies to Interfaces" types={["interface"]} value={refs("interfaceRefs")} onChange={(v) => setApplies("interfaceRefs", v)} />
+          </Row>
+          <Row label="Interactions">
+            <RefListPicker label="Applies to Interactions" types={["interaction"]} value={refs("interactionRefs")} onChange={(v) => setApplies("interactionRefs", v)} />
+          </Row>
+          <Row label="Parameters">
+            <ListEditor
+              items={parameters.items}
+              addLabel="Parameter"
+              add={(): Doc => ({})}
+              onChange={parameters.change}
+              render={(item, i, update) => {
+                const interaction = item.interactionRef ? (graph.get(String(item.interactionRef)) as Interaction | undefined) : undefined;
+                const names = interaction ? [...new Set(parametersOf(interaction).map((p) => p.name))] : [];
+                return (
+                  <span className="inline">
+                    <RefPicker label={`Parameter ${i + 1} Interaction`} types={["interaction"]} value={item.interactionRef as string | undefined} onChange={(v) => update(v ? { interactionRef: v } : {})} />
+                    {interaction && (names.length ? <SelectField label={`Parameter ${i + 1}`} empty="Choose…" value={item.parameter as string | undefined} options={names} onChange={(v) => update(patchOf(item, "parameter", v))} /> : <span className="muted">It has no parameters.</span>)}
+                  </span>
+                );
+              }}
+            />
+          </Row>
+        </dl>
+      </Section>
+    </>
+  );
+}
+
+const SELECTORS = [
+  { key: "groups", label: "Groups" },
+  { key: "targetScopeRefs", label: "Target Scopes" },
+  { key: "interfaceRefs", label: "Interfaces" },
+  { key: "interactionRefs", label: "Interactions" },
+  { key: "urlPattern", label: "URL pattern" },
+] as const;
+const REF_TYPES = { targetScopeRefs: "targetScope", interfaceRefs: "interface", interactionRefs: "interaction" } as const;
+
+/** One scope rule: the selectors it uses, and a menu to add another. An Interaction matches when any of them names it. */
+function ScopeRuleFields({ rule, update, name, errors }: { rule: Doc; update(next: Doc): void; name(field: string): string; errors?: SchemaError[] }) {
+  const graph = useExplorer((s) => s.app?.graph)!;
+  const [added, setAdded] = useState<string[]>([]);
+  const used = SELECTORS.filter((s) => rule[s.key] !== undefined || added.includes(s.key));
+  const unused = SELECTORS.filter((s) => !used.includes(s));
+  const put = (key: string) => (v: unknown) => update(patchOf(rule, key, v));
+  const list = (key: string) => (rule[key] as string[] | undefined) ?? [];
+  return (
+    <>
+      <dl className="fields form">
+        {used.map(({ key, label }) => (
+          <Row key={key} label={label} errors={key === "urlPattern" ? errors : undefined}>
+            {key === "groups" ? (
+              <TagsField label={name("groups")} suggestions={groupsOf(graph)} value={list(key)} onChange={put(key)} />
+            ) : key === "urlPattern" ? (
+              <TextField label={name("URL pattern")} mono placeholder="/payments/" value={rule.urlPattern as string | undefined} onCommit={(v) => put(key)(v.trim())} />
+            ) : (
+              <RefListPicker label={name(label)} types={[REF_TYPES[key]]} value={list(key)} onChange={put(key)} />
+            )}
+          </Row>
+        ))}
+        {unused.length > 0 && (
+          <Row label={used.length ? "Or by" : "Match by"}>
+            <select aria-label={name("match by")} value="" onChange={(e) => setAdded([...added, e.target.value])}>
+              <option value="">Choose…</option>
+              {unused.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
+        <Row label="Reason">
+          <TextField label={name("reason")} value={rule.reason as string | undefined} onCommit={(v) => put("reason")(v.trim())} />
+        </Row>
+      </dl>
+      {!hasSelector(rule as ScopeRule) && <span className="muted">Not saved until it matches something.</span>}
+    </>
+  );
+}
+
+/** One list of scope rules. A rule that selects nothing yet stays here, out of the model. */
+function ScopeRules({ label, hint, rules, onChange, errorsAt, at }: { label: string; hint: string; rules: Doc[]; onChange(next: Doc[]): void; errorsAt?: FormProps["errorsAt"]; at: string }) {
+  const list = useDrafts(rules, (r) => hasSelector(r as ScopeRule), onChange);
+  return (
+    <Section title={label}>
+      <p className="muted">{hint}</p>
+      <ListEditor
+        items={list.items}
+        addLabel="Rule"
+        add={(): Doc => ({})}
+        onChange={list.change}
+        render={(rule, i, update) => <ScopeRuleFields rule={rule} update={update} name={(field) => `${label} rule ${i + 1} ${field}`} errors={errorsAt?.(`${at}/${i}/urlPattern`)} />}
+      />
+    </Section>
+  );
+}
+
+function EngagementForm({ obj, set, errorsAt }: FormProps) {
+  const rules = (key: string) => (obj[key] as Doc[] | undefined) ?? [];
+  return (
+    <>
+      <Section title="Engagement">
+        <dl className="fields form">
+          <Row label="Starts" errors={errorsAt?.("/startsOn")}>
+            <TextField label="Starts" type="date" value={obj.startsOn as string | undefined} onCommit={(v) => set(["startsOn"], v)} />
+          </Row>
+          <Row label="Ends" errors={errorsAt?.("/endsOn")}>
+            <TextField label="Ends" type="date" value={obj.endsOn as string | undefined} onCommit={(v) => set(["endsOn"], v)} />
+          </Row>
+        </dl>
+      </Section>
+      <ScopeRules label="In scope" hint="With no rules, everything is in scope." rules={rules("inScope")} at="/inScope" errorsAt={errorsAt} onChange={(v) => set(["inScope"], v, "Edit scope")} />
+      <ScopeRules label="Out of scope" hint="These win over the rules above." rules={rules("outOfScope")} at="/outOfScope" errorsAt={errorsAt} onChange={(v) => set(["outOfScope"], v, "Edit scope")} />
+    </>
   );
 }
 
@@ -559,13 +760,14 @@ function WorkflowForm({ obj, set, errorsAt }: FormProps) {
             <div className="workflow-step">
               <div className="shape-line">
                 <TextField label={`Step ${i + 1} id`} mono value={String(step.stepId ?? "")} onCommit={(v) => update(patchOf(step, "stepId", v.trim()))} />
-                <RefPicker label={`Step ${i + 1} Interaction`} types={["interaction"]} value={step.interactionRef as string | undefined} onChange={(v) => update(patchOf(patchOf(step, "workflowRef", undefined), "interactionRef", v))} />
+                {!!step.computed && <span className="muted">computes {String((step.computed as Doc).fn)}; edit it in Workflows</span>}
+                {!step.computed && <RefPicker label={`Step ${i + 1} Interaction`} types={["interaction"]} value={step.interactionRef as string | undefined} onChange={(v) => update(patchOf(patchOf(step, "workflowRef", undefined), "interactionRef", v))} />}
               </div>
-              <span className="inline">
+              {!step.computed && <><span className="inline">
                 <span className="muted">expects</span> <RefPicker label={`Step ${i + 1} Observation`} types={["observation"]} value={step.observationRef as string | undefined} onChange={(v) => update(patchOf(step, "observationRef", v))} />
                 <span className="muted">as</span> <RefPicker label={`Step ${i + 1} State`} types={["state"]} value={step.stateRef as string | undefined} onChange={(v) => update(patchOf(step, "stateRef", v))} />
               </span>
-              <CriterionEditor label={`Step ${i + 1} success criteria`} value={(step.successCriteria as Criterion[] | undefined) ?? []} onChange={(v) => update(patchOf(step, "successCriteria", v))} />
+              <CriterionEditor label={`Step ${i + 1} success criteria`} value={(step.successCriteria as Criterion[] | undefined) ?? []} onChange={(v) => update(patchOf(step, "successCriteria", v))} /></>}
             </div>
           )}
         />
@@ -575,7 +777,7 @@ function WorkflowForm({ obj, set, errorsAt }: FormProps) {
 }
 
 /** Keys every Shape document keeps when its kind changes. */
-const SHAPE_ENVELOPE = ["$schema", "id", "applicationRef", "name", "slug", "description", "semantic", "tracking", "encodings", "examples", "hints", "provenance", "tags", "group", "reviewStatus", "extensions"];
+const SHAPE_ENVELOPE = ["$schema", "id", "applicationRef", "name", "slug", "description", "semantic", "tracking", "encodings", "examples", "hints", "provenance", "tags", "group", "extensions"];
 
 function StandaloneShape({ obj, id }: { obj: Doc; id: string }) {
   const inline = Object.fromEntries(Object.entries(obj).filter(([k]) => !SHAPE_ENVELOPE.includes(k) || k === "description"));

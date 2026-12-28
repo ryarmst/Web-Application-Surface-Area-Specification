@@ -55,7 +55,7 @@ These rules make resolution identical across implementations. The cases in [`tes
 | Root | What it resolves to | Validated by linter? |
 | --- | --- | --- |
 | `$inputs.<name>` | An input passed into the current Workflow. | — |
-| `$steps.<stepId>.outputs.<name>` | An output from an earlier Workflow step (either the step's own `outputs` or its `observationRef`'s `outputs`). Workflows only. | `WASMS-L016`, `WASMS-L017` |
+| `$steps.<stepId>.outputs.<name>` | An output from an earlier Workflow step (the step's own `outputs`, its `observationRef`'s `outputs`, or a computation's `value`). Workflows only. | `WASMS-L016`, `WASMS-L017` |
 | `$workflows.<workflowId>.outputs.<name>` | An output from a Workflow listed in `dependsOn`. | — |
 | `$session.<name>` | An output of the Workflow named by the State's `establishedBy`. | `WASMS-L013` |
 | `$vars.<name>` | A Variable declared on the current Observation. | `WASMS-L009` |
@@ -99,15 +99,21 @@ When a parameter must be calculated per request—such as a PKCE `code_challenge
 
 Each argument in `args` is explicitly tagged as `{ "literal": … }` or `{ "expression": "…" }`.
 
+To use one computed value in several steps, or to pass it through more than one function, make it a [computation step](workflows.md#computation-steps).
+
 ### Standard Computed Functions
 
 | Function (`fn`) | Arguments (default) | Result |
 | --- | --- | --- |
 | `extract` | `from`, `path`, `regex`, `type` | A value taken from `from` (below). |
+| `replace` | `input`, `regex`, `with` (empty) | `input` with every match of `regex` replaced by the text `with`. |
+| `add` | `value`, `by` (1) | The sum, as a number. A negative `by` subtracts. |
 | `hmac` | `algorithm` (`sha256`), `key`, `message`, `encoding` (`hex`) | HMAC of `message` with `key`. `algorithm` is `sha256`, `sha1` or `sha512`; `key` is usually `$secrets.<handle>`. |
 | `sha256` | `input`, `encoding` (`hex`) | SHA-256 digest of `input`. |
 | `base64` | `input`, `variant` (`standard`) | `standard` is RFC 4648 §4 with `=` padding; `url` is §5 without padding. |
+| `base64-decode` | `input` | The text that `input` encodes, in either alphabet, padded or not. |
 | `url-encode` | `input` | Every byte of the UTF-8 encoding except the RFC 3986 unreserved characters (`A–Z a–z 0–9 - . _ ~`) becomes `%XX` with uppercase hex. |
+| `url-decode` | `input` | `input` with every `%XX` decoded as UTF-8. `+` is left as it is. |
 | `now` | `format` (`unix`) | `unix` (whole seconds, as a number), `unix-ms` (number) or `iso8601` (UTC with milliseconds, e.g. `2026-06-17T10:00:00.123Z`). |
 | `uuid` | — | A random version 4 UUID in lowercase. |
 | `random` | `length` (16), `alphabet` (`alnum`) | `length` characters from `hex` (lowercase), `digits` or `alnum` (`0–9 A–Z a–z`). |
@@ -124,6 +130,9 @@ Exact behaviour, so that every engine computes the same value:
   - With `type: "xpath"`, `path` is an XPath 1.0 expression over `from` parsed as XML, and the result is converted with `string()`.
   - Without `type`: `header` when `path` does not start with `/`; otherwise `json-pointer` when `from` is, or parses as, JSON; otherwise `xpath`.
   - With `regex`, the value is capture group 1 of the first match in the extracted value, or in `from` itself when there is no `path`.
+- **`replace`.** `regex` is in the [portable subset](criteria.md), and `with` is used as is: `$1` in it is plain text.
+- **`add`.** `value` and `by` are JSON numbers, or strings written as one. They are added as IEEE 754 doubles. Anything else, or a term or sum beyond ±(2^53 − 1), is an error.
+- **Decoding.** `base64-decode` and `url-decode` fail when the input is malformed or its bytes are not UTF-8.
 - **Unresolved arguments.** If an argument's expression cannot be resolved, the function is not run and the value is unresolved. Engines must not substitute a default.
 
 The cases in [`test-vectors/computed-functions.json`](../test-vectors/computed-functions.json) are the reference, including fixed clock and random-byte inputs.

@@ -171,14 +171,15 @@
       "doc": "docs/evidence.md"
     },
     {
-      "id": "review-status",
-      "title": "Review status",
-      "summary": "Mapping progress of an Interaction, Workflow or Shape: unreviewed, in-progress, reviewed or out-of-scope.",
+      "id": "scope",
+      "title": "Scope",
+      "summary": "What one test covers. It belongs to an Engagement, not to the Interactions.",
       "body": [
-        "reviewStatus helps people track how far mapping has got; it defaults to unreviewed. WASMS-A010 suggests marking an Interaction out-of-scope when its URL matches an exclusion of its Target Scope."
+        "An Engagement's outOfScope rules win over its inScope rules, and with no inScope rules everything else is covered. Choose an Engagement in the Matrix, Surface or Graph to leave out what it does not cover; with none chosen, everything counts.",
+        "A Target Scope's excludes are different: they list URLs that are dangerous to request in any test, such as a logout."
       ],
-      "related": ["type.interaction", "rule.WASMS-A010"],
-      "doc": "schemas/meta/navigation.json"
+      "related": ["type.engagement", "type.targetScope", "concept.safety"],
+      "doc": "docs/engagements.md"
     },
     {
       "id": "safety",

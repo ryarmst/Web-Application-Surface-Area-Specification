@@ -5,7 +5,7 @@
   "name": "Cloudflare WAF",
   "description": "Managed rules in front of both hosts. The origin is not reachable directly.",
   "type": "waf",
-  "technology": "cloudflare",
+  "technologyRef": "tec_01M8QEDC220000000000000022",
   "appliesTo": {
     "targetScopeRefs": [
       "tgt_01M8QEDC010000000000000001",

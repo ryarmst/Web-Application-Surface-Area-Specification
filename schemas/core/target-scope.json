@@ -23,14 +23,14 @@
     },
     "urlRegex": {
       "$ref": "../primitives/regex.json",
-      "description": "URLs in scope."
+      "description": "URLs that belong to this Target Scope."
     },
     "excludes": {
       "type": "array",
       "items": {
         "$ref": "../primitives/regex.json"
       },
-      "description": "URLs that must never be requested by automated tooling, even inside urlRegex (logout, account deletion, payment)."
+      "description": "URLs that are dangerous to request, whatever the test: automated tooling must never request them, even inside urlRegex (logout, account deletion, payment). What one test leaves out belongs in an Engagement."
     },
     "baseUrl": {
       "$ref": "../primitives/url.json",

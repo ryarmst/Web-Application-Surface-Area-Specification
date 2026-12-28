@@ -100,7 +100,7 @@ describe("wasms serve --store", () => {
     const loaded = (await call("/api/store/apps/simple-spa")).json();
     expect(loaded.summary.name).toBe("Acme Store");
     expect(loaded.documents.find((d: { doc: WasmsDocument }) => d.doc.id.startsWith("app_")).source).toBe("application.json");
-    expect(loaded.evidence).toHaveLength(4);
+    expect(loaded.evidence).toHaveLength(5);
     const exchange = (await call(`/api/store/apps/simple-spa/evidence/${loaded.evidence[0]}`)).json();
     expect(exchange.hash).toBe(loaded.evidence[0]);
     expect((await call("/api/store/apps/nope")).status).toBe(404);

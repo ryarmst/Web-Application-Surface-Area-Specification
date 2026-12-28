@@ -18,6 +18,7 @@ const REST = graph.interfaceOf(graph.get(LOGIN) as never)!.id;
 describe("Model Explorer trees", () => {
   it("site map nests Target Scope, Interface, group and path folders", () => {
     const tree = siteTree(graph);
+    expect(tree.map((n) => n.host)).toEqual(["api.acme-store.test", "shop.acme-store.test"]);
     expect(tree.map((n) => n.label)).toEqual(["API", "Storefront"]);
     expect(tree.reduce((n, t) => n + countLeaves(t), 0)).toBe(graph.interactions.length);
     const path = ancestorsOf(tree, LOGIN);
@@ -36,7 +37,7 @@ describe("Model Explorer trees", () => {
     expect(tree.find((n) => n.label === "Findings")!.children!.every((c) => c.id?.startsWith("fnd_"))).toBe(true);
   });
 
-  it("review queue lists unreviewed objects and validation results", () => {
+  it("review queue lists validation results", () => {
     const findings = new Map([[LOGIN, [{ level: "error" as const, rule: "X", message: "m", path: "" } as never]]]);
     const tree = reviewTree(graph, findings);
     expect(tree.find((n) => n.key === "review:errors")!.children!.map((c) => c.id)).toEqual([LOGIN]);

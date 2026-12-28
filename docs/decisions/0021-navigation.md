@@ -1,7 +1,7 @@
 # ADR 0021: Navigation fields
 
 - Status: Accepted
-- Date: 2026-12-17
+- Date: 2026-12-17. Amended by [ADR 0027](0027-engagements.md), which removed `reviewStatus`.
 - Review findings: R8 ([notes/plan-0.6.md](../../notes/plan-0.6.md))
 
 ## Context

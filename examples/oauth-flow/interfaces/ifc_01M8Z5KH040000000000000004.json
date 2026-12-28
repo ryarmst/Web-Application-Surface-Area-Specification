@@ -16,11 +16,6 @@
     "framework": "server-rendered",
     "contentSecurityPolicy": "frame-ancestors 'self'; default-src 'self'"
   },
-  "technologies": [
-    {
-      "name": "keycloak"
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

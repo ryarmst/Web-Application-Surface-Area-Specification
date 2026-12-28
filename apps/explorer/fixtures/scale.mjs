@@ -89,7 +89,6 @@ export async function scaleDocuments(examples = EXAMPLES) {
       },
       safety: method === "GET" ? "safe" : method === "DELETE" ? "destructive" : "state-changing",
       group: resource,
-      reviewStatus: ["unreviewed", "in-progress", "reviewed"][i % 3],
       observations,
       provenance,
     });

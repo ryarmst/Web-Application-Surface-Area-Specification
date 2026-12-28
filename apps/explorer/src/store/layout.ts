@@ -36,9 +36,10 @@ export const DEFAULT_LAYOUT: ViewLayout = {
   split: null,
 };
 
-/** Views whose default differs: the expanded editor is itself an Inspector, so the Inspector starts as a rail. */
+/** Views whose default differs: the expanded editor and the Workflow editor have settings of their own, so the Inspector starts as a rail. */
 const VIEW_DEFAULTS: Partial<Record<AppView, ViewLayout>> = {
   object: { panes: { explorer: pane("open", "left", 260), inspector: pane("rail", "right", 380) }, split: null },
+  workflows: { panes: { explorer: pane("open", "left", 260), inspector: pane("rail", "right", 380) }, split: null },
 };
 
 const defaultFor = (view: AppView): ViewLayout => VIEW_DEFAULTS[view] ?? DEFAULT_LAYOUT;
@@ -91,6 +92,16 @@ export interface GraphSavedView {
   query?: Record<string, string>;
 }
 
+/** An Interaction or Observation sent to the Composer. The same one may be sent several times. */
+export interface ComposerItem {
+  slug: string;
+  id: string;
+  /** Its number in the application's list, shown as #1, #2… and never given to another item. */
+  n: number;
+  /** The State its request is built for, once chosen. */
+  stateRef?: string;
+}
+
 export type Theme = "dark" | "light";
 export type Density = "compact" | "comfortable";
 
@@ -114,6 +125,16 @@ interface LayoutState {
   graphViews: GraphSavedView[];
   saveGraphView(view: GraphSavedView): void;
   deleteGraphView(slug: string, name: string): void;
+  composerItems: ComposerItem[];
+  /** The last number given out per application. */
+  composerCount: Record<string, number>;
+  /** Adds an item and returns its number. */
+  saveComposerItem(slug: string, id: string, stateRef?: string): number;
+  updateComposerItem(slug: string, n: number, change: Partial<Pick<ComposerItem, "id" | "stateRef">>): void;
+  removeComposerItem(slug: string, n: number): void;
+  /** The Engagement chosen per application, whose scope the views apply. */
+  engagements: Record<string, string>;
+  chooseEngagement(slug: string, id: string | undefined): void;
   /** How the Model Explorer groups objects. */
   explorerGrouping: "site" | "type" | "review";
   setExplorerGrouping(grouping: LayoutState["explorerGrouping"]): void;
@@ -158,6 +179,26 @@ export const layoutStore = createStore<LayoutState>()(
       deleteGraphView(slug, name) {
         set({ graphViews: get().graphViews.filter((v) => !(v.slug === slug && v.name === name)) });
       },
+      composerItems: [],
+      composerCount: {},
+      saveComposerItem(slug, id, stateRef) {
+        const n = (get().composerCount[slug] ?? 0) + 1;
+        set({ composerItems: [...get().composerItems, { slug, id, n, ...(stateRef ? { stateRef } : {}) }], composerCount: { ...get().composerCount, [slug]: n } });
+        return n;
+      },
+      updateComposerItem(slug, n, change) {
+        set({ composerItems: get().composerItems.map((i) => (i.slug === slug && i.n === n ? { ...i, ...change } : i)) });
+      },
+      removeComposerItem(slug, n) {
+        set({ composerItems: get().composerItems.filter((i) => !(i.slug === slug && i.n === n)) });
+      },
+      engagements: {},
+      chooseEngagement(slug, id) {
+        const engagements = { ...get().engagements };
+        if (id) engagements[slug] = id;
+        else delete engagements[slug];
+        set({ engagements });
+      },
       explorerGrouping: "site",
       setExplorerGrouping: (explorerGrouping) => set({ explorerGrouping }),
       setDetached(id, detached) {
@@ -193,16 +234,19 @@ export const layoutStore = createStore<LayoutState>()(
     }),
     {
       name: "wasms-explorer-layout",
-      version: 2,
+      version: 3,
       // localStorage, or the workspace's .wasms/settings/ under `wasms serve` (plan D8).
       storage: createJSONStorage(() => settingsStorage),
+      // Version 2 kept Composer items without numbers.
       // Version 1 stored a per-view `detached` flag, which could strand a pane after a reload.
       migrate: (stored) => {
-        const s = stored as { views?: Record<string, ViewLayout> };
+        const s = stored as { views?: Record<string, ViewLayout>; composerItems?: ComposerItem[]; composerCount?: Record<string, number> };
+        const count = (s.composerCount ??= {});
+        for (const item of s.composerItems ?? []) item.n ??= count[item.slug] = (count[item.slug] ?? 0) + 1;
         for (const layout of Object.values(s.views ?? {})) for (const p of Object.values(layout.panes ?? {})) delete (p as Partial<PaneLayout> & { detached?: boolean }).detached;
         return s as LayoutState;
       },
-      partialize: (s) => ({ theme: s.theme, density: s.density, views: s.views, explorerGrouping: s.explorerGrouping, tables: s.tables, savedFilters: s.savedFilters, graphViews: s.graphViews }),
+      partialize: (s) => ({ theme: s.theme, density: s.density, views: s.views, explorerGrouping: s.explorerGrouping, tables: s.tables, savedFilters: s.savedFilters, graphViews: s.graphViews, composerItems: s.composerItems, composerCount: s.composerCount, engagements: s.engagements }),
     },
   ),
 );

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8QEDC200000000000000020",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "React",
+  "description": "Client framework of the storefront.",
+  "product": "react",
+  "version": "18",
+  "category": "framework",
+  "appliesTo": {
+    "interfaceRefs": [
+      "ifc_01M8QEDC030000000000000003"
+    ]
+  },
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

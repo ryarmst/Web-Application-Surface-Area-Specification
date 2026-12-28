@@ -4,15 +4,6 @@
   "name": "Acme ID",
   "slug": "acme-id",
   "description": "Single sign-on for Acme web apps: Keycloak identity provider, a server-rendered web client, and a resource API.",
-  "technologies": [
-    {
-      "name": "keycloak",
-      "version": "26"
-    },
-    {
-      "name": "spring-boot"
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

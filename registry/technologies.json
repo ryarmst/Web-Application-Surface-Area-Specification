@@ -1,7 +1,7 @@
 {
   "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
   "name": "technologies",
-  "description": "Seed technology names (Application and Interface technologies). Extend freely.",
+  "description": "Seed product names (a Technology's product). Extend freely.",
   "entries": [
     {
       "term": "nginx",
@@ -123,6 +123,40 @@
     {
       "term": "auth0",
       "description": "Auth0 identity provider."
+    },
+    {
+      "term": "jackson",
+      "description": "Jackson JSON parser (Java).",
+      "aliases": [
+        "jackson-databind",
+        "fasterxml"
+      ]
+    },
+    {
+      "term": "gson",
+      "description": "Gson JSON parser (Java)."
+    },
+    {
+      "term": "body-parser",
+      "description": "body-parser request parser (Node.js)."
+    },
+    {
+      "term": "newtonsoft-json",
+      "description": "Newtonsoft Json.NET parser (.NET).",
+      "aliases": [
+        "json.net"
+      ]
+    },
+    {
+      "term": "libxml2",
+      "description": "libxml2 XML parser."
+    },
+    {
+      "term": "xerces",
+      "description": "Apache Xerces XML parser.",
+      "aliases": [
+        "xerces-j"
+      ]
     }
   ]
 }

@@ -37,7 +37,9 @@ New to WASMS? Read these three pages in order:
 
 ### Defences, Conclusions & Proof
 - **[Controls](controls.md)** — Recording WAFs, rate limiters, bot defences, selectors, exemptions, and observed bypasses.
+- **[Technologies](technologies.md)** — Servers, frameworks and parsers: what gave them away and where they apply.
 - **[Findings](findings.md)** — Recording behavioral posture facts (`behavior`) and reportable security issues (`vulnerability`).
+- **[Engagements](engagements.md)** — One test's dates and scope, kept apart from the model it covers.
 - **[Evidence](evidence.md)** — Content-addressed HAR 1.2 exchanges, optional redaction, and retention rules.
 
 ---

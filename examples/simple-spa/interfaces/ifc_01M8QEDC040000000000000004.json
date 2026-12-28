@@ -30,11 +30,6 @@
       }
     ]
   },
-  "technologies": [
-    {
-      "name": "express"
-    }
-  ],
   "provenance": {
     "origin": "documented",
     "verified": true,

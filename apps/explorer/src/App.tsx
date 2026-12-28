@@ -15,6 +15,7 @@ import { TopBar, VIEW_TABS } from "./shell/TopBar";
 import { explorerStore, useExplorer } from "./store/explorer";
 import { layoutStore, useLayout, type PaneId } from "./store/layout";
 import { AppsView } from "./views/apps/AppsView";
+import { sendToComposer } from "./views/composer/saved";
 import { GlossaryHover } from "./components/GlossaryHover";
 import { GlossaryView } from "./views/glossary/GlossaryView";
 
@@ -80,7 +81,7 @@ function usePopoutSync() {
       if (command === "save") void save();
       else if (command === "undo") explorerStore().getState().undo();
       else explorerStore().getState().redo();
-    });
+    }, sendToComposer);
     return () => {
       routes();
       changes();
@@ -129,7 +130,7 @@ export default function App() {
 
   let body;
   if (route.page === "apps") body = <AppsView />;
-  else if (route.page === "glossary") body = <GlossaryView term={route.term} sel={route.query.sel} field={route.query.field} />;
+  else if (route.page === "glossary") body = <GlossaryView term={route.term} query={route.query} />;
   else if (route.page === "app") {
     body =
       appStatus === "error" ? (

@@ -154,6 +154,16 @@ describe("migrate 0.5", () => {
     expect(graph.interactions.length).toBeGreaterThan(3);
     expect(result.notes.some((n) => n.includes("'when'"))).toBe(true);
   });
+
+  it("turns 0.5 Technology documents into Technologies", () => {
+    const { documents } = migrate05([
+      { id: "acme:app", name: "Acme", targetScopeRefs: [] },
+      { id: "library:technology:spring-boot", name: "Spring Boot", version: "3.2" },
+    ] as never);
+    const technology = documents.find((d) => typeOfId(d.id) === "technology")!;
+    expect(validateDocument(technology).errors).toEqual([]);
+    expect(technology).toMatchObject({ name: "Spring Boot", product: "spring-boot", version: "3.2" });
+  });
 });
 
 describe("lint", () => {

@@ -1,5 +1,5 @@
 import type { Graph } from "@wasms/core";
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type NodeMouseHandler } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type NodeMouseHandler } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { Bookmark, Crosshair, Download, Maximize, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -10,11 +10,15 @@ import { useSelect } from "../../components/objects";
 import { authzMatrix } from "../../model/describe";
 import { appHref, navigate, useRoute } from "../../routing";
 import { notify } from "../../actions/notice";
+import { EngagementPicker } from "../../components/EngagementPicker";
+import { useEngagement } from "../../store/engagement";
 import { useExplorer } from "../../store/explorer";
 import { useActiveAnalysis } from "../../validation/active";
 import { layoutStore, useLayout } from "../../store/layout";
+import { EDGE_TYPES, type RoutedEdge } from "./edges";
 import { fromElk, toElk } from "./layout";
 import { LayoutClient, Superseded } from "./layoutClient";
+import { routeEdges } from "./routes";
 import { exportPng, exportSvg } from "./export";
 import { LENSES, legendOf, lensColorVar, lensMarks, type LensId } from "./lenses";
 import { focus as focusView, overview, type GraphViewModel } from "./model";
@@ -64,6 +68,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   const savedViews = useLayout((s) => s.graphViews).filter((v) => v.slug === slug);
   const validation = useExplorer((s) => s.validation);
   const analysis = useActiveAnalysis();
+  const engagement = useEngagement(graph);
 
   // One object's view, named in the route (seq, chain or flow), when it exists and has the right type.
   const objectOfType = (id: string | undefined, type: string) => (id && graph.get(id) && id.startsWith(`${{ workflow: "wf", state: "st", shape: "shp" }[type]}_`) ? id : undefined);
@@ -76,17 +81,17 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   const lensWorkflow = lens === "workflow" ? (objectOfType(query.wf, "workflow") ?? graph.workflows[0]?.id) : undefined;
 
   const view: GraphViewModel = useMemo(() => {
-    if (focusId) return focusView(graph, focusId, depth);
+    if (focusId) return focusView(graph, focusId, depth, engagement);
     if (seqId) return sequence(graph, seqId);
     if (chainId) return authChain(graph, chainId);
     if (flowId) return dataFlow(graph, flowId);
-    return overview(graph, { expanded, actors, callouts });
-  }, [graph, focusId, depth, expanded, actors, callouts, seqId, chainId, flowId]);
+    return overview(graph, { expanded, actors, callouts, engagement });
+  }, [engagement, graph, focusId, depth, expanded, actors, callouts, seqId, chainId, flowId]);
 
-  const cells = useMemo(() => (lens === "authorization" ? new Map(authzMatrix(graph).map((r) => [r.interaction.id, r.cells])) : undefined), [graph, lens]);
+  const cells = useMemo(() => (lens === "authorization" ? new Map(authzMatrix(graph, engagement).map((r) => [r.interaction.id, r.cells])) : undefined), [graph, lens, engagement]);
   const lensed = useMemo(
-    () => lensMarks(graph, view.nodes, { lens, stateId: lensState, workflowId: lensWorkflow, findings: validation.byId, analysis, cells }),
-    [graph, view, lens, lensState, lensWorkflow, validation, analysis, cells],
+    () => lensMarks(graph, view.nodes.filter((n) => !n.group), { lens, stateId: lensState, workflowId: lensWorkflow, findings: validation.byId, analysis, cells, engagement }),
+    [engagement, graph, view, lens, lensState, lensWorkflow, validation, analysis, cells],
   );
 
   // The Interaction filter shared with the Surface Table: in the drawings of the whole model, Interactions
@@ -94,12 +99,13 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   const [tableFilter, setTableFilter] = useInteractionFilter(slug);
   const tableLayout = useLayout((s) => s.tables.interaction);
   const filterable = mode === "overview" || mode === "focus";
-  const matches = useMemo(() => (filterable ? matchingInteractions(graph, validation.byId, tableFilter, tableLayout) : undefined), [filterable, graph, validation.byId, tableFilter, tableLayout]);
+  const matches = useMemo(() => (filterable ? matchingInteractions(graph, validation.byId, tableFilter, tableLayout, engagement) : undefined), [engagement, filterable, graph, validation.byId, tableFilter, tableLayout]);
   const marks = useMemo(() => {
     if (!matches) return lensed;
     const out = new Map(lensed);
     for (const v of view.nodes) {
       const mark = out.get(v.id);
+      if (v.group) continue;
       if (v.type === "interaction" && !matches.has(v.id)) out.set(v.id, { ...mark, dim: true });
       else if (v.type === "interface" && v.collapsed !== undefined) {
         const all = graph.interactionsOf(v.id);
@@ -113,7 +119,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   // Layout in the worker; keep the last drawing until the new one is ready.
   const client = useMemo(() => new LayoutClient(), []);
   useEffect(() => () => client.dispose(), [client]);
-  const [placed, setPlaced] = useState<{ view: GraphViewModel; positions: ReturnType<typeof fromElk>; fitKey: string; mode: Mode; focused: boolean }>();
+  const [placed, setPlaced] = useState<{ view: GraphViewModel; positions: ReturnType<typeof fromElk>; routes: ReturnType<typeof routeEdges>; fitKey: string; mode: Mode; focused: boolean }>();
   const [status, setStatus] = useState<"laying-out" | "ready" | "failed">("laying-out");
   // Fit the drawing when the mode or focus changes, not on every expand.
   const fitKey = `${mode}:${focusId ?? seqId ?? chainId ?? flowId ?? ""}:${depth}:${actors}:${callouts}`;
@@ -124,7 +130,8 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
       .layout(toElk(view))
       .then((result) => {
         if (!live) return;
-        setPlaced({ view, positions: fromElk(result), fitKey, mode, focused: !!focusId });
+        const positions = fromElk(result);
+        setPlaced({ view, positions, routes: routeEdges(view, positions, result), fitKey, mode, focused: !!focusId });
         setStatus("ready");
       })
       .catch((error) => {
@@ -221,7 +228,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
           height: p.height,
           style: v.frame ? { width: p.width, height: p.height } : undefined,
           selected: isSelected,
-          zIndex: v.frame ? 0 : 1,
+          zIndex: v.frame ? 0 : 4,
           data: {
             v,
             faded,
@@ -239,37 +246,27 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
     return out;
   }, [placed, selected, hover, fade, neighbours, stateNames, graph, slug, focusId, marks, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Absolute x of every drawn node, so each edge can be drawn from its left end to its right end.
-  const absoluteX = useMemo(() => {
-    const x = new Map<string, number>();
-    if (!placed) return x;
-    const parent = new Map(placed.positions.map((p) => [p.id, p]));
-    for (const p of placed.positions) {
-      let total = p.x;
-      for (let q = p.parent ? parent.get(p.parent) : undefined; q; q = q.parent ? parent.get(q.parent) : undefined) total += q.x;
-      x.set(p.id, total);
-    }
-    return x;
-  }, [placed]);
-
-  const edges: Edge[] = useMemo(() => {
+  const edges: RoutedEdge[] = useMemo(() => {
     if (!placed) return [];
-    return placed.view.edges.map((e) => {
+    return placed.view.edges.flatMap((e) => {
+      const route = placed.routes.get(e.id);
+      if (!route) return [];
       const lit = !!active && (e.source === active || e.target === active);
-      // Edges have no arrowheads; drawing left to right keeps them leaving a node's right side and entering the left.
-      const backwards = (absoluteX.get(e.source) ?? 0) > (absoluteX.get(e.target) ?? 0);
       return {
         id: e.id,
-        source: backwards ? e.target : e.source,
-        target: backwards ? e.source : e.target,
+        type: "routed",
+        source: e.source,
+        target: e.target,
+        data: { route },
         className: `gedge e-${e.kind}${lit ? " lit" : ""}${fade && !lit ? " faded" : ""}`,
         label: e.label ?? (lit && hover ? e.fields.join(", ") : undefined),
         labelBgPadding: [4, 2] as [number, number],
-        zIndex: lit ? 2 : 0,
+        // Above the frames, below everything in them.
+        zIndex: lit ? 3 : 2,
         focusable: false,
       };
     });
-  }, [placed, active, fade, hover, absoluteX]);
+  }, [placed, active, fade, hover]);
 
   const routeQuery = { sel, focus: focusId, depth: focusId ? String(depth) : undefined, seq: seqId, chain: chainId, flow: flowId, lens: lens === "default" ? undefined : lens, as: lens === "authorization" ? lensState : undefined, wf: lens === "workflow" ? lensWorkflow : undefined };
   const setRoute = (next: Record<string, string | undefined>) => navigate(appHref(slug, "graph", [], { ...routeQuery, ...next }));
@@ -359,6 +356,8 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
         const v = placed.view.nodes.find((n) => n.id === best.id)!;
         setCursor(best.id);
         select(backingOf(v)!);
+        // Nodes panned out of view are removed, and would take the keyboard focus with them.
+        canvasRef.current?.focus();
         const p = at(best.id)!;
         void flow.setCenter(p.x + 100, p.y + 20, { zoom: flow.getZoom(), duration: 150 });
       }
@@ -409,7 +408,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
   const exportName = `${slug}-${mode}${focusId || seqId || chainId || flowId ? `-${graph.get(focusId ?? seqId ?? chainId ?? flowId ?? "")?.name ?? ""}` : ""}`.replace(/[^\w.-]+/g, "-").replace(/-+$/, "");
   const download = (format: "svg" | "png") => {
     if (!placed) return;
-    const drawing = { nodes: placed.view.nodes, edges: placed.view.edges, positions: placed.positions, marks };
+    const drawing = { nodes: placed.view.nodes, edges: placed.view.edges, positions: placed.positions, routes: placed.routes, marks };
     try {
       if (format === "svg") exportSvg(drawing, exportName);
       else exportPng(drawing, exportName).catch((err: unknown) => notify(`The PNG could not be made: ${err instanceof Error ? err.message : String(err)}`));
@@ -446,7 +445,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
               </select>
             </label>
             <span className="muted">
-              {view.nodes.length} objects{view.omitted > 0 && `, ${view.omitted} more not shown`}
+              {view.nodes.filter((n) => !n.group).length} objects{view.omitted > 0 && `, ${view.omitted} more not shown`}
             </span>
           </>
         )}
@@ -473,7 +472,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
             <label className="inline-field">
               Lens
               <select aria-label="Lens" value={lens} onChange={(e) => setRoute({ lens: e.target.value === "default" ? undefined : e.target.value, as: undefined, wf: undefined })}>
-                {LENSES.map((l) => (
+                {LENSES.filter((l) => l.id !== "scope" || graph.engagements.length > 0).map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.label}
                   </option>
@@ -481,6 +480,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
               </select>
             </label>
             {lens === "authorization" && pick("As State", lensState, graph.states, (id) => setRoute({ as: id }))}
+            {(lens === "scope" || lens === "authorization") && <EngagementPicker graph={graph} />}
             {lens === "workflow" && pick("Workflow", lensWorkflow, graph.workflows, (id) => setRoute({ wf: id }))}
             <input className="filter graph-filter" type="search" placeholder="Filter Interactions" aria-label="Filter Interactions" title="The same filter as the Surface Table's Interactions" value={tableFilter.text} onChange={(e) => setTableFilter({ ...tableFilter, text: e.target.value })} />
             {matches && (
@@ -533,11 +533,12 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
           ))}
         </p>
       )}
-      <div ref={canvasRef} className="graph-canvas" role="application" aria-label={focusId ? `Neighbourhood of ${graph.get(focusId)?.name ?? focusId}` : seqId ? `Steps of ${graph.get(seqId)?.name}` : chainId ? `Auth chain of ${graph.get(chainId)?.name}` : flowId ? `Data flow of ${graph.get(flowId)?.name}` : "Overview of the application"} aria-roledescription="graph">
+      <div ref={canvasRef} tabIndex={-1} className="graph-canvas" role="application" aria-label={focusId ? `Neighbourhood of ${graph.get(focusId)?.name ?? focusId}` : seqId ? `Steps of ${graph.get(seqId)?.name}` : chainId ? `Auth chain of ${graph.get(chainId)?.name}` : flowId ? `Data flow of ${graph.get(flowId)?.name}` : "Overview of the application"} aria-roledescription="graph">
         <ReactFlow<FlowNode>
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}
+          edgeTypes={EDGE_TYPES}
           onlyRenderVisibleElements
           nodesConnectable={false}
           nodesDraggable={false}

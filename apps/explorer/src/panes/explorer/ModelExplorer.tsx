@@ -129,7 +129,7 @@ export function ModelExplorer() {
                 aria-expanded={node.children ? open : undefined}
                 aria-selected={selected}
                 style={{ transform: `translateY(${item.start}px)`, paddingLeft: 4 + depth * 14 }}
-                title={node.hint || node.id || node.label}
+                title={node.host ? `${node.label} · Target Scope · ${node.hint}` : node.hint || node.id || node.label}
                 onClick={() => {
                   if (node.id) select(node.id);
                   else toggle(node.key);
@@ -149,7 +149,8 @@ export function ModelExplorer() {
                 </span>
                 {node.id ? <TypeIcon id={node.id} /> : Icon ? <Icon size={14} strokeWidth={1.75} className="type-icon" /> : null}
                 <span className="label">{node.label}</span>
-                {node.children ? <span className="num muted">{count}</span> : node.hint ? <span className="mono muted hint">{node.hint}</span> : null}
+                {node.host && <span className="mono muted hint host">{node.host}</span>}
+                {node.children ? <span className="num muted">{count}</span> : node.hint && !node.host ? <span className="mono muted hint">{node.hint}</span> : null}
               </button>
             );
           })}

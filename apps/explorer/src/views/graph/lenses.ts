@@ -1,4 +1,4 @@
-import { typeOfId, type AnalysisResult, type Graph, type Interaction, type LintFinding, type Workflow } from "@wasms/core";
+import { scopeOf, type AnalysisResult, type Engagement, type Graph, type Interaction, type LintFinding, type Workflow } from "@wasms/core";
 import type { Cell } from "../../model/describe";
 import { dotClass, type VNode } from "./model";
 
@@ -13,7 +13,7 @@ export const LENSES = [
   { id: "workflow", label: "Workflow" },
   { id: "validation", label: "Validation" },
   { id: "provenance", label: "Provenance" },
-  { id: "review", label: "Review status" },
+  { id: "scope", label: "Scope" },
 ] as const;
 export type LensId = (typeof LENSES)[number]["id"];
 
@@ -31,6 +31,8 @@ export interface LensInput {
   workflowId?: string;
   findings?: Map<string, LintFinding[]>;
   analysis?: AnalysisResult[];
+  /** Scope: the Engagement whose rules decide. */
+  engagement?: Engagement;
   /** Per Interaction, each State's cell (from the authorization matrix). */
   cells?: Map<string, Map<string, Cell>>;
 }
@@ -61,12 +63,10 @@ export function legendOf(lens: LensId): Array<{ cls: string; label: string }> {
         { cls: "lk-lp-inferred", label: "inferred" },
         { cls: "lk-lp-manual", label: "manual" },
       ];
-    case "review":
+    case "scope":
       return [
-        { cls: "lk-lr-unreviewed", label: "unreviewed" },
-        { cls: "lk-lr-in-progress", label: "in progress" },
-        { cls: "lk-lr-reviewed", label: "reviewed" },
-        { cls: "lk-lr-out-of-scope", label: "out of scope" },
+        { cls: "lk-ls-in-scope", label: "in scope" },
+        { cls: "lk-ls-out-of-scope", label: "out of scope" },
       ];
     case "workflow":
       return [{ cls: "lk-lw-hit", label: "used by the Workflow" }];
@@ -174,16 +174,15 @@ export function lensMarks(graph: Graph, nodes: VNode[], input: LensInput): Map<s
     return out;
   }
 
-  // Review status: Interactions, Workflows and Shapes carry it (schemas/meta/navigation.json); it defaults to unreviewed.
+  // Scope: the chosen Engagement's; without one there is nothing to say.
+  const { engagement } = input;
+  if (!engagement) return out;
+  const classOf = (i: Interaction) => `ls-${scopeOf(graph, engagement, i).inScope ? "in-scope" : "out-of-scope"}`;
   for (const v of nodes) {
     const under = interactionsUnder(v);
-    if (under.length) {
-      out.set(v.id, { note: count(under.map((i) => `lr-${i.reviewStatus ?? "unreviewed"}`)) });
-      continue;
-    }
-    const doc = graph.get(v.id) as { reviewStatus?: string } | undefined;
-    if (doc && (v.type === "interaction" || v.type === "workflow" || v.type === "shape")) out.set(v.id, { cls: `lk-lr-${doc.reviewStatus ?? "unreviewed"}` });
-    else if (typeOfId(v.id) && v.family !== "zone" && v.family !== "root") out.set(v.id, { dim: true });
+    if (under.length) out.set(v.id, { note: count(under.map(classOf)) });
+    else if (v.type === "interaction") out.set(v.id, { cls: `lk-${classOf(graph.get(v.id) as Interaction)}` });
+    else if (v.family !== "zone" && v.family !== "root") out.set(v.id, { dim: true });
   }
   return out;
 }
@@ -202,10 +201,8 @@ export function lensColorVar(cls: string): string {
     "lp-documented": "--m-get",
     "lp-inferred": "--sev-medium",
     "lp-manual": "--fg-2",
-    "lr-unreviewed": "--fg-3",
-    "lr-in-progress": "--v-mapped",
-    "lr-reviewed": "--d-allowed",
-    "lr-out-of-scope": "--line-strong",
+    "ls-in-scope": "--d-allowed",
+    "ls-out-of-scope": "--line-strong",
     "lw-hit": "--accent",
   };
   return fixed[key] ?? (key.startsWith("d-") ? `--${key}` : "--accent");

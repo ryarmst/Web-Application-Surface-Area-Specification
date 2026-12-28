@@ -99,10 +99,24 @@
       "parentRef": "applicationRef"
     },
     {
+      "type": "technology",
+      "prefix": "tec",
+      "schema": "core/technology.json",
+      "exportPath": "technologies",
+      "parentRef": "applicationRef"
+    },
+    {
       "type": "finding",
       "prefix": "fnd",
       "schema": "core/finding.json",
       "exportPath": "findings",
+      "parentRef": "applicationRef"
+    },
+    {
+      "type": "engagement",
+      "prefix": "eng",
+      "schema": "core/engagement.json",
+      "exportPath": "engagements",
       "parentRef": "applicationRef"
     }
   ]
