@@ -1,7 +1,7 @@
 // Formatting shared by the tools. Answers are plain text, as short as they can be
 // while still naming every object by its id.
 import { randomBytes } from "node:crypto";
-import { OBJECT_TYPES, interactionSummary, nameOf, type AuthScheme, type Context, type Control, type Entity, type Finding, type Graph, type Interaction, type Interface, type ObjectType, type Principal, type Provenance, type Role, type Shape, type State, type TargetScope, type WasmsDocument, type Workflow } from "@wasms/core";
+import { OBJECT_TYPES, interactionSummary, nameOf, type AuthScheme, type Context, type Control, type Engagement, type Entity, type Finding, type Graph, type Interaction, type Interface, type ObjectType, type Principal, type Provenance, type Role, type Shape, type State, type TargetScope, type Technology, type WasmsDocument, type Workflow } from "@wasms/core";
 
 /** The longest answer a tool gives, in characters. */
 export const MAX_ANSWER = 40_000;
@@ -101,11 +101,26 @@ export function summary(graph: Graph, id: string, type: ObjectType): string {
       parts.push(`${(doc as Context).dimension} = ${oneLine((doc as Context).value)}`);
       break;
     case "control":
-      parts.push((doc as Control).type, (doc as Control).technology);
+      parts.push((doc as Control).type, !!(doc as Control).technologyRef && names(graph, [(doc as Control).technologyRef!]));
       break;
+    case "technology": {
+      const t = doc as Technology;
+      parts.push([t.product, t.version].filter(Boolean).join(" "), t.category);
+      const at = [...(t.appliesTo?.targetScopeRefs ?? []), ...(t.appliesTo?.interfaceRefs ?? []), ...(t.appliesTo?.interactionRefs ?? [])];
+      const where = [at.length ? names(graph, at) : "", ...(t.appliesTo?.parameters ?? []).map((p) => `parameter ${oneLine(p.parameter, 60)} of ${names(graph, [p.interactionRef])}`)].filter(Boolean).join(", ");
+      parts.push(where ? `used by ${oneLine(where, 300)}` : "where it is used is not known");
+      if (t.indicators?.length) parts.push(`seen: ${oneLine(t.indicators.map((i) => i.description).join("; "), 300)}`);
+      break;
+    }
     case "workflow":
       parts.push((doc as Workflow).standardFlow, count((doc as Workflow).steps.length, "step"));
       break;
+    case "engagement": {
+      const e = doc as Engagement;
+      parts.push([e.startsOn, e.endsOn].filter(Boolean).join(" to "));
+      if (e.outOfScope?.length) parts.push(`leaves out: ${oneLine(e.outOfScope.map((r) => r.reason ?? [...(r.groups ?? []), ...names(graph, [...(r.targetScopeRefs ?? []), ...(r.interfaceRefs ?? []), ...(r.interactionRefs ?? [])]).split(", ").filter(Boolean), r.urlPattern].filter(Boolean).join(", ")).join("; "), 300)}`);
+      break;
+    }
     case "finding": {
       const f = doc as Finding;
       parts.push(f.kind, f.severity, f.status, `on ${names(graph, f.targetRefs)}`);

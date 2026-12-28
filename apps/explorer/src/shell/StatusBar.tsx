@@ -22,10 +22,7 @@ export function StatusBar() {
   const analysis = activeAnalysis(graph, validation.analysis, evidenceCheck.results, suppressions).length;
   return (
     <footer className="statusbar" aria-label="Status">
-      <span title={backend.readOnly ? "Read-only" : "Writable"}>
-        {backend.label}
-        {backend.readOnly && " · read-only"}
-      </span>
+      <span>{backend.readOnly ? "Template" : backend.label}</span>
       <span className="mono">{summary.slug}</span>
       <span className="sep" aria-hidden="true" />
       <span className="mono" title="Stored documents">

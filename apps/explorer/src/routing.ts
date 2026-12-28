@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** Views inside an application. `object` is the expanded editor; `changes` is a store's review queue (`changes/<changeset>`). */
-export const APP_VIEWS = ["surface", "graph", "matrix", "composer", "validator", "object", "changes"] as const;
+export const APP_VIEWS = ["surface", "graph", "workflows", "matrix", "composer", "validator", "object", "changes"] as const;
 export type AppView = (typeof APP_VIEWS)[number];
 
 export type Route =
@@ -17,6 +17,7 @@ export type Route =
  *   #/apps
  *   #/app/<slug>/<view>[/<arg>…][?key=value&sel=<id>]
  *   #/glossary[/<term>]
+ *   #/glossary/rules, #/glossary/vocabulary [?q=<text>&group=<group>]
  */
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, "");

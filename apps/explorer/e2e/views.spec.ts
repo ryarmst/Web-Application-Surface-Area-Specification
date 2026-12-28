@@ -139,11 +139,34 @@ test.describe("graph views, lenses and the Glossary (plan E5)", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the Glossary opens on an overview, with rules and vocabulary on pages of their own", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("./#/glossary");
+    const index = page.getByRole("navigation", { name: "Glossary entries" });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("How WASMS describes an application");
+    await expect(page.locator(".glossary-types li svg")).toHaveCount(17);
+    await expect(index.getByRole("link", { name: /WASMS-/ })).toHaveCount(0);
+
+    await index.getByRole("link", { name: /^Vocabulary/ }).click();
+    await page.getByRole("searchbox", { name: "Search vocabulary" }).fill("oauth");
+    await expect(page).toHaveURL(/#\/glossary\/vocabulary\?q=oauth/);
+    await page.getByRole("combobox", { name: "List" }).selectOption("auth-scheme-types");
+    await expect(page.locator(".glossary-list section")).toHaveCount(1);
+    await page.locator(".glossary-list tbody a").first().click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("oauth");
+    // Back returns to the same search.
+    await page.goBack();
+    await expect(page.getByRole("combobox", { name: "List" })).toHaveValue("auth-scheme-types");
+    await expect(page.locator(".glossary-list .filter")).toHaveValue("oauth");
+    expect(errors).toEqual([]);
+  });
+
   test("the Glossary search finds a rule by its details", async ({ page }) => {
     await page.goto("./#/glossary");
     const search = page.getByRole("searchbox", { name: "Search terms" });
     await search.fill("roleRelative");
-    await expect(page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: /WASMS-A004/ })).toBeVisible();
+    await page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: /^Rules.*found/ }).click();
+    await expect(page.locator(".glossary-list").getByRole("link", { name: "WASMS-A004" })).toBeVisible();
     // A concept's values are searched without regard to case.
     await search.fill("RATE-LIMITED");
     await expect(page.getByRole("navigation", { name: "Glossary entries" }).getByRole("link", { name: "Disposition" })).toBeVisible();

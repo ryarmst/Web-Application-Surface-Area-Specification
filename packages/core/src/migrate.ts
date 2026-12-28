@@ -28,7 +28,7 @@ function encodingName(ref: string): string {
   return ENCODING_RENAMES[base] ?? base;
 }
 
-function classify(doc: J): ObjectType | "dataModel" | "technology" | undefined {
+function classify(doc: J): ObjectType | "dataModel" | undefined {
   const id: string = doc.id ?? "";
   if (doc.kind && typeof doc.kind === "string" && doc.kind.includes("/kinds/")) return "shape";
   if ("formType" in doc && "representation" in doc) return "interaction";
@@ -80,7 +80,7 @@ export function migrate05(documents: unknown[], options: { now?: number; applica
   };
 
   for (const { doc, type } of typed) {
-    if (!type || type === "dataModel" || type === "technology") continue;
+    if (!type || type === "dataModel") continue;
     idMap[doc.id] = mint(type);
     if (type === "interaction") for (const o of doc.observations ?? []) idMap[o.id] = mint("observation");
   }
@@ -187,10 +187,8 @@ export function migrate05(documents: unknown[], options: { now?: number; applica
 
   const out: J[] = [];
   const findingTargets = new Map<string, string[]>();
-  const technologies: J[] = [];
 
-  for (const { doc, type } of typed) {
-    if (type === "technology") technologies.push({ name: String(doc.name ?? doc.id.split(":").pop()).toLowerCase().replace(/\s+/g, "-"), ...(doc.version ? { version: doc.version } : {}) });
+  for (const { doc } of typed) {
     for (const ref of doc.findingRefs ?? []) {
       const fid = typeof ref === "string" ? ref : ref.id;
       findingTargets.set(fid, [...(findingTargets.get(fid) ?? []), doc.id]);
@@ -201,7 +199,6 @@ export function migrate05(documents: unknown[], options: { now?: number; applica
     switch (type) {
       case "application": {
         const a = envelope(doc, "application", "core/application.json", options.applicationName);
-        if (technologies.length) a.technologies = technologies;
         out.push(a);
         break;
       }
@@ -352,8 +349,13 @@ export function migrate05(documents: unknown[], options: { now?: number; applica
       case "dataModel":
         notes.push(`${doc.id}: Data Model documents are gone in 0.6; Entities point to the Application directly.`);
         break;
-      case "technology":
+      case "technology": {
+        const t = envelope(doc, "technology", "core/technology.json");
+        t.product = String(doc.name ?? doc.id.split(":").pop()).trim().toLowerCase().replace(/[^a-z0-9._:-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (doc.version) t.version = String(doc.version);
+        out.push(t);
         break;
+      }
       default:
         notes.push(`${doc.id}: unrecognised 0.5 document skipped.`);
     }

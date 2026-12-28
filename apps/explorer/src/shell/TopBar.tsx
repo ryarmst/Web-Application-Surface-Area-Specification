@@ -1,6 +1,6 @@
 import { WASMS_VERSION } from "@wasms/core";
-import { Copy, LayoutPanelTop, Moon, Plus, Radio, Redo2, Save, Search, Sun, Undo2 } from "lucide-react";
-import { editableCopy, exportApp, openCapture, save } from "../actions/commands";
+import { LayoutPanelTop, Moon, Pencil, Plus, Radio, Redo2, Save, Search, Sun, Undo2 } from "lucide-react";
+import { exportApp, openCapture, save, switchToEditMode } from "../actions/commands";
 import { openCreate, openPrincipalState } from "../dialogs/lazy";
 import { TYPE_META } from "../design/objectTypes";
 import { CREATABLE } from "../model/edit";
@@ -13,6 +13,7 @@ import { PRESETS, layoutStore, useLayout, viewLayout, type PresetName } from "..
 export const VIEW_TABS: Array<{ view: AppView; label: string; key: string }> = [
   { view: "surface", label: "Surface", key: "s" },
   { view: "graph", label: "Graph", key: "g" },
+  { view: "workflows", label: "Workflows", key: "w" },
   { view: "matrix", label: "Matrix", key: "m" },
   { view: "composer", label: "Composer", key: "c" },
   { view: "validator", label: "Validator", key: "v" },
@@ -27,13 +28,17 @@ export function TopBar({ route }: { route: Route }) {
   const theme = useLayout((s) => s.theme);
   const density = useLayout((s) => s.density);
   const views = useLayout((s) => s.views);
+  const composerItems = useLayout((s) => s.composerItems);
   const slug = route.page === "app" ? route.slug : app?.summary.slug;
   const view = route.page === "app" ? route.view : undefined;
   const sel = route.page === "app" || route.page === "glossary" ? route.query.sel : undefined;
 
+  const saved = app && app.summary.slug === slug ? composerItems.filter((i) => i.slug === slug && app.graph.has(i.id)).length : 0;
+
   const layoutItems: Array<MenuItem | "separator"> = [
     ...(Object.keys(PRESETS) as PresetName[]).map((name) => ({
-      label: `${PRESETS[name].label}: ${PRESETS[name].description}`,
+      label: PRESETS[name].label,
+      title: PRESETS[name].description,
       disabled: !slug,
       onSelect: () => {
         const target = layoutStore.getState().applyPreset(name);
@@ -79,7 +84,7 @@ export function TopBar({ route }: { route: Route }) {
           const list = apps.filter((a) => a.backend === kind);
           if (!list.length) return null;
           return (
-            <optgroup key={kind} label={kind === "bundled" ? "Examples (read-only)" : kind === "browser" ? "In this browser" : kind === "store" ? "Store" : "Workspace folder"}>
+            <optgroup key={kind} label={kind === "bundled" ? "Templates" : kind === "browser" ? "In this browser" : kind === "store" ? "Store" : "Workspace folder"}>
               {list.map((a) => (
                 <option key={a.slug} value={a.slug}>
                   {a.name}
@@ -89,6 +94,7 @@ export function TopBar({ route }: { route: Route }) {
           );
         })}
       </select>
+      {app?.backend.kind === "bundled" && slug === app.summary.slug && <span className="tag">Template</span>}
       <nav aria-label="Views" className="view-tabs">
         <a href="#/apps" className={route.page === "apps" ? "active" : ""} aria-current={route.page === "apps" ? "page" : undefined}>
           Apps
@@ -100,6 +106,7 @@ export function TopBar({ route }: { route: Route }) {
             <a key={t.view} href={appHref(slug, t.view, [], { sel })} className={active ? "active" : ""} aria-current={active ? "page" : undefined} title={`g ${t.key}`}>
               {t.label}
               {t.view === "validator" && errors > 0 && <span className="tab-count v-error" title={`${errors} errors`}>{errors}</span>}
+              {t.view === "composer" && saved > 0 && <span className="tab-count" title={`${saved} saved`}>{saved}</span>}
             </a>
           ) : (
             <span key={t.view} className="disabled" aria-disabled="true">
@@ -147,7 +154,7 @@ export function TopBar({ route }: { route: Route }) {
   );
 }
 
-/** Capture, create, undo, redo and save (plan E2); an editable copy for read-only applications. */
+/** Capture, create, undo, redo and save (plan E2); Edit Mode for templates. */
 function AuthoringControls() {
   const readOnly = useExplorer((s) => s.app?.backend.readOnly ?? true);
   const unsaved = useExplorer((s) => s.unsaved.size);
@@ -170,8 +177,8 @@ function AuthoringControls() {
     if (!explorerStore().getState().workspace.writable) return null;
     return (
       <div className="authoring" role="group" aria-label="Editing">
-        <button className="btn small" onClick={() => void editableCopy()} title={`Bundled examples are read-only. Copy this one into ${explorerStore().getState().workspace.copyTarget} to edit it.`}>
-          <Copy size={13} /> Edit a copy
+        <button className="btn small" onClick={() => void switchToEditMode()} title={`Edit your own copy of this template, stored in ${explorerStore().getState().workspace.copyTarget}`}>
+          <Pencil size={13} /> Switch to Edit Mode
         </button>
       </div>
     );

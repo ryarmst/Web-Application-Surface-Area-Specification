@@ -4,21 +4,6 @@
   "name": "Acme Store",
   "slug": "acme-store",
   "description": "Online store: a React single-page app served from shop.acme-store.test that calls a JSON API at api.acme-store.test.",
-  "technologies": [
-    {
-      "name": "react",
-      "version": "18"
-    },
-    {
-      "name": "express"
-    },
-    {
-      "name": "cloudflare",
-      "evidence": [
-        "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda"
-      ]
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

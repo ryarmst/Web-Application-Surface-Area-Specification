@@ -1,4 +1,4 @@
-import { Graph, type Exchange, type WasmsDocument } from "@wasms/core";
+import { Graph, validateDocument, type Exchange, type Technology, type WasmsDocument } from "@wasms/core";
 import { IDBFactory } from "fake-indexeddb";
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { classify, matchCapture, observationFrom, proposeSignature, scaffoldInte
 import { CaptureError, parseCurl, parseRequest, parseResponse, shellWords, toHarEntry } from "./capture/parse";
 import { diffExchanges, flattenJson, recordFieldAccess } from "./dialogs/EvidenceDiff";
 import { exportZip } from "./export/zip";
-import { applyDelete, Changeset, findingFrom, newDocument, planDelete, principalAndState, promoteShape, setFindingKind, setPath, type Doc } from "./model/edit";
+import { applyDelete, Changeset, findingFrom, newDocument, planDelete, principalAndState, promoteShape, recordTechnology, setFindingKind, setPath, type Doc } from "./model/edit";
 import { createExplorerStore, type ChangeEvent } from "./store/explorer";
 import { simpleSpa } from "./test/simpleSpa";
 
@@ -96,6 +96,38 @@ describe("edit model", () => {
     const updated = changes.upsert.find((d) => d.id === owner.id) as unknown as Doc;
     expect(((updated.representation as Doc).parameters as Doc[])[index]).toMatchObject({ shapeRef: shapeId });
     expect(((updated.representation as Doc).parameters as Doc[])[index]!.shape).toBeUndefined();
+  });
+
+  it("records a Technology with its evidence, and adds a later sighting to the same one", () => {
+    const obs = graph.observation(graph.interactions.find((i) => i.id === LOGIN)!.observations![0]!.id)!.observation;
+    const first = recordTechnology(graph, { product: "jackson", category: "parser", indicator: "Stack trace", seenAt: obs.id, appliesTo: { interactionRefs: [LOGIN] } });
+    const doc = first.changes.upsert[0] as Technology;
+    expect(validateDocument(doc).errors).toEqual([]);
+    expect(doc).toMatchObject({ name: "jackson", product: "jackson", category: "parser", provenance: { origin: "observed" }, appliesTo: { interactionRefs: [LOGIN] } });
+    expect(doc.indicators).toEqual([{ description: "Stack trace", seenAtRef: obs.id, evidence: expect.arrayContaining([obs.evidence![0]!.ref]) }]);
+
+    const later = new Graph([...graph.all(), doc]);
+    const again = recordTechnology(later, { product: "jackson", version: "2.15", indicator: "Error text", seenAt: GET_ORDER, appliesTo: { interactionRefs: [LOGIN, GET_ORDER] } });
+    expect(again.id).toBe(doc.id);
+    expect(again.changes.upsert[0]).toMatchObject({ version: "2.15", appliesTo: { interactionRefs: [LOGIN, GET_ORDER] }, indicators: [{ description: "Stack trace" }, { description: "Error text", seenAtRef: GET_ORDER }] });
+    // Two versions are two Technologies.
+    const versioned = new Graph([...graph.all(), { ...doc, version: "2.15" }]);
+    expect(recordTechnology(versioned, { product: "jackson", version: "3.0" }).id).not.toBe(doc.id);
+  });
+
+  it("names the new Technology on its Control, and cleans Technologies when an Interaction goes", () => {
+    const control = graph.controls[0]!;
+    const { changes, id } = recordTechnology(graph, { product: "akamai", control: control.id });
+    expect(changes.upsert.find((d) => d.id === control.id)).toMatchObject({ technologyRef: id });
+
+    const base = graph.technologies.find((t) => t.product === "body-parser")!;
+    const technology: Technology = { ...base, indicators: [{ description: "Seen", seenAtRef: GET_ORDER }], appliesTo: { parameters: [{ interactionRef: GET_ORDER, parameter: "orderId" }] } };
+    const g = new Graph(graph.all().map((d) => (d.id === base.id ? technology : d)));
+    const removed = applyDelete(g, planDelete(g, [GET_ORDER]), { cascade: true, dependents: true, clean: true });
+    const kept = removed.upsert.find((d) => d.id === base.id)!;
+    expect(validateDocument(kept).errors).toEqual([]);
+    expect(kept).toMatchObject({ indicators: [{ description: "Seen" }] });
+    expect(kept).not.toHaveProperty("appliesTo");
   });
 
   it("raises a Finding from an Observation or a validation result", () => {
@@ -311,7 +343,7 @@ describe("zip export", () => {
     const backend = new BundledBackend();
     const loaded = await backend.loadApp("simple-spa");
     const g = new Graph(loaded.documents.map((d) => d.doc));
-    const { blob, files } = await exportZip(g, backend, "simple-spa", loaded.evidence);
+    const { blob, files } = await exportZip([{ graph: g, backend, slug: "simple-spa", evidence: loaded.evidence }]);
     expect(files).toContain("simple-spa/index.md");
     expect(files).toContain("simple-spa/application.json");
     expect(files.filter((f) => f.startsWith("simple-spa/evidence/"))).toHaveLength(loaded.evidence.length);

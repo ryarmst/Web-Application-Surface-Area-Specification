@@ -1,4 +1,4 @@
-import { typeOfId, type Disposition, type Graph, type Interaction, type LintFinding, type ObjectType } from "@wasms/core";
+import { typeOfId, type Control, type Disposition, type Graph, type Interaction, type LintFinding, type ObjectType } from "@wasms/core";
 import { useMemo, useState, type ReactNode } from "react";
 import { notify } from "../actions/notice";
 import { Dialog, openDialog } from "../components/Dialog";
@@ -10,7 +10,7 @@ import { RefListPicker, RefPicker } from "../editors/RefPicker";
 import { SHAPE_KINDS } from "../editors/ShapeEditor";
 import { VocabCombobox } from "../editors/values";
 import { nameOf } from "../model/describe";
-import { applyDelete, Changeset, CREATABLE, findingFrom, newDocument, newObservation, ownerOf, parseUrl, planDelete, principalAndState, setFindingKind, urlRegexFor, type Doc } from "../model/edit";
+import { applyDelete, Changeset, CREATABLE, findingFrom, newDocument, newObservation, ownerOf, parseUrl, planDelete, knownTechnology, principalAndState, recordTechnology, setFindingKind, urlRegexFor, type Doc, type TechnologyInput } from "../model/edit";
 import { appHref, navigate, parseHash, withSelection } from "../routing";
 import { explorerStore, useExplorer } from "../store/explorer";
 
@@ -59,7 +59,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
   const http = !iface || iface.protocol === "rest" || iface.protocol === "document";
 
   const missing: string[] = [];
-  if (!name.trim() && type !== "interaction") missing.push("a name");
+  if (!name.trim() && type !== "interaction" && type !== "technology") missing.push("a name");
   // Typing passes through "https://", which is not a URL yet: nothing here may parse it unguarded.
   const baseUrl = type === "targetScope" ? parseUrl(field("baseUrl")) : undefined;
   if (type === "targetScope" && !(baseUrl && /^https?:$/.test(baseUrl.protocol) && baseUrl.host)) missing.push("a base URL (scheme and host)");
@@ -70,6 +70,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
   if (type === "control" && !((f.targetScopeRefs as string[] | undefined)?.length)) missing.push("a Target Scope it applies to");
   if (type === "context" && (!field("dimension") || !field("value"))) missing.push("a dimension and value");
   if (type === "finding" && !((f.targetRefs as string[] | undefined)?.length)) missing.push("a target");
+  if (type === "technology" && !field("product")) missing.push("a product");
   if (type === "workflow" && !field("stepInteraction")) missing.push("a first step");
 
   const create = () => {
@@ -89,7 +90,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
         const protocol = iface?.protocol ?? "rest";
         const method = (field("method") ?? "GET").toUpperCase();
         const representation = http ? { method, path: field("path") } : REPRESENTATIONS[protocol] ?? {};
-        doc = newDocument(graph, type, { interfaceRef: field("interfaceRef"), name: n || `${method} ${field("path")}`, protocol, representation, reviewStatus: "unreviewed" });
+        doc = newDocument(graph, type, { interfaceRef: field("interfaceRef"), name: n || `${method} ${field("path")}`, protocol, representation });
         break;
       }
       case "authScheme":
@@ -97,6 +98,9 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
         break;
       case "control":
         doc = newDocument(graph, type, { name: n, type: field("type"), appliesTo: { targetScopeRefs: f.targetScopeRefs } });
+        break;
+      case "technology":
+        doc = newDocument(graph, type, { name: n || field("product"), product: field("product") });
         break;
       case "context":
         doc = newDocument(graph, type, { name: n, dimension: field("dimension"), value: field("value") });
@@ -188,6 +192,12 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
         <RefListPicker label="Targets" types={FINDING_TARGETS} value={(f.targetRefs as string[] | undefined) ?? []} onChange={(v) => put("targetRefs", v)} />
       </Row>
     );
+  else if (type === "technology")
+    specific = (
+      <Row label="Product">
+        <VocabCombobox label="Product" registry="technologies" value={field("product")} onCommit={(v) => put("product", v)} />
+      </Row>
+    );
   else if (type === "workflow")
     specific = (
       <Row label="First step">
@@ -233,7 +243,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
             aria-label="Name"
             autoFocus
             value={name}
-            placeholder={type === "interaction" ? "Defaults to the method and path" : ""}
+            placeholder={type === "interaction" ? "Defaults to the method and path" : type === "technology" ? "Defaults to the product" : ""}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !missing.length && create()}
           />
@@ -477,6 +487,88 @@ function RaiseFinding({ id, result, preset, onClose }: { id: string; result?: Pi
           <span className="mono muted">{((doc.evidence as string[] | undefined) ?? []).map((h) => `${h.slice(7, 19)}…`).join(", ") || "none"}</span>
         </Row>
       </dl>
+    </Dialog>
+  );
+}
+
+// ----- Technology -----
+
+/** Records what an object gave away (`seenAt`), or the product a Control is. */
+export function openRecordTechnology(from: { seenAt?: string; control?: string }): void {
+  openDialog((close) => <RecordTechnology {...from} onClose={close} />);
+}
+
+function RecordTechnology({ seenAt, control, onClose }: { seenAt?: string; control?: string; onClose(): void }) {
+  const graph = useExplorer((s) => s.app?.graph)!;
+  const [product, setProduct] = useState<string>();
+  const [version, setVersion] = useState("");
+  const [category, setCategory] = useState<string>();
+  const [indicator, setIndicator] = useState("");
+  const [reach, setReach] = useState<string | undefined>("interaction");
+  const interaction = seenAt ? (graph.observation(seenAt)?.interaction ?? (graph.get(seenAt) as Interaction)) : undefined;
+  const iface = interaction && graph.interfaceOf(interaction);
+  const known = product ? knownTechnology(graph, product, version.trim() || undefined) : undefined;
+  const missing = [!product && "a product", seenAt && !indicator.trim() && "what gave it away"].filter(Boolean);
+  const appliesTo = (): TechnologyInput["appliesTo"] => {
+    if (control) {
+      const { targetScopeRefs, interfaceRefs, interactionRefs } = (graph.get(control) as Control).appliesTo;
+      return { targetScopeRefs, interfaceRefs, interactionRefs };
+    }
+    if (!interaction || !reach) return undefined;
+    return reach === "interface" ? { interfaceRefs: [interaction.interfaceRef] } : { interactionRefs: [interaction.id] };
+  };
+  const save = () => {
+    const { changes, id } = recordTechnology(graph, { product: product!, version: version.trim() || undefined, category, indicator: indicator.trim() || undefined, seenAt, appliesTo: appliesTo(), control });
+    if (commit(known ? `Add to ${known.name}` : "Record a Technology", changes, control ?? id)) {
+      notify(known ? `Added to ${known.name}` : `Recorded ${product}`);
+      onClose();
+    }
+  };
+  return (
+    <Dialog
+      drawer
+      title="Record a Technology"
+      onClose={onClose}
+      footer={
+        <>
+          {missing.length > 0 && <span className="muted">Needs {missing.join(" and ")}.</span>}
+          <Buttons onClose={onClose} ok={[known ? `Add to ${known.name}` : "Record Technology", save]} disabled={missing.length > 0} />
+        </>
+      }
+    >
+      <dl className="fields form">
+        <Row label="Product">
+          <VocabCombobox label="Product" registry="technologies" value={product} onCommit={setProduct} />
+        </Row>
+        <Row label="Version">
+          <input aria-label="Version" className="mono" placeholder={known?.version ?? "If known, e.g. 2.15.2"} value={version} onChange={(e) => setVersion(e.target.value)} />
+        </Row>
+        {!known?.category && (
+          <Row label="Category">
+            <VocabCombobox label="Category" registry="technology-categories" value={category} onCommit={setCategory} />
+          </Row>
+        )}
+        {seenAt && (
+          <>
+            <Row label="Seen at">
+              <ObjectLink graph={graph} id={seenAt} />
+            </Row>
+            <Row label="Gave it away">
+              <textarea aria-label="What gave it away" rows={3} placeholder="e.g. A stack trace names com.fasterxml.jackson.core" value={indicator} onChange={(e) => setIndicator(e.target.value)} />
+            </Row>
+            <Row label="Applies to">
+              <SelectField
+                label="Applies to"
+                value={reach}
+                empty="Not known yet"
+                options={[{ value: "interaction", label: "This Interaction" }, ...(iface ? [{ value: "interface", label: `Everything on ${iface.name}` }] : [])]}
+                onChange={setReach}
+              />
+            </Row>
+          </>
+        )}
+      </dl>
+      {known && <p className="muted">{known.name} is already recorded. This adds to it.</p>}
     </Dialog>
   );
 }

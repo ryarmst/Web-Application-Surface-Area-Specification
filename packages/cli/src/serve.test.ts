@@ -126,13 +126,13 @@ describe("wasms serve: applications", () => {
   it("lists the application folders with counts", async () => {
     const apps = (await call("/api/apps")).json() as Array<{ slug: string; counts: { interactions: number; evidence: number }; backend: string }>;
     expect(apps.map((a) => a.slug)).toEqual(["graphql-api", "oauth-flow", "simple-spa", "soap-service"]);
-    expect(apps.find((a) => a.slug === "simple-spa")).toMatchObject({ backend: "server", counts: { interactions: 8, evidence: 4 } });
+    expect(apps.find((a) => a.slug === "simple-spa")).toMatchObject({ backend: "server", counts: { interactions: 8, evidence: 5 } });
   });
 
   it("loads an application's documents with their paths, and lists and reads evidence", async () => {
     const app = (await call("/api/apps/simple-spa")).json() as { documents: Array<{ doc: { id: string }; source: string }>; evidence: string[] };
     expect(app.documents.find((d) => d.doc.id === LOGIN)?.source).toBe(`interactions/${LOGIN}.json`);
-    expect(app.evidence).toHaveLength(4);
+    expect(app.evidence).toHaveLength(5);
     const exchange = (await call(`/api/apps/simple-spa/evidence/${app.evidence[0]}`)).json() as { hash: string };
     expect(exchange.hash).toBe(app.evidence[0]);
     expect((await call("/api/apps/simple-spa/evidence/sha256:zz")).status).toBe(400);

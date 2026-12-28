@@ -3,11 +3,13 @@ import {
   AppWindow,
   ArrowLeftRight,
   Braces,
+  Crosshair,
   Database,
   Eye,
   Flag,
   Globe,
   KeyRound,
+  Package,
   Plug,
   Shield,
   SlidersHorizontal,
@@ -43,7 +45,9 @@ export const TYPE_META: Record<ObjectType, TypeMeta> = {
   entity: { label: "Entity", plural: "Entities", icon: Database, family: "data" },
   workflow: { label: "Workflow", plural: "Workflows", icon: Workflow, family: "data" },
   control: { label: "Control", plural: "Controls", icon: Shield, family: "callout" },
+  technology: { label: "Technology", plural: "Technologies", icon: Package, family: "callout" },
   finding: { label: "Finding", plural: "Findings", icon: Flag, family: "callout" },
+  engagement: { label: "Engagement", plural: "Engagements", icon: Crosshair, family: "callout" },
 };
 
 /** Display order for type lists: surface first, then actors, data, callouts. */
@@ -61,5 +65,7 @@ export const TYPE_ORDER: ObjectType[] = [
   "shape",
   "entity",
   "control",
+  "technology",
   "finding",
+  "engagement",
 ];

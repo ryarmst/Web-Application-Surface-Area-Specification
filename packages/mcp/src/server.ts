@@ -90,13 +90,14 @@ export function createServer(source: ModelSource): McpServer {
         interaction: z.string().optional().describe("Only this Interaction (id, slug or name)."),
         state: z.string().optional().describe("Only this State."),
         interface: z.string().optional().describe("Only Interactions on this Interface."),
+        engagement: z.string().optional().describe("Apply this Engagement's scope: pairs it leaves out are marked OUT OF SCOPE, not untested."),
         disposition: z.enum([...DISPOSITIONS, "untested"]).optional().describe("Only Interactions with this result for at least one State shown."),
         limit: limit(60),
         offset,
       }),
       annotations,
     },
-    async ({ app: slug, ...args }) => answer(matrix(await openApp(source, slug, [args.interaction, args.state, args.interface]), args)),
+    async ({ app: slug, ...args }) => answer(matrix(await openApp(source, slug, [args.interaction, args.state, args.interface, args.engagement]), args)),
   );
 
   server.registerTool(

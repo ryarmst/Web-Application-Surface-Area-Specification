@@ -57,7 +57,7 @@ describe("folder import and export", () => {
     const [app] = await store.listApps();
     expect(app!.name).toBe("Acme Store");
     expect(app!.counts.interactions).toBeGreaterThan(0);
-    expect(app!.counts.evidence).toBe(4);
+    expect(app!.counts.evidence).toBe(5);
     expect(app!.counts.pending).toBe(0);
   });
 

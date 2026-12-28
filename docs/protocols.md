@@ -27,7 +27,7 @@ Regardless of protocol, every Interaction supports:
 | `doNotFuzz` | When `true`, automated tools must never send mutated payloads here. |
 | `preconditions` | What must hold first: `statesAnyOf`, `statesAllOf`, `rolesAnyOf`, `contextsAllOf`, `priorInteractions`, `priorWorkflows`, `otherRequirements`. |
 | `externalTests` | Links to external QA/E2E or scanner tests: `{ system, id, url?, description? }`. |
-| `group`, `reviewStatus`, `tags` | Human navigation: feature area (e.g. `"Orders"`), mapping progress (`unreviewed | in-progress | reviewed | out-of-scope`), and labels. |
+| `group`, `tags` | Human navigation: feature area (e.g. `"Orders"`) and labels. |
 
 ---
 

@@ -19,7 +19,7 @@ Recording Controls lets testers and tools:
   "name": "Login rate limit",
   "description": "5 attempts per 60 seconds per client IP.",
   "type": "rate-limiter",
-  "technology": "express",
+  "technologyRef": "tec_01M8QEDC210000000000000021",
   "appliesTo": {
     "interactionRefs": ["int_01M8QEDC0S000000000000000S"]
   },
@@ -44,7 +44,7 @@ Recording Controls lets testers and tools:
 ```
 
 - `type` draws from [`registry/control-types.json`](../registry/control-types.json) (`waf`, `rate-limiter`, `bot-detection`, `cdn`, `api-gateway`, `auth-proxy`, `load-balancer`).
-- `technology` draws from [`registry/technologies.json`](../registry/technologies.json) (e.g., `cloudflare`, `aws-waf`, `akamai`).
+- `technologyRef` names the [Technology](technologies.md) that acts as this Control, such as Cloudflare.
 
 ---
 

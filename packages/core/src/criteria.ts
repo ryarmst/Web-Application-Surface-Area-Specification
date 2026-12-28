@@ -313,7 +313,8 @@ const UNSUPPORTED_REGEX: Array<[RegExp, string]> = [
   [/\(\?P/, "write named groups as (?<name>…)"],
 ];
 
-function compileRegex(pattern: string): RegExp {
+/** Compiles a pattern of the portable regex subset (docs/criteria.md); throws a CriterionError for anything else. */
+export function compileRegex(pattern: string): RegExp {
   let flags = "u";
   let body = pattern;
   if (body.startsWith("(?i)")) {

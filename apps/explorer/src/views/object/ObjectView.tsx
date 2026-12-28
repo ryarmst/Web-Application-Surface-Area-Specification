@@ -1,7 +1,6 @@
 import { typeOfId, type Graph } from "@wasms/core";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { editableCopy } from "../../actions/commands";
 import { EmptyState, TypeIcon } from "../../components/objects";
 import { TYPE_META } from "../../design/objectTypes";
 import { openDelete } from "../../dialogs/lazy";
@@ -10,7 +9,7 @@ import { ObjectForm } from "../../editors/ObjectForm";
 import { useWritable } from "../../editors/fields";
 import { nameOf } from "../../model/describe";
 import { Inspector } from "../../panes/inspector/Inspector";
-import { explorerStore, useExplorer } from "../../store/explorer";
+import { useExplorer } from "../../store/explorer";
 
 type Mode = "form" | "json" | "both";
 const MODE_KEY = "wasms-explorer-editor-mode";
@@ -30,14 +29,6 @@ export default function ObjectView({ graph, id }: { graph: Graph; id?: string })
   if (!writable) {
     return (
       <section className="view object-view" aria-label="Object">
-        <div className="read-only-banner">
-          <span>This application is read-only.</span>
-          {explorerStore().getState().workspace.writable && (
-            <button className="btn small" onClick={() => void editableCopy()}>
-              Edit a copy
-            </button>
-          )}
-        </div>
         <Inspector id={id} expanded />
       </section>
     );

@@ -6,10 +6,9 @@ import type { Doc } from "./edit";
 export const DISPOSITIONS = Object.keys(DISPOSITION_GLYPH);
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 export const SAFETY = ["safe", "state-changing", "destructive", "external-side-effect"];
-export const REVIEW = ["unreviewed", "in-progress", "reviewed", "out-of-scope"];
 export const PRESENCE = ["required", "optional", "nullable", "empty-allowed", "valueless"];
 
-/** Types that carry reviewStatus and group (meta/navigation.json). */
+/** Types that carry a group (meta/navigation.json). */
 export const NAVIGABLE = new Set<ObjectType>(["interaction", "workflow", "shape"]);
 
 /** What a Finding may target: any object (finding.json, meta/ids.json#/$defs/any). */

@@ -1,4 +1,4 @@
-import { typeOfId, type Graph, type Interaction, type LintFinding, type ObjectType, type State, type WasmsDocument } from "@wasms/core";
+import { technologiesOf, technologyUse, typeOfId, type Engagement, type Graph, type Interaction, type LintFinding, type ObjectType, type State, type Technology, type WasmsDocument } from "@wasms/core";
 import type { ReactNode } from "react";
 import { DispositionMark, Method, Untested } from "../../components/badges";
 import { setField } from "../../editors/fields";
@@ -39,7 +39,6 @@ const fieldEdit = <R extends Row>(key: string, kind: "select" | "text", label: s
 });
 
 const SAFETY = ["safe", "state-changing", "destructive", "external-side-effect"];
-const REVIEW = ["unreviewed", "in-progress", "reviewed", "out-of-scope"];
 
 export interface Row {
   id: string;
@@ -56,6 +55,7 @@ export interface InteractionRow extends Row {
   cells: Map<string, Cell>;
   untested: number;
   findings: number;
+  technologies: string;
   errors: number;
   warnings: number;
 }
@@ -70,10 +70,10 @@ const counts = (findings: LintFinding[] | undefined) => ({
   warnings: findings?.filter((f) => f.level !== "error").length ?? 0,
 });
 
-export function interactionRows(graph: Graph, validation: Map<string, LintFinding[]>): InteractionRow[] {
+export function interactionRows(graph: Graph, validation: Map<string, LintFinding[]>, engagement?: Engagement): InteractionRow[] {
   const findingCounts = new Map<string, number>();
   for (const f of graph.findings) for (const t of f.targetRefs) findingCounts.set(t, (findingCounts.get(t) ?? 0) + 1);
-  return authzMatrix(graph).map(({ interaction, cells }) => {
+  return authzMatrix(graph, engagement).map(({ interaction, cells }) => {
     const { verb, target } = operationOf(interaction);
     const iface = graph.interfaceOf(interaction);
     let untested = 0;
@@ -90,6 +90,7 @@ export function interactionRows(graph: Graph, validation: Map<string, LintFindin
       cells,
       untested,
       findings: findingCounts.get(interaction.id) ?? 0,
+      technologies: technologiesOf(graph, interaction).map((u) => (u.basis === "seen" ? `${u.technology.name} (seen)` : u.technology.name)).join(", "),
       ...counts(validation.get(interaction.id)),
     };
   });
@@ -98,6 +99,7 @@ export function interactionRows(graph: Graph, validation: Map<string, LintFindin
 /** Every distinct disposition a State received, so an allowed-and-denied pair (own versus another user's object) shows. */
 export function StateCell({ cell, state }: { cell: Cell; state: State }) {
   if (cell.kind === "not-applicable") return <span className="disp d-na" title={`${state.name}: not applicable`} />;
+  if (cell.kind === "out-of-scope") return <span className="disp d-na" title={`${state.name}: out of scope${cell.reason ? `. ${cell.reason}` : ""}`} />;
   if (cell.kind === "untested")
     return (
       <span title={`${state.name}: untested`}>
@@ -114,7 +116,7 @@ export function StateCell({ cell, state }: { cell: Cell; state: State }) {
   );
 }
 
-const cellText = (cell: Cell | undefined) => (!cell ? "" : cell.kind === "observed" ? [...new Set(cell.dispositions)].join(" ") : cell.kind === "untested" ? "untested" : "n/a");
+const cellText = (cell: Cell | undefined) => (!cell ? "" : cell.kind === "observed" ? [...new Set(cell.dispositions)].join(" ") : cell.kind === "untested" ? "untested" : cell.kind === "out-of-scope" ? "out of scope" : "n/a");
 
 export function interactionColumns(states: State[], groups: string[] = []): Array<Column<InteractionRow>> {
   return [
@@ -136,8 +138,8 @@ export function interactionColumns(states: State[], groups: string[] = []): Arra
     { id: "interface", label: "Interface", width: 150, value: (r) => r.interfaceName, filter: "select" },
     { id: "group", label: "Group", width: 120, value: (r) => r.interaction.group ?? "", filter: "select", edit: fieldEdit("group", "text", "group", () => groups) },
     { id: "safety", label: "Safety", width: 120, value: (r) => r.interaction.safety ?? "", filter: "select", edit: fieldEdit("safety", "select", "safety", () => SAFETY, "not set") },
-    { id: "review", label: "Review", width: 100, value: (r) => r.interaction.reviewStatus ?? "", filter: "select", edit: fieldEdit("reviewStatus", "select", "review status", () => REVIEW, "unreviewed (default)") },
     { id: "description", label: "Description", width: 240, value: (r) => r.interaction.description ?? "", filter: "text", edit: fieldEdit("description", "text", "description") },
+    { id: "technologies", label: "Technologies", width: 160, value: (r) => r.technologies, filter: "text", title: "Technologies used here, or seen here only" },
     { id: "observations", label: "Obs.", width: 60, value: (r) => r.interaction.observations?.length ?? 0, numeric: true, title: "Observations" },
     { id: "findings", label: "Findings", width: 72, value: (r) => r.findings, numeric: true },
     {
@@ -161,7 +163,7 @@ export function interactionColumns(states: State[], groups: string[] = []): Arra
 }
 
 /** Columns hidden until chosen, to keep the default table narrow. */
-export const HIDDEN_BY_DEFAULT = new Set(["observations", "provenance", "id", "description"]);
+export const HIDDEN_BY_DEFAULT = new Set(["observations", "technologies", "provenance", "id", "description"]);
 
 /** The table for any other object type: name, description, references and validation. */
 export function objectRows(graph: Graph, type: ObjectType): Row[] {
@@ -199,6 +201,18 @@ function typeColumns(graph: Graph, type: ObjectType): Array<Column<Row>> {
           edit: fieldEdit("status", "select", "status", (r) => FINDING_STATUS[field(r, "kind") === "vulnerability" ? "vulnerability" : "behavior"]),
         },
         { id: "targets", label: "Targets", width: 70, value: (r) => count(field(r, "targetRefs")), numeric: true },
+      ];
+    case "technology":
+      return [
+        { id: "product", label: "Product", width: 120, value: (r) => String(field(r, "product") ?? ""), mono: true, filter: "text" },
+        { id: "version", label: "Version", width: 80, value: (r) => String(field(r, "version") ?? ""), mono: true, filter: "text" },
+        { id: "category", label: "Category", width: 120, value: (r) => String(field(r, "category") ?? ""), filter: "select" },
+        { id: "interactions", label: "Interactions", width: 90, value: (r) => graph.interactions.filter((i) => technologyUse(graph, r.doc as Technology, i)).length, numeric: true, title: "Interactions that use it, or where it was seen" },
+      ];
+    case "engagement":
+      return [
+        { id: "startsOn", label: "Starts", width: 100, value: (r) => String(field(r, "startsOn") ?? ""), mono: true, filter: "text" },
+        { id: "endsOn", label: "Ends", width: 100, value: (r) => String(field(r, "endsOn") ?? ""), mono: true, filter: "text" },
       ];
     case "interface":
       return [

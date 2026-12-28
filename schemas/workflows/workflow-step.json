@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/workflows/workflow-step.json",
   "title": "Workflow Step",
-  "description": "One step: invokes an Interaction or nested Workflow, binds values, checks success, extracts outputs, and may branch.",
+  "description": "One step: invokes an Interaction or nested Workflow, or computes a value; binds values, checks success, extracts outputs, and may branch.",
   "type": "object",
   "properties": {
     "stepId": {
@@ -17,6 +17,10 @@
     },
     "workflowRef": {
       "$ref": "../meta/ids.json#/$defs/workflow"
+    },
+    "computed": {
+      "$ref": "../meta/value-source.json#/$defs/computed",
+      "description": "Makes the step a computation: it sends nothing, and its result is the output 'value' (docs/workflows.md#computation-steps)."
     },
     "observationRef": {
       "$ref": "../meta/ids.json#/$defs/observation",
@@ -78,7 +82,24 @@
       "required": [
         "workflowRef"
       ]
+    },
+    {
+      "required": [
+        "computed"
+      ]
     }
   ],
+  "dependentSchemas": {
+    "computed": {
+      "properties": {
+        "observationRef": false,
+        "stateRef": false,
+        "contextRefs": false,
+        "bindings": false,
+        "successCriteria": false,
+        "outputs": false
+      }
+    }
+  },
   "additionalProperties": false
 }

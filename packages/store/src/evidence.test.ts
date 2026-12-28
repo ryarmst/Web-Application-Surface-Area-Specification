@@ -69,7 +69,7 @@ describe("evidence links", () => {
     expect(links).toContainEqual({ hash: obs.evidence![0]!.ref, doc: INTERACTION, pointer: "/observations/0/evidence/0/ref", observation: obs.id, kind: "sample", role: "representative", pinned: true });
     expect(links.filter((l) => l.doc === INTERACTION && l.kind === "provenance" && !l.observation)).toHaveLength(1);
     const kinds = new Set(links.map((l) => `${typeOfId(l.doc)}:${l.kind}`));
-    expect(kinds).toEqual(new Set(["application:reference", "authScheme:provenance", "control:reference", "control:provenance", "finding:reference", "finding:provenance", "interaction:sample", "interaction:provenance"]));
+    expect(kinds).toEqual(new Set(["authScheme:provenance", "control:reference", "control:provenance", "technology:reference", "finding:reference", "finding:provenance", "interaction:sample", "interaction:provenance"]));
     // GraphQL document hashes are not evidence.
     await importFolder(store, join(EXAMPLES, "graphql-api"));
     const hashes = new Set((await store.listEvidenceLinks("graphql-api")).map((l) => l.hash));
@@ -151,9 +151,9 @@ describe("evidence purge", () => {
       i.provenance!.evidence = [...(i.provenance!.evidence ?? []), h2];
     });
     const finding = await doc<WasmsDocument & { evidence: string[] }>(FINDING);
-    const application = await doc<WasmsDocument & { technologies: Array<{ evidence?: string[] }> }>((await store.getApp("app"))!.applicationId);
-    application.technologies[0]!.evidence = [...(application.technologies[0]!.evidence ?? []), h4];
-    await store.apply("app", { put: [{ ...finding, evidence: [...finding.evidence, h6] }, application] }, CLI);
+    const technology = await doc<WasmsDocument & { indicators: Array<{ evidence: string[] }> }>("tec_01M8QEDC220000000000000022");
+    technology.indicators[0]!.evidence = [...technology.indicators[0]!.evidence, h4];
+    await store.apply("app", { put: [{ ...finding, evidence: [...finding.evidence, h6] }, technology] }, CLI);
     return { h1, h2, h3, h4, h5, h6, h7, unreferenced: unreferenced.hash, wire: `sha256:${"b".repeat(64)}` };
   }
 

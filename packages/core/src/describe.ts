@@ -1,7 +1,8 @@
 // How objects are named and summarised for people and language models: the
 // explorer and the MCP server both use these.
 import { effectiveMethod, type Graph } from "./graph.js";
-import type { Disposition, GraphqlRepresentation, Interaction, SoapRepresentation, WebsocketRepresentation } from "./types.js";
+import { scopeOf, type ScopeVerdict } from "./scope.js";
+import type { Disposition, Engagement, GraphqlRepresentation, Interaction, SoapRepresentation, WebsocketRepresentation } from "./types.js";
 
 /** Display name of any object, falling back to its id. Observations are named inside their Interaction. */
 export function nameOf(graph: Graph, id: string): string {
@@ -44,10 +45,15 @@ export function interactionSummary(interaction: Interaction): string {
 export type AuthzCell =
   | { kind: "observed"; dispositions: Array<Disposition | undefined>; observationIds: string[] }
   | { kind: "untested" }
+  /** Never tried, and the Engagement leaves it out. */
+  | { kind: "out-of-scope"; reason?: string }
   | { kind: "not-applicable" };
 
-/** Authorization matrix: Interaction rows × State columns, with untested applicable cells. */
-export function authzCells(graph: Graph): Array<{ interaction: Interaction; cells: Map<string, AuthzCell> }> {
+/**
+ * Authorization matrix: Interaction rows × State columns, with untested applicable cells.
+ * With an Engagement, cells it does not cover are out of scope instead of untested.
+ */
+export function authzCells(graph: Graph, engagement?: Engagement): Array<{ interaction: Interaction; cells: Map<string, AuthzCell>; scope?: ScopeVerdict }> {
   const states = graph.states;
   const applicableByInterface = new Map<string, Set<string>>();
   for (const iface of graph.interfaces) applicableByInterface.set(iface.id, new Set(graph.applicableStates(iface).map((s) => s.id)));
@@ -60,11 +66,13 @@ export function authzCells(graph: Graph): Array<{ interaction: Interaction; cell
       entry.observationIds.push(o.id);
       byState.set(o.stateRef, entry);
     }
+    const scope = engagement && scopeOf(graph, engagement, interaction);
+    const missing: AuthzCell = scope && !scope.inScope ? { kind: "out-of-scope", ...(scope.reason ? { reason: scope.reason } : {}) } : { kind: "untested" };
     const cells = new Map<string, AuthzCell>();
     for (const state of states) {
       const seen = byState.get(state.id);
-      cells.set(state.id, seen ? { kind: "observed", ...seen } : applicable.has(state.id) ? { kind: "untested" } : { kind: "not-applicable" });
+      cells.set(state.id, seen ? { kind: "observed", ...seen } : applicable.has(state.id) ? missing : { kind: "not-applicable" });
     }
-    return { interaction, cells };
+    return { interaction, cells, ...(scope ? { scope } : {}) };
   });
 }

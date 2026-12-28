@@ -1110,6 +1110,10 @@ kbd {
   color: var(--fg-3);
 }
 
+.matrix tr.out-of-scope th {
+  color: var(--fg-3);
+}
+
 .matrix td.selected,
 .matrix th.selected {
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -1292,6 +1296,11 @@ kbd {
 
 .gnode.zone.frame {
   background: rgb(127 127 127 / 3%);
+}
+
+.gnode.zone.group {
+  border-style: dashed;
+  cursor: default;
 }
 
 .gnode.zone.closed {
@@ -1514,17 +1523,95 @@ kbd {
 .composer-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 38%, 340px) minmax(0, 1fr);
   min-height: 0;
 }
 
 .composer-controls {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-3);
   border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+
+/* The list is a panel of its own: it stays put while the open request's settings scroll below it. */
+.composer-saved {
+  flex: none;
+  max-height: 45%;
+  padding: var(--sp-3);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--bg-2);
   overflow: auto;
+}
+
+.composer-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+}
+
+.composer-controls h2 {
+  margin: 0;
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.composer-saved h2 {
+  margin-bottom: var(--sp-1);
+}
+
+.composer-number {
+  color: var(--fg-3);
+}
+
+.composer-saved ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.composer-saved li {
+  display: flex;
+  align-items: center;
+  border-left: 2px solid transparent;
+  border-radius: var(--radius);
+}
+
+.composer-saved li:hover {
+  background: var(--bg-1);
+}
+
+.composer-saved li.active {
+  border-left-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.composer-saved a {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+}
+
+.composer-saved a > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-saved small {
+  grid-column: 2;
+  color: var(--fg-2);
 }
 
 .composer-controls label {
@@ -1561,12 +1648,13 @@ kbd {
 
 .request-line {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   align-items: center;
 }
 
 .request-url {
-  flex: 1;
+  flex: 1 1 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1692,6 +1780,10 @@ kbd {
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tree-row .host {
+  max-width: 70%;
 }
 
 .tree-row.selected {
@@ -1964,6 +2056,10 @@ kbd {
   overflow: auto;
 }
 
+.glossary-index > * {
+  flex: none;
+}
+
 .glossary-index h2 {
   display: flex;
   justify-content: space-between;
@@ -1980,7 +2076,7 @@ kbd {
 
 .glossary-index a {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--sp-2);
   padding: 2px var(--sp-2);
   border-radius: var(--radius);
@@ -1992,8 +2088,34 @@ kbd {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.glossary-index .hint {
+.glossary-boxes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+.glossary-index .glossary-boxes a {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-strong);
+  font-weight: 500;
+}
+
+.glossary-index .glossary-boxes a:hover {
+  background: var(--bg-2);
+}
+
+.glossary-index .glossary-boxes a.on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: none;
+}
+
+.glossary-boxes .num {
   font-size: var(--fs-xs);
+  font-weight: 400;
 }
 
 .glossary-entry {
@@ -2006,7 +2128,94 @@ kbd {
 }
 
 .glossary-entry h1 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   font-size: var(--fs-xl);
+}
+
+.glossary-entry p {
+  margin: 0;
+}
+
+.glossary-overview,
+.glossary-list {
+  gap: var(--sp-4);
+  max-width: 100ch;
+}
+
+.glossary-overview > section {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.glossary-overview > section > p {
+  max-width: 80ch;
+}
+
+.glossary-overview > section > h2 {
+  margin: 0;
+  color: var(--fg-1);
+  font-size: var(--fs-md);
+}
+
+.glossary-overview h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.glossary-overview h3 .muted,
+.glossary-list h2 .muted {
+  font-weight: 400;
+}
+
+.glossary-uses,
+.glossary-types ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--sp-3) var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glossary-uses dt,
+.glossary-types li a {
+  font-weight: 500;
+}
+
+.glossary-uses dd {
+  margin: 0;
+  color: var(--fg-2);
+}
+
+.glossary-types {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.glossary-types li {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.glossary-types li p {
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+}
+
+.glossary-search {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.glossary-search .filter {
+  flex: 1;
+}
+
+.glossary-list th {
+  width: 26ch;
+  white-space: nowrap;
 }
 
 .glossary-entry > * {
@@ -2045,7 +2254,7 @@ kbd {
 
 .glossary-fields td.mono {
   max-width: 220px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .glossary-fields tr.selected {
@@ -2826,16 +3035,6 @@ strong.fail {
   border-left: 0;
 }
 
-.read-only-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--line);
-  color: var(--fg-2);
-  font-size: var(--fs-sm);
-}
-
 .object-form {
   display: flex;
   flex-direction: column;
@@ -3541,4 +3740,426 @@ strong.fail {
 
 .change-item .json-diff {
   padding: 0 var(--sp-2) var(--sp-2);
+}
+
+/* With every view tab shown, a narrow window has no room for the Search label. */
+@media (max-width: 1280px) {
+  .palette-button > span,
+  .topbar .brand > span:last-child {
+    display: none;
+  }
+}
+
+/* ----- Workflow editor ----- */
+
+.workflows-view .workflow-description {
+  overflow: hidden;
+  min-width: 0;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.workflow-layout.reading {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workflow-palette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+  padding: var(--sp-3);
+  border-right: 1px solid var(--line);
+}
+
+.workflow-palette h2,
+.workflow-settings h2 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.workflow-palette p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.workflow-palette ul {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.workflow-palette .step-item {
+  display: grid;
+  gap: var(--sp-1);
+  width: 100%;
+  margin-bottom: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: grab;
+}
+
+.workflow-palette .step-item:hover {
+  background: var(--bg-2);
+}
+
+.workflow-palette .name,
+.workflow-palette .op .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-palette .op {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  min-width: 0;
+  color: var(--fg-2);
+}
+
+.workflow-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workflow-disconnect {
+  position: absolute;
+  z-index: 5;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  background: var(--bg-1);
+}
+
+.wblock {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  color: var(--fg-1);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.wblock.inputs,
+.wblock.outputs {
+  border-style: dashed;
+}
+
+.wblock.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* Borders count towards the header, so ports sit exactly where the lines are routed to. */
+.wblock-head {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: var(--sp-1);
+  height: calc(var(--head) - 1px);
+  padding: var(--sp-2) var(--sp-2) 0;
+}
+
+.wblock-head strong,
+.wblock-sub .mono {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wblock-sub {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  min-width: 0;
+  color: var(--fg-2);
+}
+
+.port {
+  position: relative;
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  height: var(--row);
+  padding: 0 var(--sp-3);
+}
+
+.port.out {
+  justify-content: flex-end;
+}
+
+.port .mono,
+.port small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.port .mono {
+  flex: 0 1 auto;
+}
+
+.port small {
+  flex: 1 1 0;
+  color: var(--fg-3);
+  text-align: right;
+}
+
+.port.out small {
+  text-align: left;
+}
+
+.port.warn small,
+.port-list .warn .mono {
+  color: var(--v-mapped);
+}
+
+.port-divider {
+  box-sizing: border-box;
+  height: var(--divider);
+  border-bottom: 1px solid var(--line);
+}
+
+.graph-canvas.workflow-canvas .port .react-flow__handle {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--fg-3);
+  border-radius: 50%;
+  background: var(--bg-1);
+  opacity: 1;
+}
+
+.graph-canvas.workflow-canvas .port .react-flow__handle.connectionindicator:hover,
+.graph-canvas.workflow-canvas .port .react-flow__handle.connectingto,
+.graph-canvas.workflow-canvas .port .react-flow__handle.connectingfrom {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.workflow-canvas .react-flow__connection-path {
+  stroke: var(--accent);
+}
+
+.workflow-canvas .drop-mark {
+  background: var(--accent);
+}
+
+.graph-canvas.workflow-canvas .order-port.cover {
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  opacity: 0;
+  transform: none;
+}
+
+.graph-canvas.workflow-canvas .order-port.cover.connectingto {
+  opacity: 1;
+}
+
+.port.rule > .mono:not(small) {
+  flex: 0 0 auto;
+  max-width: 60%;
+}
+
+.port.rule.first::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--line);
+  content: "";
+}
+
+.gedge.e-value,
+.gedge.e-branch {
+  cursor: pointer;
+}
+
+.gedge.e-value path.react-flow__edge-path {
+  stroke: var(--fg-3);
+  stroke-dasharray: 5 4;
+}
+
+.gedge.e-value.late path.react-flow__edge-path {
+  stroke: var(--v-mapped);
+}
+
+.gedge.e-value.lit path.react-flow__edge-path {
+  stroke: var(--accent);
+}
+
+.workflow-settings {
+  flex: none;
+  max-height: 50%;
+  border-top: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  overflow: auto;
+}
+
+.workflow-settings > header {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3) 0;
+}
+
+.settings-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 0;
+}
+
+.settings-columns.step {
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) minmax(0, 2fr);
+}
+
+.settings-columns.next {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.rules,
+.rules > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rules {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rules > li {
+  display: grid;
+  gap: var(--sp-1);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.rule-head,
+.retry-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+
+.retry-fields input {
+  width: 56px;
+}
+
+.gedge.e-branch.lit path.react-flow__edge-path {
+  stroke: var(--accent);
+}
+
+/* In a narrow column a condition takes a line of its own. */
+.settings-columns .criterion-line {
+  flex-wrap: wrap;
+}
+
+.settings-columns .criterion-line .grow {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.settings-columns .add-rule {
+  align-self: flex-start;
+}
+
+.settings-columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.settings-columns h3,
+.settings-columns p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.settings-columns h3 {
+  color: var(--fg-2);
+  font-weight: 600;
+}
+
+.settings-columns label:not(.check) {
+  display: grid;
+  gap: var(--sp-1);
+  color: var(--fg-2);
+}
+
+.port-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.port-list li {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.port-label {
+  display: grid;
+  flex: 0 0 40%;
+  max-width: 180px;
+}
+
+.port-label,
+.port-label > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.port-list .value {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.port-list .value > * {
+  flex: 1 1 0;
+  min-width: 0;
 }

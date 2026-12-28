@@ -1,0 +1,35 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/engagement.json",
+  "id": "eng_01M8QEDC1Z000000000000001Z",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Customer portal test",
+  "description": "Test of the storefront and its API as customers use them.",
+  "startsOn": "2026-12-07",
+  "endsOn": "2026-12-18",
+  "inScope": [
+    {
+      "targetScopeRefs": [
+        "tgt_01M8QEDC010000000000000001",
+        "tgt_01M8QEDC020000000000000002"
+      ]
+    }
+  ],
+  "outOfScope": [
+    {
+      "groups": [
+        "Administration"
+      ],
+      "reason": "Administration is tested separately."
+    },
+    {
+      "urlPattern": "/payments/",
+      "reason": "The payment provider did not agree to testing."
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

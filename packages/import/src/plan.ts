@@ -600,7 +600,6 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
           ...(ok && mime ? { responseContentType: mime } : {}),
         } as Interaction["representation"],
         safety: safetyForMethod(request.method),
-        reviewStatus: "unreviewed",
         provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8),
       });
       createdInteractions.add(interaction.id);

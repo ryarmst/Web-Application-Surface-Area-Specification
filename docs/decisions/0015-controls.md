@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Changed by: [ADR 0029](0029-technologies.md) (a Control names its product with `technologyRef`)
 - Review findings: Q2, R4 ([notes/plan-0.6.md](../../notes/plan-0.6.md))
 
 ## Context

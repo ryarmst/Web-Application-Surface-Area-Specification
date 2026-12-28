@@ -36,7 +36,7 @@ function index(): Map<string, BundledApp> {
 /** The examples shipped with the explorer. Read-only. */
 export class BundledBackend implements WorkspaceBackend {
   readonly kind = "bundled" as const;
-  readonly label = "Bundled examples";
+  readonly label = "Templates";
   readonly readOnly = true;
   readonly #apps: Map<string, BundledApp>;
 

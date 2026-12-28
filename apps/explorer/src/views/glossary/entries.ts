@@ -206,6 +206,8 @@ export const REGISTRY_FIELDS: Record<string, { type: ObjectType; path: string[] 
   "context-dimensions": { type: "context", path: ["dimension"] },
   "credential-types": { type: "principal", path: ["credential", "type"] },
   "finding-codes": { type: "finding", path: ["code"] },
+  technologies: { type: "technology", path: ["product"] },
+  "technology-categories": { type: "technology", path: ["category"] },
   semantics: { type: "shape", path: ["semantic"] },
   "standard-flows": { type: "workflow", path: ["standardFlow"] },
   encodings: { type: "shape", path: ["encodings"] },
@@ -277,6 +279,13 @@ export function glossaryEntries(): GlossaryEntry[] {
   }
   cache = out;
   return out;
+}
+
+/** Whether an entry's name, text, aliases, fields or values contain the text, in any case. */
+export function matchesEntry(e: GlossaryEntry, text: string): boolean {
+  const q = text.trim().toLowerCase();
+  const has = (s: string) => s.toLowerCase().includes(q);
+  return !q || has(e.title) || has(e.description) || !!e.aliases?.some(has) || !!e.fields?.some((f) => has(f.name)) || !!e.values?.some((v) => has(v.term));
 }
 
 let index: Map<string, GlossaryEntry> | undefined;

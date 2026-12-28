@@ -36,7 +36,7 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `overview` | What an application is made of, and how much is tested and verified |
 | `find` | Which objects match some words, a type, a method, a tag, or a path. A real path or URL such as `/orders/42` finds the Interaction that serves it; a URL matches only its own host. |
 | `get` | Whole objects as JSON, or a part by JSON Pointer |
-| `matrix` | What each State got from each Interaction, and what was never tested. For one Interaction also its description, each Observation's notes, parameters with no recorded value, and the Controls in front of it. |
+| `matrix` | What each State got from each Interaction, and what was never tested. For one Interaction also its description, each Observation's notes, parameters with no recorded value, the Controls in front of it and the Technologies it runs on. With an `engagement`, pairs it leaves out are marked out of scope. |
 | `data_flow` | Where a Shape or Entity is sent, returned and changed, including inside other Shapes and as a session value |
 | `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in, where each value comes from, and how the State signs in. Covers `rest`, `document`, `graphql` and `soap`. |
 | `get_evidence` | A recorded request and response |

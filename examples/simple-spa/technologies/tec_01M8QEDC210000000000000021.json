@@ -1,0 +1,29 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8QEDC210000000000000021",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Express",
+  "description": "Server framework of the API.",
+  "product": "express",
+  "category": "framework",
+  "indicators": [
+    {
+      "description": "Header X-Powered-By: Express, and node_modules/express in a stack trace.",
+      "seenAtRef": "int_01M8QEDC0X000000000000000X",
+      "evidence": [
+        "sha256:f040a465337fa702d0d4f610865190e63e9f54532ced21d378ea11765df56147"
+      ]
+    }
+  ],
+  "appliesTo": {
+    "interfaceRefs": [
+      "ifc_01M8QEDC040000000000000004"
+    ]
+  },
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 1,
+    "source": "burp-import"
+  }
+}

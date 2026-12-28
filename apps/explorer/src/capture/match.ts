@@ -84,7 +84,6 @@ export function scaffoldInteraction(graph: Graph, interfaceId: string, request: 
     protocol: iface.protocol,
     representation: { method: request.method, path: template, ...(parameters.length ? { parameters } : {}), ...(requestContentType ? { requestContentType } : {}) },
     safety: safetyForMethod(request.method),
-    reviewStatus: "unreviewed",
     provenance: { origin: "observed", verified: false, confidence: 0.8, source: "wasms-explorer capture", ...(evidence ? { evidence: [evidence] } : {}) },
   });
 }

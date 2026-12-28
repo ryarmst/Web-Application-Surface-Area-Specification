@@ -45,14 +45,14 @@ export function sequence(graph: Graph, workflowId: string): GraphViewModel {
     const interaction = step.interactionRef ? (graph.get(step.interactionRef) as Interaction | undefined) : undefined;
     const called = step.workflowRef ? graph.get(step.workflowRef) : undefined;
     const { verb, target } = interaction ? operationOf(interaction) : { verb: "", target: "" };
-    const sub = interaction ? `${verb} ${target}` : called ? `runs ${called.name}` : "no Interaction";
+    const sub = interaction ? `${verb} ${target}` : called ? `runs ${called.name}` : step.computed ? `computes ${step.computed.fn}` : "no Interaction";
     nodes.push(
       synthetic(called ? "workflow" : "interaction", id, step.stepId, {
         sub,
         ref: step.observationRef ?? step.interactionRef ?? step.workflowRef,
         badge: teardown ? "teardown" : String(index + 1),
         column: index + 1,
-        ...(interaction || called ? {} : { status: "missing" as const, note: "The step names no Interaction or Workflow." }),
+        ...(interaction || called || step.computed ? {} : { status: "missing" as const, note: "The step names no Interaction or Workflow." }),
         ...(step.stateRef ? { note: `as ${graph.get(step.stateRef)?.name ?? step.stateRef}` } : {}),
       }),
     );
@@ -68,7 +68,7 @@ export function sequence(graph: Graph, workflowId: string): GraphViewModel {
   };
   steps.forEach(({ step, teardown }) => {
     const to = `step:${wf.id}:${teardown ? "teardown:" : ""}${step.stepId}`;
-    const texts = strings([step.bindings, step.successCriteria, step.outputs, step.onSuccess, step.onFailure]);
+    const texts = strings([step.bindings, step.computed, step.successCriteria, step.outputs, step.onSuccess, step.onFailure]);
     for (const [from, from_id] of idOf) for (const name of mentions(texts, `steps.${from}.outputs`)) pass(from_id, to, name);
   });
   const outputs = Object.keys(wf.outputs ?? {});

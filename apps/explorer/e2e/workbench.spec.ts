@@ -42,12 +42,56 @@ test.describe("workbench", () => {
     await expect(page).toHaveURL(/\/surface/);
   });
 
-  test("matrix cells open the composer", async ({ page }) => {
+  test("the Composer starts empty and lists what is sent to it", async ({ page }) => {
     const errors = watchErrors(page);
+    const saved = page.getByRole("navigation", { name: "Saved requests" }).getByRole("listitem");
+    await page.goto("./#/app/simple-spa/composer");
+    await expect(page.locator(".composer-view")).toContainText("choose Send to Composer");
+    await expect(page.locator(".request-url")).toHaveCount(0);
+
+    // A Matrix cell selects; sending it stays in the Matrix.
     await page.goto("./#/app/simple-spa/matrix");
-    await page.locator("td.observed button.cell").nth(3).click();
-    await expect(page).toHaveURL(/\/composer\/int_/);
+    const cell = page.locator("td.observed button.cell").nth(3);
+    await cell.click();
+    await expect(page).toHaveURL(/\/matrix\?sel=obs_/);
+    for (let i = 0; i < 2; i++) {
+      await cell.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Send to Composer" }).click();
+    }
+    await expect(page.locator(".statusbar")).toContainText("Sent to Composer as #2");
+    await expect(page).toHaveURL(/\/matrix/);
+
+    // Selecting another object does not open it, and the list survives a reload.
+    await page.getByRole("link", { name: /^Composer/ }).click();
+    await expect(saved).toHaveCount(2);
+    await expect(page.locator(".composer-view")).toContainText("Choose a saved request");
+
+    // The same Observation twice: each keeps its own State and values.
+    const form = page.locator(".composer-form");
+    await saved.nth(1).getByRole("link").click();
+    await expect(form.getByRole("heading")).toContainText("#2");
+    await form.getByRole("combobox", { name: "State" }).selectOption({ label: "Admin" });
+    await expect(saved.nth(1)).toContainText("as Admin");
+    await expect(saved.nth(0)).not.toContainText("as Admin");
+    await saved.nth(0).getByRole("link").click();
+    await expect(form.getByRole("heading")).toContainText("#1");
+    await expect(form.getByRole("combobox", { name: "State" })).not.toHaveValue("st_01M8QEDC0E000000000000000E");
+    await saved.getByRole("button", { name: "Remove #1 from the Composer" }).click();
+    await expect(saved).toHaveCount(1);
+    await saved.getByRole("link").click();
     await expect(page.locator(".request-url")).toContainText("https://");
+    await page.reload();
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText("as Admin");
+    await expect(page.locator(".request-url")).toContainText("https://");
+
+    // Another Observation takes the item's place.
+    await page.locator(".composer-form").getByRole("combobox", { name: "Observation" }).selectOption("");
+    await expect(page).toHaveURL(/\/composer\/int_[^/?]+\?.*item=2/);
+    await expect(saved).toHaveCount(1);
+    await expect(saved.getByRole("link")).toHaveAttribute("aria-current", "true");
+    await saved.getByRole("button", { name: /^Remove/ }).click();
+    await expect(page.locator(".composer-view")).toContainText("choose Send to Composer");
     expect(errors).toEqual([]);
   });
 
@@ -117,6 +161,7 @@ test.describe("workbench", () => {
   test("the glossary is generated from the spec", async ({ page }) => {
     await page.goto("./#/glossary/type.interaction");
     await expect(page.getByRole("heading", { level: 1, name: "Interaction" })).toBeVisible();
+    await page.goto("./#/glossary/rules");
     await expect(page.getByRole("region", { name: "Glossary" })).toContainText("WASMS-L002");
   });
 });

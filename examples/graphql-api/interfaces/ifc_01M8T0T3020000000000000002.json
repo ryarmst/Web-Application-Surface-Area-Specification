@@ -38,11 +38,6 @@
       }
     ]
   },
-  "technologies": [
-    {
-      "name": "graphql-apollo"
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

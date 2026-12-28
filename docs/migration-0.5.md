@@ -19,7 +19,7 @@ Treat the output as a **starting point**: review the printed notes, then run `np
 | **Identifiers** | Hierarchical slugs (`acme:store:iface:rest-api:login`) | Type-prefixed ULIDs (`int_01M8…`). Deterministic within one migration run. |
 | **Containment** | Application listed all children (`interfaceRefs`, `shapeRefs`, …) | Child → parent only (`applicationRef`, `interfaceRef`); parent lists removed. |
 | **Data Model** | Separate `DataModel` document | Removed; `Entity` documents point directly to `applicationRef`. |
-| **Technologies** | Separate `Technology` documents | Inline entries in `Application.technologies` / `Interface.technologies`. |
+| **Technologies** | `Technology` documents with a name and version | [Technology](technologies.md) documents with a `product`, `indicators` and `appliesTo`. |
 | **Protocols** | `formType`, `formConfig`, `schemas/forms/` | `protocol`, `protocolConfig`, `schemas/protocols/`. |
 | **Interface States** | `Interface.stateRefs` | `Interface.applicableStateRefs` (authz-matrix columns only). |
 | **Shapes & Encodings** | Kind URLs (`…/kinds/uuid.json`), `iso-datetime`, `null-value`; `wasms:encoding:base64`, `json-string-escape` | Short names (`uuid`, `datetime`, `null`; `base64`, `json-string`). |

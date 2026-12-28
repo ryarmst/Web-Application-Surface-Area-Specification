@@ -1,4 +1,4 @@
-import { expectedSchemaFor, newId, typeOfId, type Graph, type LintFinding, type ObjectType, type Reference, type WasmsDocument } from "@wasms/core";
+import { expectedSchemaFor, hasSelector, newId, typeOfId, type Graph, type LintFinding, type ObjectType, type Reference, type ScopeRule, type Technology, type WasmsDocument } from "@wasms/core";
 import { nameOf } from "./describe";
 
 /** A plain JSON object being edited. */
@@ -140,7 +140,7 @@ export class Changeset {
 // ----- creating -----
 
 /** Types the explorer can create directly. Observations are added to an Interaction instead. */
-export const CREATABLE: ObjectType[] = ["targetScope", "interface", "interaction", "state", "principal", "role", "authScheme", "context", "shape", "entity", "workflow", "control", "finding"];
+export const CREATABLE: ObjectType[] = ["targetScope", "interface", "interaction", "state", "principal", "role", "authScheme", "context", "shape", "entity", "workflow", "control", "technology", "finding", "engagement"];
 
 /** A new stored document with its envelope ($schema, id, owner reference) and manual provenance. */
 export function newDocument(graph: Graph, type: ObjectType, fields: Doc): Doc {
@@ -214,7 +214,7 @@ export interface DeletePlan {
 }
 
 /** Optional single-valued references that can simply be removed. */
-const OPTIONAL_REFS = new Set(["principalRef", "authSchemeRef", "controlRef", "entityRef", "observationRef", "loginWorkflowRef", "refreshWorkflowRef", "baseObservationRef"]);
+const OPTIONAL_REFS = new Set(["principalRef", "authSchemeRef", "controlRef", "entityRef", "observationRef", "loginWorkflowRef", "refreshWorkflowRef", "baseObservationRef", "technologyRef", "seenAtRef"]);
 
 function childrenOf(graph: Graph, id: string): string[] {
   if (typeOfId(id) === "application") return [];
@@ -230,6 +230,8 @@ function cleanable(r: Reference): boolean {
   if (/^\d+$/.test(last)) return true;
   // A Workflow step's stateRef is optional; an Observation's is not.
   if (r.field === "stateRef") return segments[0] === "steps" || segments[0] === "teardown";
+  // A Technology's parameter goes with its Interaction (applyDelete removes the entry).
+  if (typeOfId(r.owner) === "technology" && segments[1] === "parameters") return true;
   return OPTIONAL_REFS.has(r.field);
 }
 
@@ -285,6 +287,24 @@ export function applyDelete(graph: Graph, plan: DeletePlan, options: { cascade: 
       } else setPath(owner, segments, undefined);
     }
   }
+  // A scope rule left with nothing to select is removed with it.
+  if (options.clean) {
+    for (const engagement of graph.engagements) {
+      if (set.isRemoved(engagement.id) || !plan.cleanable.some((r) => r.owner === engagement.id)) continue;
+      const doc = set.doc(engagement.id);
+      for (const key of ["inScope", "outOfScope"]) setPath(doc, [key], ((doc[key] as ScopeRule[] | undefined) ?? []).filter(hasSelector));
+    }
+  }
+  // The same for a Technology: no parameter without its Interaction, and no empty appliesTo.
+  if (options.clean) {
+    for (const technology of graph.technologies) {
+      if (set.isRemoved(technology.id) || !plan.cleanable.some((r) => r.owner === technology.id)) continue;
+      const applies = set.doc(technology.id).appliesTo as Technology["appliesTo"] & Doc | undefined;
+      if (!applies) continue;
+      setPath(applies, ["parameters"], (applies.parameters ?? []).filter((p) => p.interactionRef));
+      if (!Object.keys(applies).length) delete set.doc(technology.id).appliesTo;
+    }
+  }
   // Observations before documents, so their Interaction's copy is taken before the Interaction itself may go.
   for (const id of [...ids].sort((a, b) => Number(typeOfId(b) === "observation") - Number(typeOfId(a) === "observation"))) set.remove(id);
   return set;
@@ -321,7 +341,8 @@ export function linkShape(graph: Graph, ownerId: string, holder: Array<string | 
 
 /** Evidence references an object carries, as plain hashes. */
 function evidenceOf(obj: Doc | undefined): string[] {
-  const refs = [...(((obj?.evidence as unknown[]) ?? []) as unknown[]), ...((((obj?.provenance as Doc | undefined)?.evidence as unknown[]) ?? []) as unknown[])];
+  const indicators = ((obj?.indicators as Doc[] | undefined) ?? []).flatMap((i) => (i.evidence as unknown[] | undefined) ?? []);
+  const refs = [...(((obj?.evidence as unknown[]) ?? []) as unknown[]), ...indicators, ...((((obj?.provenance as Doc | undefined)?.evidence as unknown[]) ?? []) as unknown[])];
   return [...new Set(refs.map((r) => (typeof r === "string" ? r : String((r as Doc).ref ?? ""))).filter((h) => h.startsWith("sha256:")))];
 }
 
@@ -357,6 +378,50 @@ export function findingFrom(graph: Graph, source: { id: string; result?: Pick<Li
   const evidence = fields.evidence as string[] | undefined;
   return newDocument(graph, "finding", { ...fields, provenance: { ...manualProvenance(), ...(evidence ? { origin: "observed", evidence } : {}) } });
 }
+
+export interface TechnologyInput {
+  product: string;
+  version?: string;
+  category?: string;
+  /** What gave it away, and the object that showed it (its evidence is linked). */
+  indicator?: string;
+  seenAt?: string;
+  appliesTo?: Technology["appliesTo"];
+  /** A Control that the Technology acts as. */
+  control?: string;
+}
+
+/** The Technology a new sighting belongs to: the same product, unless both give a version and they differ. */
+export function knownTechnology(graph: Graph, product: string, version?: string): Technology | undefined {
+  const same = graph.technologies.filter((t) => t.product === product);
+  return same.find((t) => t.version === version) ?? same.find((t) => !version || !t.version);
+}
+
+/** Records a Technology, or adds the sighting to the one already recorded. */
+export function recordTechnology(graph: Graph, input: TechnologyInput): { changes: Changeset; id: string } {
+  const changes = new Changeset(graph);
+  const evidence = input.seenAt ? evidenceOf(objectAt(graph, input.seenAt)) : [];
+  const known = knownTechnology(graph, input.product, input.version);
+  const doc = known
+    ? changes.doc(known.id)
+    : newDocument(graph, "technology", { name: input.product, product: input.product, provenance: { ...manualProvenance(), ...(evidence.length ? { origin: "observed" } : {}) } });
+  if (!known) changes.add(doc);
+  if (input.version) doc.version ??= input.version;
+  if (input.category) doc.category ??= input.category;
+  if (input.indicator) {
+    const indicator: Doc = { description: input.indicator, ...(input.seenAt ? { seenAtRef: input.seenAt } : {}), ...(evidence.length ? { evidence } : {}) };
+    doc.indicators = [...((doc.indicators as Doc[] | undefined) ?? []), indicator];
+  }
+  for (const [key, refs] of Object.entries(input.appliesTo ?? {})) {
+    if (!refs?.length) continue;
+    const earlier = ((doc.appliesTo as Doc | undefined)?.[key] as unknown[] | undefined) ?? [];
+    setPath(doc, ["appliesTo", key], [...earlier, ...refs.filter((r) => !earlier.some((e) => JSON.stringify(e) === JSON.stringify(r)))]);
+  }
+  if (input.control) changes.set(input.control, ["technologyRef"], doc.id);
+  return { changes, id: String(doc.id) };
+}
+
+const objectAt = (graph: Graph, id: string) => (graph.get(id) ?? graph.observation(id)?.observation) as unknown as Doc | undefined;
 
 export interface PrincipalStateInput {
   principalId?: string;

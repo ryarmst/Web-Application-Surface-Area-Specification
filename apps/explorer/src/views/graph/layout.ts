@@ -27,14 +27,61 @@ export interface Positioned {
   parent?: string;
 }
 
-const FRAME_PADDING = "[top=36,left=12,bottom=12,right=12]";
+/** Space beside every column in a frame, wide enough for lines to pass. */
+export const GUTTER = 20;
+const ROW_GAP = 8;
+/** A frame's title, with a lane for lines under it. */
+const TITLE = 38;
+export const LANE = 33;
+const LABEL_CHAR = 6.5;
+
+/** The id of the ELK edge a drawn edge follows. Labelled edges have one each, so ELK makes room for every label. */
+export const elkEdgeId = (from: string, to: string, label?: string) => `${from}>${to}${label ? `:${label}` : ""}`;
+
+/** Places a frame's contents in columns, in order, near a chosen width-to-height ratio. */
+function pack(frame: ElkNode, ratio: number): void {
+  const children = frame.children!;
+  const arrange = (count: number) => {
+    const total = children.reduce((n, c) => n + c.height! + ROW_GAP, 0);
+    const columns: ElkNode[][] = [[]];
+    let height = 0;
+    for (const c of children) {
+      if (height && height + c.height! / 2 > total / count && columns.length < count) {
+        columns.push([]);
+        height = 0;
+      }
+      columns.at(-1)!.push(c);
+      height += c.height! + ROW_GAP;
+    }
+    const width = GUTTER + columns.reduce((n, col) => n + Math.max(...col.map((c) => c.width!)) + GUTTER, 0);
+    return { columns, width, height: TITLE + Math.max(...columns.map((col) => col.reduce((n, c) => n + c.height! + ROW_GAP, 0))) + ROW_GAP };
+  };
+  const off = (a: { width: number; height: number }) => Math.abs(Math.log(a.width / a.height / ratio));
+  let best = arrange(1);
+  // More columns only make the frame wider, so stop once that no longer helps.
+  for (let count = 2; count <= children.length; count++) {
+    const next = arrange(count);
+    if (off(next) >= off(best)) break;
+    best = next;
+  }
+  let x = GUTTER;
+  for (const column of best.columns) {
+    let y = TITLE;
+    for (const c of column) {
+      Object.assign(c, { x, y });
+      y += c.height! + ROW_GAP;
+    }
+    x += Math.max(...column.map((c) => c.width!)) + GUTTER;
+  }
+  Object.assign(frame, { width: best.width, height: best.height });
+}
 
 /**
- * The ELK input for a view. The top level is layered, left to right. A
- * frame's contents (Interfaces in a Target Scope, Interactions in an
- * Interface) do not link to each other, so they are packed into a roughly
- * square grid; edges into a frame count, for layout, as edges to its
- * outermost frame. React Flow still draws them to the real node.
+ * The ELK input for a view. The top level is layered, left to right, with
+ * lines routed around objects. A frame's contents (Interfaces in a Target
+ * Scope, Interactions in an Interface, objects of one type) are placed here,
+ * in columns, and ELK keeps them; edges into a frame count, for layout, as
+ * edges to its outermost frame. routes.ts draws them on to the real node.
  */
 export function toElk(view: GraphViewModel): ElkNode {
   const byId = new Map(view.nodes.map((n) => [n.id, n]));
@@ -54,7 +101,7 @@ export function toElk(view: GraphViewModel): ElkNode {
     elk.set(
       n.id,
       n.frame
-        ? { id: n.id, children: [], layoutOptions: { "elk.algorithm": "rectpacking", "elk.padding": FRAME_PADDING, "elk.spacing.nodeNode": "8", "elk.aspectRatio": "1.6" } }
+        ? { id: n.id, children: [], layoutOptions: { ...partition, "elk.algorithm": "fixed", "elk.nodeSize.fixedGraphSize": "true" } }
         : { id: n.id, ...sizeOf(n), layoutOptions: partition },
     );
   }
@@ -63,17 +110,18 @@ export function toElk(view: GraphViewModel): ElkNode {
   for (const e of view.edges) {
     const [from, to] = [top(e.source), top(e.target)];
     if (from === to) continue;
-    const id = `${from}>${to}`;
-    if (!edges.has(id)) edges.set(id, { id, sources: [from], targets: [to] });
+    const id = elkEdgeId(from, to, e.label);
+    if (!edges.has(id)) edges.set(id, { id, sources: [from], targets: [to], ...(e.label ? { labels: [{ id: `label:${id}`, text: e.label, width: Math.round(e.label.length * LABEL_CHAR + 12), height: 18, layoutOptions: { "elk.edgeLabels.inline": "true" } }] } : {}) });
   }
   const root: ElkNode = {
     id: "root",
     layoutOptions: {
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
-      "elk.spacing.nodeNode": "14",
-      // Views of one object label their edges: the columns leave room for the longest label (about 6.5 px a character).
-      "elk.layered.spacing.nodeNodeBetweenLayers": view.nodes.some((n) => n.column !== undefined) ? String(Math.round(Math.min(260, Math.max(90, Math.max(0, ...view.edges.map((e) => e.label?.length ?? 0)) * 6.5 + 40)))) : "56",
+      "elk.edgeRouting": "ORTHOGONAL",
+      "elk.spacing.nodeNode": "18",
+      "elk.spacing.edgeNode": "14",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "48",
       "elk.layered.spacing.edgeNodeBetweenLayers": "20",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
       // Model order keeps the overview in document order; in focus mode it costs seconds at scale
@@ -87,11 +135,14 @@ export function toElk(view: GraphViewModel): ElkNode {
     const parent = n.parent ? elk.get(n.parent) : undefined;
     (parent?.children ?? root.children!).push(elk.get(n.id)!);
   }
-  // A frame with nothing in it still needs a size.
-  for (const n of view.nodes) {
-    const e = elk.get(n.id)!;
-    if (n.frame && !e.children!.length) Object.assign(e, { width: 240, height: 44 });
-  }
+  // Inner frames first: a frame is as large as its contents. One with nothing in it still needs a size.
+  const size = (e: ElkNode) => {
+    if (!e.children) return;
+    e.children.forEach(size);
+    if (e.children.length) pack(e, byId.get(e.id)!.group ? 0.6 : 1.6);
+    else Object.assign(e, { width: 240, height: 44 });
+  };
+  root.children!.forEach(size);
   return root;
 }
 

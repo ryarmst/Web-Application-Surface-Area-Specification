@@ -5,12 +5,29 @@
   "entries": [
     {
       "term": "extract",
-      "description": "Extract a value from an earlier response.",
+      "description": "Extract part of a value, such as a token in a page.",
       "parameters": {
-        "from": "expression selecting the source (e.g. $steps.page.response.body)",
+        "from": "expression selecting the source (e.g. $steps.page.outputs.body)",
         "path": "JSON Pointer, XPath, or header name",
         "regex": "optional regex; group 1 is the value",
         "type": "header | json-pointer | xpath (default: inferred; see docs/expressions.md)"
+      }
+    },
+    {
+      "term": "replace",
+      "description": "Replace every match of a regex.",
+      "parameters": {
+        "input": "expression",
+        "regex": "regex, in the portable subset of docs/criteria.md",
+        "with": "text put in place of each match, used as is (default: nothing)"
+      }
+    },
+    {
+      "term": "add",
+      "description": "Add to a number, or subtract with a negative one.",
+      "parameters": {
+        "value": "number, or text holding one",
+        "by": "number, or text holding one (default 1)"
       }
     },
     {
@@ -40,10 +57,24 @@
       }
     },
     {
+      "term": "base64-decode",
+      "description": "Decode Base64 text.",
+      "parameters": {
+        "input": "expression; standard or url alphabet, padded or not"
+      }
+    },
+    {
       "term": "url-encode",
       "description": "Percent-encode a value.",
       "parameters": {
         "input": "expression; every byte except RFC 3986 unreserved characters is percent-encoded"
+      }
+    },
+    {
+      "term": "url-decode",
+      "description": "Decode percent-encoded text.",
+      "parameters": {
+        "input": "expression; + is left as it is"
       }
     },
     {

@@ -43,7 +43,9 @@ Application ("Acme Store")
 │
 └── Defences & Takeaways (what pushed back, and what did we learn?)
     ├── Control (Cloudflare WAF, Login rate limit)
+    ├── Technology (React, Express, body-parser)
     ├── Finding (behavioral note or vulnerability)
+    ├── Engagement (one test's dates and scope)
     └── Evidence (sha256-addressed HAR 1.2 exchanges)
 ```
 

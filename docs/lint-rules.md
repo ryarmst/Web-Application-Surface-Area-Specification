@@ -24,7 +24,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Error Rules (`WASMS-L001` – `WASMS-L019`)
+## Error Rules (`WASMS-L001` – `WASMS-L020`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L004 | Interaction protocol differs from its Interface | `Interaction.protocol` must match the owning Interface's `protocol`. |
 | WASMS-L005 | Two Interactions on one Interface share a signature | Both Interactions produce the same canonical signature ([Protocols](protocols.md#interaction-identity-deduplication-signatures)). Merge them, or add a `discriminator`. |
 | WASMS-L006 | Path tokens and path parameters differ | For `rest` and `document`, every `{token}` in `representation.path` must have a matching `in: "path"` parameter, and vice versa. |
-| WASMS-L007 | Input names an unknown parameter | `Input.parameter` must match a declared parameter (or GraphQL variable/header, or SOAP parameter) on the Interaction. |
+| WASMS-L007 | Input or Technology names an unknown parameter | `Input.parameter` must match a declared parameter (or GraphQL variable/header, or SOAP parameter) on the Interaction. So must each entry of a Technology's `appliesTo.parameters`. |
 | WASMS-L008 | Input Shape conflicts with its parameter's Shape | When both an Input and its representation parameter declare a standalone `shapeRef`, they must reference the same Shape. |
 | WASMS-L009 | Undeclared Observation Variable | `Input.variable` or `$vars.<name>` references a Variable not declared in that Observation's `variables` array. |
 | WASMS-L010 | Invalid runtime expression | Expression has an unknown root, invalid path segment, invalid JSON Pointer, unclosed `{$`, or unmatched `}` ([Expressions](expressions.md)). |
@@ -43,10 +43,11 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L013 | `$session` used without a matching `establishedBy` output | A State's request inputs may use `$session.<name>` only when its `establishedBy` Workflow declares `<name>` in `outputs`. |
 | WASMS-L014 | More than one Application in the graph | A WASMS graph describes exactly one Application document (`app_…`). |
 | WASMS-L015 | Observation reference does not belong to the named Interaction | An `observationRef` must belong to the Interaction named beside it: `step.interactionRef` in a Workflow step, or `sessionCheck.interactionRef` on an Auth Scheme. |
-| WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<stepId>.outputs.<name>` must reference a step in the same Workflow and an output declared either in that step's `outputs` or in its `observationRef`'s `outputs`. Checked in bindings (including `computed` arguments), outputs, and Criteria. |
+| WASMS-L016 | `$steps` reference to an unknown step or output | `$steps.<stepId>.outputs.<name>` must reference a step in the same Workflow and an output declared either in that step's `outputs` or in its `observationRef`'s `outputs`; a computation step provides only `value`. Checked in bindings and computations (their arguments), outputs, and Criteria. |
 | WASMS-L017 | `$steps` used outside a Workflow | `$steps.…` expressions belong in Workflows (such as step `bindings` and `outputs`), not inside standalone Interactions or States. |
 | WASMS-L018 | Invalid Criterion | A Criterion's `condition` does not parse for its `type`, uses a construct outside the portable subset (such as regex lookaround or a non-singular JSONPath query), or a `regex`, `jsonpath` or `xpath` Criterion has no `context`. See [Criteria](criteria.md). |
 | WASMS-L019 | Secret value written into the graph | A string outside a recorded `response` contains a known secret value (passed with `wasms lint --secrets <file>`, one value per line) or a well-known credential format such as a JSON Web Token, private key, AWS access key id or `whsec_` webhook secret. This covers descriptions and other free text, which `WASMS-L011` does not check. Refer to the secret with `$secrets.<handle>`; a handle name is never reported. |
+| WASMS-L020 | Computation step reads a request, response or session | A [computation step](workflows.md#computation-steps) has no exchange and no State, so its arguments and Criteria can read only `$inputs`, `$steps`, `$workflows` and `$secrets`. |
 
 ---
 
@@ -55,7 +56,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | Id | Rule | Details |
 | --- | --- | --- |
 | WASMS-L101 | Missing description | A top-level document has no `description`. |
-| WASMS-L102 | Term not in registry | A vocabulary field (`semantic`, `standardFlow`, Finding `code`, Control `type`, AuthScheme `type`, credential `type`, Context `dimension`, client-trait/sink `type`, technology names, computed `fn`, or `encodings`) uses an unregistered term. Terms prefixed with `x-` are never reported; matching aliases suggest the canonical term. |
+| WASMS-L102 | Term not in registry | A vocabulary field (`semantic`, `standardFlow`, Finding `code`, Control `type`, AuthScheme `type`, credential `type`, Context `dimension`, client-trait/sink `type`, Technology `product` and `category`, computed `fn`, or `encodings`) uses an unregistered term. Terms prefixed with `x-` are never reported; matching aliases suggest the canonical term. |
 | WASMS-L103 | Inferred assertion not verified | `provenance.origin` is `"inferred"` and `verified` is `false` (for example, an LLM suggestion awaiting confirmation), on a document or on an Observation that gives its own `provenance`. |
 | WASMS-L104 | State Roles differ from its Principal's Roles | A State's `roleRefs` do not match the `roleRefs` declared on its referenced Principal. |
 | WASMS-L105 | Standalone Shape is never used | A standalone Shape document (`shp_…`) has no `shapeRef` pointing to it anywhere in the graph. Consider inlining or removing it. |
@@ -74,7 +75,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L203 | State with a Principal has no way to authenticate | A State names a `principalRef` but has neither an `establishedBy` Workflow nor `request.inputs` carrying credentials. |
 | WASMS-L204 | State-changing method without a safety level | A non-`GET`/`HEAD`/`OPTIONS` Interaction omits `safety`, leaving scanners unsure whether replay is safe or destructive. |
 | WASMS-L205 | Applicable State never observed | A State listed in `Interface.applicableStateRefs` (or any Application State when omitted) has no Observation on any Interaction of that Interface. Run `wasms matrix` for per-Interaction gaps. |
-| WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `"observed"` but `provenance.evidence` is empty (an Interaction's own provenance is exempt because its Observations hold evidence; each Observation with its own `observed` provenance is checked). |
+| WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `"observed"` but `provenance.evidence` is empty (an Interaction's own provenance is exempt because its Observations hold evidence; each Observation with its own `observed` provenance is checked). For a Technology, evidence on its `indicators` counts too. |
 | WASMS-L207 | Target Scope has no baseUrl | A Target Scope defines `urlRegex` without `baseUrl`, so tools cannot construct concrete request URLs. |
 | WASMS-L208 | Auth Scheme of a Workflow-established session has no session check | A State with `establishedBy` uses an Auth Scheme without `sessionCheck`. A scanner then cannot tell an expired session from an expected authorization denial, so it either re-authenticates on every denial or misreads expiry as access control. |
 

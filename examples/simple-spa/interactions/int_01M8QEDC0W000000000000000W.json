@@ -21,7 +21,6 @@
   },
   "safety": "safe",
   "group": "Orders",
-  "reviewStatus": "reviewed",
   "externalTests": [
     {
       "system": "qa-e2e",

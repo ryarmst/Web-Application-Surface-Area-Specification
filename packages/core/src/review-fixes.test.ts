@@ -120,6 +120,20 @@ describe("linter", () => {
     expect(l102.some((m) => m.includes("auth-scheme-types"))).toBe(true);
   });
 
+  it("checks computation steps: what they read, and the one value they give", () => {
+    const wf = (computed: object, rest: object = {}) => ({
+      $schema: schemaUrl("workflows/workflow.json"), id: newId("workflow"), applicationRef: newId("application"), name: "wf", provenance: prov,
+      steps: [{ stepId: "make", computed, ...rest }, { stepId: "use", computed: { fn: "sha256", args: { input: { expression: "$steps.make.outputs.value" } } } }],
+    });
+    const errors = (doc: object) => lintGraph(new Graph([doc] as never)).filter((f) => ["WASMS-L001", "WASMS-L016", "WASMS-L020"].includes(f.rule)).map((f) => `${f.rule} ${f.path}`);
+    expect(errors(wf({ fn: "hmac", args: { key: { expression: "$secrets.app/key" }, message: { expression: "{$inputs.a}.{$workflows.w.outputs.b}" } } }))).toEqual([]);
+    expect(errors(wf({ fn: "sha256", args: { input: { expression: "$request.body" } } }))).toEqual(["WASMS-L020 /steps/0/computed/args/input/expression"]);
+    expect(errors(wf({ fn: "uuid" }, { onSuccess: [{ name: "end", type: "end", criteria: [{ condition: "$statusCode == 200" }] }] }))).toEqual(["WASMS-L020 /steps/0/actions/0/criteria/0"]);
+    expect(errors(wf({ fn: "sha256", args: { input: { expression: "$steps.use.outputs.other" } } }))).toEqual(["WASMS-L016 /steps/0/computed/args/input/expression"]);
+    // It is a computation or a request, never both.
+    for (const both of [{ interactionRef: newId("interaction") }, { bindings: [] }, { outputs: {} }]) expect(errors(wf({ fn: "uuid" }, both)).some((e) => e.startsWith("WASMS-L001"))).toBe(true);
+  });
+
   it("reports $steps outside a Workflow, and unknown steps in criteria and computed args", () => {
     const g = graphWith("rest", ({ app, ifc }) => {
       const int = newId("interaction");

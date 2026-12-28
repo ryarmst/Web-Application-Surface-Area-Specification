@@ -5,7 +5,7 @@
   "name": "Login rate limit",
   "description": "express-rate-limit on the login route.",
   "type": "rate-limiter",
-  "technology": "express",
+  "technologyRef": "tec_01M8QEDC210000000000000021",
   "appliesTo": {
     "interactionRefs": [
       "int_01M8QEDC0S000000000000000S"

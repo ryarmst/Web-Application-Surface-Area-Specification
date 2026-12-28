@@ -1,0 +1,70 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/evidence/exchange.json",
+  "hash": "sha256:f040a465337fa702d0d4f610865190e63e9f54532ced21d378ea11765df56147",
+  "entry": {
+    "startedDateTime": "2026-12-01T10:00:00.000Z",
+    "time": 42,
+    "request": {
+      "method": "POST",
+      "url": "https://api.acme-store.test/orders",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Host",
+          "value": "api.acme-store.test"
+        },
+        {
+          "name": "Authorization",
+          "value": "[REDACTED]"
+        }
+      ],
+      "cookies": [],
+      "queryString": [],
+      "postData": {
+        "mimeType": "application/json",
+        "text": "{\"items\": [}"
+      },
+      "headersSize": -1,
+      "bodySize": 12
+    },
+    "response": {
+      "status": 400,
+      "statusText": "Bad Request",
+      "httpVersion": "HTTP/2",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "text/html; charset=utf-8"
+        },
+        {
+          "name": "X-Powered-By",
+          "value": "Express"
+        }
+      ],
+      "cookies": [],
+      "content": {
+        "size": 489,
+        "mimeType": "text/html",
+        "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>SyntaxError: Unexpected token } in JSON at position 11<br> &nbsp; &nbsp;at JSON.parse (&lt;anonymous&gt;)<br> &nbsp; &nbsp;at parse (/app/node_modules/body-parser/lib/types/json.js:89:19)<br> &nbsp; &nbsp;at /app/node_modules/body-parser/lib/read.js:128:18<br> &nbsp; &nbsp;at Layer.handle [as handle_request] (/app/node_modules/express/lib/router/layer.js:95:5)</pre>\n</body>\n</html>\n"
+      },
+      "redirectURL": "",
+      "headersSize": -1,
+      "bodySize": 489
+    },
+    "cache": {},
+    "timings": {
+      "send": 1,
+      "wait": 40,
+      "receive": 1
+    }
+  },
+  "redactions": [
+    {
+      "location": "request-header",
+      "name": "Authorization",
+      "reason": "credential header"
+    }
+  ],
+  "pinned": true,
+  "source": "burp-import"
+}

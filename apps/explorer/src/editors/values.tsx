@@ -109,7 +109,7 @@ const SOURCE_LABEL: Record<ValueSourceKind, string> = {
 const DEFAULTS: Record<ValueSourceKind, unknown> = {
   literal: "",
   expression: "$inputs.",
-  computed: { fn: "concat" },
+  computed: { fn: "extract" },
   roleRelative: { ownership: "self" },
   generated: { strategy: "uuid" },
   fuzz: {},

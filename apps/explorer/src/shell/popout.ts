@@ -14,6 +14,7 @@ type Message =
   | { type: "closed"; pane: string; from: string }
   | { type: "hello"; from: string }
   | { type: "change"; event: ChangeEvent; slug: string; from: string }
+  | { type: "compose"; slug: string; id: string; from: string }
   | { type: "command"; command: RemoteCommand; from: string };
 
 const me = Math.random().toString(36).slice(2);
@@ -77,6 +78,13 @@ export function remoteCommand(): ((command: RemoteCommand) => void) | undefined 
   return forward;
 }
 
+let forwardCompose: ((slug: string, id: string) => void) | undefined;
+
+/** In a pane window, sends an object to the main window's Composer list. */
+export function remoteCompose(): ((slug: string, id: string) => void) | undefined {
+  return forwardCompose;
+}
+
 /**
  * Passes edits between windows (plan E2). A pane window loads the saved model from
  * storage, then receives the main window's unsaved changes and every edit after
@@ -84,7 +92,7 @@ export function remoteCommand(): ((command: RemoteCommand) => void) | undefined 
  * application is still loading are applied once it is ready; changes to another
  * application are dropped. The main window runs undo, redo and save for its panes.
  */
-export function syncChanges(store: StoreApi<ExplorerState>, main: boolean, onCommand?: (command: RemoteCommand) => void): () => void {
+export function syncChanges(store: StoreApi<ExplorerState>, main: boolean, onCommand?: (command: RemoteCommand) => void, onCompose?: (slug: string, id: string) => void): () => void {
   if (typeof BroadcastChannel === "undefined") return () => {};
   const channel = new BroadcastChannel(channelName());
   let queue: Array<{ event: ChangeEvent; slug: string }> = [];
@@ -97,7 +105,10 @@ export function syncChanges(store: StoreApi<ExplorerState>, main: boolean, onCom
     for (const { event, slug: from } of pending) if (from === slug()) store.getState().applyRemote(event);
   };
   const post = (event: ChangeEvent) => channel.postMessage({ type: "change", event, slug: slug(), from: me } satisfies Message);
-  if (!main) forward = (command) => channel.postMessage({ type: "command", command, from: me } satisfies Message);
+  if (!main) {
+    forward = (command) => channel.postMessage({ type: "command", command, from: me } satisfies Message);
+    forwardCompose = (slug, id) => channel.postMessage({ type: "compose", slug, id, from: me } satisfies Message);
+  }
   const unsubscribe = store.subscribe((state, prev) => {
     if (state.appStatus === "ready" && prev.appStatus !== "ready") flush();
   });
@@ -108,6 +119,7 @@ export function syncChanges(store: StoreApi<ExplorerState>, main: boolean, onCom
       queue.push({ event: m.event, slug: m.slug });
       flush();
     } else if (m.type === "command" && main) onCommand?.(m.command);
+    else if (m.type === "compose" && main) onCompose?.(m.slug, m.id);
     else if (m.type === "hello" && main && ready()) {
       const pending = store.getState().pendingChanges();
       if (pending.upsert.length || pending.remove.length) post(pending);
@@ -115,7 +127,7 @@ export function syncChanges(store: StoreApi<ExplorerState>, main: boolean, onCom
   };
   const off = store.getState().onChange(post);
   return () => {
-    if (!main) forward = undefined;
+    if (!main) forward = forwardCompose = undefined;
     off();
     unsubscribe();
     channel.close();

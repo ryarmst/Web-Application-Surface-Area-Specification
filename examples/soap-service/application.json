@@ -4,11 +4,6 @@
   "name": "Acme Billing",
   "slug": "acme-billing",
   "description": "Internal invoicing service used by the finance back office (JAX-WS on IIS-fronted Tomcat).",
-  "technologies": [
-    {
-      "name": "iis"
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,

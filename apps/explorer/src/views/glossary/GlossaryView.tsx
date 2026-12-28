@@ -1,21 +1,27 @@
 import type { Graph, ObjectType } from "@wasms/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Inline } from "../../components/Inline";
-import { ObjectLink } from "../../components/objects";
+import { ObjectLink, TypeGlyph } from "../../components/objects";
 import { TYPE_META } from "../../design/objectTypes";
-import { appHref, formatRoute } from "../../routing";
+import { appHref, formatRoute, navigate } from "../../routing";
 import { useExplorer } from "../../store/explorer";
 import { useActiveAnalysis } from "../../validation/active";
-import { definitionOf, glossaryEntries, REGISTRY_FIELDS, type GlossaryEntry, type GlossaryKind } from "./entries";
+import { definitionOf, glossaryEntries, matchesEntry, REGISTRY_FIELDS, type GlossaryEntry } from "./entries";
+import { Overview, TYPE_SECTIONS } from "./Overview";
+import { TermList, type ListPage } from "./TermList";
 
-const KINDS: GlossaryKind[] = ["Concept", "Object type", "Rule", "Vocabulary"];
+const LISTS: Array<{ page: ListPage; label: string; kind: GlossaryEntry["kind"] }> = [
+  { page: "rules", label: "Rules", kind: "Rule" },
+  { page: "vocabulary", label: "Vocabulary", kind: "Vocabulary" },
+];
 
 /**
- * Searchable glossary (plan 9): concepts, object types with their fields and
- * references, every rule, and every vocabulary term, each with the open
- * application's own instances.
+ * Searchable glossary (plan 9). `#/glossary` is an overview; the index lists
+ * object types and concepts, and opens the rules and the vocabulary as pages of
+ * their own. Each entry shows the open application's own instances.
  */
-export function GlossaryView({ term, sel, field }: { term?: string; sel?: string; field?: string }) {
+export function GlossaryView({ term, query }: { term?: string; query: Record<string, string> }) {
+  const { sel, field } = query;
   const entries = useMemo(glossaryEntries, []);
   const app = useExplorer((s) => s.app);
   const validation = useExplorer((s) => s.validation);
@@ -23,18 +29,9 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
   const analysis = useActiveAnalysis();
   const graph = app?.graph;
   const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const shown = needle
-    ? entries.filter(
-        (e) =>
-          e.title.toLowerCase().includes(needle) ||
-          e.description.toLowerCase().includes(needle) ||
-          e.aliases?.some((a) => a.toLowerCase().includes(needle)) ||
-          e.fields?.some((f) => f.name.toLowerCase().includes(needle)) ||
-          e.values?.some((v) => v.term.toLowerCase().includes(needle)),
-      )
-    : entries;
-  const current = entries.find((e) => e.key === term) ?? shown[0];
+  const shown = entries.filter((e) => matchesEntry(e, q));
+  const current = entries.find((e) => e.key === term);
+  const list = LISTS.find((l) => l.page === term);
   const href = (key: string, extra: Record<string, string> = {}) => formatRoute({ page: "glossary", term: key, query: { ...(sel ? { sel } : {}), ...extra } });
   const link = (key: string) => {
     const target = definitionOf(key)?.entry;
@@ -50,123 +47,169 @@ export function GlossaryView({ term, sel, field }: { term?: string; sel?: string
     if (field) document.getElementById(`field-${field}`)?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [field, current?.key]);
 
+  const types = TYPE_SECTIONS.flatMap((s) => s.types).map((t) => entries.find((e) => e.objectType === t)!);
+  const parent = LISTS.find((l) => l.kind === current?.kind);
+
+  let body: ReactNode;
+  if (list) {
+    body = (
+      <TermList
+        key={list.page}
+        page={list.page}
+        entries={entries}
+        q={query.q ?? ""}
+        group={query.group ?? ""}
+        href={href}
+        onFilter={(next) => navigate(href(list.page, next), { replace: true })}
+      />
+    );
+  } else if (!term) body = <Overview entries={entries} href={href} />;
+  else if (!current)
+    body = (
+      <article className="glossary-entry">
+        <p className="muted">The Glossary has no entry named {term}.</p>
+      </article>
+    );
+  else
+    body = (
+      <article className="glossary-entry">
+        <p className="muted">
+          {parent ? <a href={href(parent.page)}>{parent.label}</a> : current.kind}
+          {current.group && <span className="mono"> · {current.group}</span>}
+        </p>
+        <h1>
+          {current.objectType && <TypeGlyph type={current.objectType} size={18} />}
+          {current.title}
+        </h1>
+        <p className="lead">{current.description ? <Inline text={current.description} /> : "No description in the spec."}</p>
+        {current.body?.map((para, i) => (
+          <p key={i}>
+            <Inline text={para} />
+          </p>
+        ))}
+        {current.aliases?.length ? (
+          <p className="muted">
+            Also written as <span className="mono">{current.aliases.join(", ")}</span>
+          </p>
+        ) : null}
+        {current.values && <Values values={current.values} counts={graph ? valueCounts(current.key, graph) : undefined} />}
+        {current.fields && current.fields.length > 0 && (
+          <section>
+            <h2>Fields</h2>
+            <table className="data-table glossary-fields">
+              <thead>
+                <tr>
+                  <th scope="col">Field</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                {current.fields.map((f) => (
+                  <tr key={f.name} id={`field-${f.name}`} className={f.name === field ? "selected" : ""}>
+                    <th scope="row" className="mono">
+                      {f.name}
+                      {f.required && <span className="muted" title="required"> *</span>}
+                    </th>
+                    <td className="mono muted">{f.type}</td>
+                    <td>{f.description ?? ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {(current.refersTo?.length || current.referredBy?.length) && (
+          <section className="glossary-refs">
+            {current.refersTo && current.refersTo.length > 0 && (
+              <div>
+                <h2>Refers to</h2>
+                <ul>
+                  {current.refersTo.map((r) => (
+                    <li key={`${r.field}|${r.type}`}>
+                      {r.type === "any" ? "Any object" : <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a>} <span className="mono muted">{r.field}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {current.referredBy && current.referredBy.length > 0 && (
+              <div>
+                <h2>Referred to by</h2>
+                <ul>
+                  {current.referredBy.map((r) => (
+                    <li key={`${r.field}|${r.type}`}>
+                      <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a> <span className="mono muted">{r.field}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+        {current.related?.length ? (
+          <p className="glossary-related">
+            See also: {current.related.map(link).reduce<React.ReactNode[]>((acc, el, i) => (el ? [...acc, ...(acc.length ? [<span key={`s${i}`}> · </span>] : []), el] : acc), [])}
+          </p>
+        ) : null}
+        {current.doc && (
+          <p className="muted">
+            Source: <span className="mono">{current.doc}</span>
+          </p>
+        )}
+        {graph && app && <Instances entry={current} graph={graph} slug={app.summary.slug} name={graph.application?.name ?? app.summary.slug} results={[...validation.findings, ...analysis]} />}
+      </article>
+    );
+
   return (
     <section className="page glossary-page" aria-label="Glossary">
       <nav className="glossary-index" aria-label="Glossary entries">
         <input className="filter" type="search" placeholder="Search terms and fields" aria-label="Search terms" value={q} onChange={(e) => setQ(e.target.value)} />
-        {KINDS.map((kind) => {
-          const list = shown.filter((e) => e.kind === kind);
-          if (!list.length) return null;
-          return (
-            <div key={kind}>
-              <h2>
-                {kind === "Object type" ? "Object types" : kind === "Vocabulary" ? kind : `${kind}s`} <span className="num muted">{list.length}</span>
-              </h2>
-              <ul>
-                {list.map((e) => (
-                  <li key={e.key}>
-                    <a href={href(e.key)} className={e.key === current?.key ? "on" : ""} aria-current={e.key === current?.key ? "true" : undefined}>
-                      {e.title}
-                      {e.kind === "Vocabulary" && <span className="muted mono hint">{e.group}</span>}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+        <a href={formatRoute({ page: "glossary", query: sel ? { sel } : {} })} className={term ? "" : "on"} aria-current={term ? undefined : "page"}>
+          Overview
+        </a>
+        <div className="glossary-boxes">
+          {LISTS.map((l) => {
+            const count = shown.filter((e) => e.kind === l.kind).length;
+            const on = list === l || current?.kind === l.kind;
+            return (
+              <a key={l.page} href={href(l.page, q.trim() ? { q: q.trim() } : {})} className={on ? "on" : ""} aria-current={list === l ? "page" : undefined}>
+                {l.label}
+                <span className="num muted">
+                  {count}
+                  {q.trim() ? " found" : ""}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+        <IndexGroup title="Object types" entries={types.filter((e) => shown.includes(e))} current={current} href={href} />
+        <IndexGroup title="Concepts" entries={shown.filter((e) => e.kind === "Concept")} current={current} href={href} />
       </nav>
-      <article className="glossary-entry">
-        {current ? (
-          <>
-            <p className="muted">
-              {current.kind}
-              {current.group && <span className="mono"> · {current.group}</span>}
-            </p>
-            <h1>{current.title}</h1>
-            <p className="lead">{current.description ? <Inline text={current.description} /> : "No description in the spec."}</p>
-            {current.body?.map((para, i) => (
-              <p key={i}>
-                <Inline text={para} />
-              </p>
-            ))}
-            {current.aliases?.length ? (
-              <p className="muted">
-                Also written as <span className="mono">{current.aliases.join(", ")}</span>
-              </p>
-            ) : null}
-            {current.values && <Values values={current.values} counts={graph ? valueCounts(current.key, graph) : undefined} />}
-            {current.fields && current.fields.length > 0 && (
-              <section>
-                <h2>Fields</h2>
-                <table className="data-table glossary-fields">
-                  <thead>
-                    <tr>
-                      <th scope="col">Field</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Description</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {current.fields.map((f) => (
-                      <tr key={f.name} id={`field-${f.name}`} className={f.name === field ? "selected" : ""}>
-                        <th scope="row" className="mono">
-                          {f.name}
-                          {f.required && <span className="muted" title="required"> *</span>}
-                        </th>
-                        <td className="mono muted">{f.type}</td>
-                        <td>{f.description ?? ""}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )}
-            {(current.refersTo?.length || current.referredBy?.length) && (
-              <section className="glossary-refs">
-                {current.refersTo && current.refersTo.length > 0 && (
-                  <div>
-                    <h2>Refers to</h2>
-                    <ul>
-                      {current.refersTo.map((r) => (
-                        <li key={`${r.field}|${r.type}`}>
-                          {r.type === "any" ? "Any object" : <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a>} <span className="mono muted">{r.field}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {current.referredBy && current.referredBy.length > 0 && (
-                  <div>
-                    <h2>Referred to by</h2>
-                    <ul>
-                      {current.referredBy.map((r) => (
-                        <li key={`${r.field}|${r.type}`}>
-                          <a href={href(`type.${r.type}`)}>{TYPE_META[r.type].label}</a> <span className="mono muted">{r.field}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            )}
-            {current.related?.length ? (
-              <p className="glossary-related">
-                See also: {current.related.map(link).reduce<React.ReactNode[]>((acc, el, i) => (el ? [...acc, ...(acc.length ? [<span key={`s${i}`}> · </span>] : []), el] : acc), [])}
-              </p>
-            ) : null}
-            {current.doc && (
-              <p className="muted">
-                Source: <span className="mono">{current.doc}</span>
-              </p>
-            )}
-            {graph && app && <Instances entry={current} graph={graph} slug={app.summary.slug} name={graph.application?.name ?? app.summary.slug} results={[...validation.findings, ...analysis]} />}
-          </>
-        ) : (
-          <p className="muted">No entry matches.</p>
-        )}
-      </article>
+      {body}
     </section>
+  );
+}
+
+/** One heading of the index with its entries; nothing when a search leaves none. */
+function IndexGroup({ title, entries, current, href }: { title: string; entries: GlossaryEntry[]; current?: GlossaryEntry; href(key: string): string }) {
+  if (!entries.length) return null;
+  return (
+    <div>
+      <h2>
+        {title} <span className="num muted">{entries.length}</span>
+      </h2>
+      <ul>
+        {entries.map((e) => (
+          <li key={e.key}>
+            <a href={href(e.key)} className={e === current ? "on" : ""} aria-current={e === current ? "page" : undefined}>
+              {e.objectType && <TypeGlyph type={e.objectType} />}
+              {e.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -199,7 +242,6 @@ function valueCounts(key: string, graph: Graph): Map<string, number> | undefined
   if (key === "concept.disposition") return tally([...graph.observations.values()].map((o) => o.observation.disposition));
   if (key === "concept.provenance") return tally([...graph.documents.values()].map((d) => (d.doc as { provenance?: { origin?: string } }).provenance?.origin));
   if (key === "concept.safety") return tally(graph.interactions.map((i) => i.safety));
-  if (key === "concept.review-status") return tally([...graph.interactions, ...graph.workflows, ...graph.shapes].map((d) => (d as { reviewStatus?: string }).reviewStatus ?? "unreviewed"));
   return undefined;
 }
 

@@ -121,12 +121,29 @@ export const registries: Record<string, { $schema?: string; name: string; descri
   "entries": [
    {
     "term": "extract",
-    "description": "Extract a value from an earlier response.",
+    "description": "Extract part of a value, such as a token in a page.",
     "parameters": {
-     "from": "expression selecting the source (e.g. $steps.page.response.body)",
+     "from": "expression selecting the source (e.g. $steps.page.outputs.body)",
      "path": "JSON Pointer, XPath, or header name",
      "regex": "optional regex; group 1 is the value",
      "type": "header | json-pointer | xpath (default: inferred; see docs/expressions.md)"
+    }
+   },
+   {
+    "term": "replace",
+    "description": "Replace every match of a regex.",
+    "parameters": {
+     "input": "expression",
+     "regex": "regex, in the portable subset of docs/criteria.md",
+     "with": "text put in place of each match, used as is (default: nothing)"
+    }
+   },
+   {
+    "term": "add",
+    "description": "Add to a number, or subtract with a negative one.",
+    "parameters": {
+     "value": "number, or text holding one",
+     "by": "number, or text holding one (default 1)"
     }
    },
    {
@@ -156,10 +173,24 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     }
    },
    {
+    "term": "base64-decode",
+    "description": "Decode Base64 text.",
+    "parameters": {
+     "input": "expression; standard or url alphabet, padded or not"
+    }
+   },
+   {
     "term": "url-encode",
     "description": "Percent-encode a value.",
     "parameters": {
      "input": "expression; every byte except RFC 3986 unreserved characters is percent-encoded"
+    }
+   },
+   {
+    "term": "url-decode",
+    "description": "Decode percent-encoded text.",
+    "parameters": {
+     "input": "expression; + is left as it is"
     }
    },
    {
@@ -626,10 +657,24 @@ export const registries: Record<string, { $schema?: string; name: string; descri
     "parentRef": "applicationRef"
    },
    {
+    "type": "technology",
+    "prefix": "tec",
+    "schema": "core/technology.json",
+    "exportPath": "technologies",
+    "parentRef": "applicationRef"
+   },
+   {
     "type": "finding",
     "prefix": "fnd",
     "schema": "core/finding.json",
     "exportPath": "findings",
+    "parentRef": "applicationRef"
+   },
+   {
+    "type": "engagement",
+    "prefix": "eng",
+    "schema": "core/engagement.json",
+    "exportPath": "engagements",
     "parentRef": "applicationRef"
    }
   ]
@@ -1018,7 +1063,7 @@ export const registries: Record<string, { $schema?: string; name: string; descri
  "technologies": {
   "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
   "name": "technologies",
-  "description": "Seed technology names (Application and Interface technologies). Extend freely.",
+  "description": "Seed product names (a Technology's product). Extend freely.",
   "entries": [
    {
     "term": "nginx",
@@ -1140,6 +1185,87 @@ export const registries: Record<string, { $schema?: string; name: string; descri
    {
     "term": "auth0",
     "description": "Auth0 identity provider."
+   },
+   {
+    "term": "jackson",
+    "description": "Jackson JSON parser (Java).",
+    "aliases": [
+     "jackson-databind",
+     "fasterxml"
+    ]
+   },
+   {
+    "term": "gson",
+    "description": "Gson JSON parser (Java)."
+   },
+   {
+    "term": "body-parser",
+    "description": "body-parser request parser (Node.js)."
+   },
+   {
+    "term": "newtonsoft-json",
+    "description": "Newtonsoft Json.NET parser (.NET).",
+    "aliases": [
+     "json.net"
+    ]
+   },
+   {
+    "term": "libxml2",
+    "description": "libxml2 XML parser."
+   },
+   {
+    "term": "xerces",
+    "description": "Apache Xerces XML parser.",
+    "aliases": [
+     "xerces-j"
+    ]
+   }
+  ]
+ },
+ "technology-categories": {
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "technology-categories",
+  "description": "What kind of product a Technology is.",
+  "entries": [
+   {
+    "term": "edge",
+    "description": "CDN, WAF or load balancer in front of the application."
+   },
+   {
+    "term": "web-server",
+    "description": "Web server or reverse proxy."
+   },
+   {
+    "term": "runtime",
+    "description": "Language runtime."
+   },
+   {
+    "term": "framework",
+    "description": "Server or client application framework."
+   },
+   {
+    "term": "library",
+    "description": "Library with no more specific category."
+   },
+   {
+    "term": "parser",
+    "description": "Parses input, such as JSON, XML or uploads."
+   },
+   {
+    "term": "template-engine",
+    "description": "Renders templates."
+   },
+   {
+    "term": "database",
+    "description": "Database or search engine."
+   },
+   {
+    "term": "identity-provider",
+    "description": "Signs users in."
+   },
+   {
+    "term": "platform",
+    "description": "Hosted platform or packaged product."
    }
   ]
  }

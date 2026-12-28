@@ -62,7 +62,7 @@ npx wasms new-id targetScope
 }
 ```
 
-Always populate `baseUrl` (needed to build requests) and `excludes` (logout, account deletion, billing) before pointing automated tools at the model.
+Always populate `baseUrl` (needed to build requests) and `excludes` (logout, account deletion, billing) before pointing automated tools at the model. What one test may cover goes in an [Engagement](engagements.md) instead.
 
 ---
 
@@ -101,7 +101,6 @@ Then add **Interactions** (`interactions/int_….json`). A minimal draft REST In
   },
   "safety": "safe",
   "group": "Orders",
-  "reviewStatus": "in-progress",
   "provenance": {
     "origin": "observed",
     "verified": true,
@@ -125,6 +124,7 @@ Write the **login Workflow** first (`workflows/wf_….json`) so signed-in States
 
 ## Step 5: Record Controls & Findings
 
+- Add **Technologies** (`technologies/tec_….json`) when an error, header or behaviour gives away a server, framework or parser ([Technologies](technologies.md)).
 - Add **Controls** (`controls/ctl_….json`) when you observe a WAF, rate limiter, or bot defence responding ([Controls](controls.md)).
 - Add **Findings** (`findings/fnd_….json`) for behavioral notes (`kind: "behavior"`) and vulnerabilities (`kind: "vulnerability"`), linking `targetRefs` and redacted `evidence` hashes ([Findings](findings.md)).
 

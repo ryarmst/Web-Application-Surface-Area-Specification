@@ -1,9 +1,10 @@
+import { validateDocument } from "@wasms/core";
 import { IDBFactory } from "fake-indexeddb";
 import type { WasmsDocument } from "@wasms/core";
 import { describe, expect, it } from "vitest";
 import { BrowserBackend } from "./browser";
 import { BundledBackend } from "./bundled";
-import { classifyFiles, slugify } from "./types";
+import { classifyFiles, slugify, splitApplications } from "./types";
 import { Workspace } from "./workspace";
 
 describe("BundledBackend", () => {
@@ -54,6 +55,31 @@ describe("BrowserBackend", async () => {
     await browser.deleteApp(created.slug);
     expect(await browser.listApps()).toEqual([]);
     expect(await browser.listEvidence(created.slug)).toEqual([]);
+  });
+
+  it("turns the technology lists of an older copy into Technologies, once", async () => {
+    const browser = new BrowserBackend(new IDBFactory());
+    const hash = source.evidence[0]!;
+    const older = documents
+      .filter((d) => !d.id.startsWith("tec_"))
+      .map((d) => {
+        if (d.id.startsWith("app_")) return { ...d, technologies: [{ name: "express" }, { name: "cloudflare", evidence: [hash] }] };
+        if (d.id === "ifc_01M8QEDC040000000000000004") return { ...d, technologies: [{ name: "express", version: "4" }] };
+        if (d.id === "ctl_01M8QEDC130000000000000013") return { ...Object.fromEntries(Object.entries(d).filter(([k]) => k !== "technologyRef")), technology: "cloudflare" };
+        return Object.fromEntries(Object.entries(d).filter(([k]) => k !== "technologyRef"));
+      }) as unknown as typeof documents;
+    const { slug } = await browser.createApp({ documents: older });
+    const loaded = (await browser.loadApp(slug)).documents.map((d) => d.doc);
+    for (const doc of loaded) expect(validateDocument(doc).errors, doc.id).toEqual([]);
+    const technologies = loaded.filter((d) => d.id.startsWith("tec_"));
+    expect(technologies).toHaveLength(2);
+    expect(technologies.find((t) => t.name === "express")).toMatchObject({ version: "4", appliesTo: { interfaceRefs: ["ifc_01M8QEDC040000000000000004"] } });
+    const cloudflare = technologies.find((t) => t.name === "cloudflare")!;
+    expect(cloudflare).toMatchObject({ indicators: [{ evidence: [hash] }] });
+    expect(loaded.find((d) => d.id === "ctl_01M8QEDC130000000000000013")).toMatchObject({ technologyRef: cloudflare.id });
+    const again = await browser.loadApp(slug);
+    expect(again.documents.map((d) => d.doc).filter((d) => d.id.startsWith("tec_")).map((d) => d.id).sort()).toEqual(technologies.map((d) => d.id).sort());
+    expect(again.summary.counts.documents).toBe(loaded.length);
   });
 
   it("gives each copy its own slug, avoiding reserved ones", async () => {
@@ -130,5 +156,21 @@ describe("file import helpers", () => {
   it("makes URL-safe slugs", () => {
     expect(slugify("Acme Store — Staging (EU)")).toBe("acme-store-staging-eu");
     expect(slugify("!!!")).toBe("application");
+  });
+});
+
+describe("splitApplications", () => {
+  const split = (...paths: string[]) => splitApplications(paths.map((path) => ({ path }))).map((g) => g.map((f) => f.path));
+
+  it("keeps one application, or loose documents, as one import", () => {
+    expect(split("a/application.json", "a/states/x.json", "notes.json")).toEqual([["a/application.json", "a/states/x.json", "notes.json"]]);
+    expect(split("x.json", "y.json")).toEqual([["x.json", "y.json"]]);
+  });
+
+  it("splits several applications by folder, without mixing similar names", () => {
+    expect(split("w/a/application.json", "w/a-2/application.json", "w/a/states/x.json", "w/a-2/states/y.json", "w/stray.json")).toEqual([
+      ["w/a/application.json", "w/a/states/x.json"],
+      ["w/a-2/application.json", "w/a-2/states/y.json"],
+    ]);
   });
 });

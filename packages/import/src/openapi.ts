@@ -756,7 +756,6 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
         representation,
         safety: safetyForMethod(METHOD),
         ...(group ? { group } : {}),
-        reviewStatus: "unreviewed",
         ...(Object.keys(extension).length ? { extensions: { [OPENAPI_EXTENSION]: extension } } : {}),
         provenance: provenance(0.8),
       } as Interaction);

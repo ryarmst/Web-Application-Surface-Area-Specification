@@ -40,11 +40,8 @@ export interface DocumentBase {
   extensions?: Record<string, unknown>;
 }
 
-export type ReviewStatus = "unreviewed" | "in-progress" | "reviewed" | "out-of-scope";
-
 export interface Navigation {
   group?: string;
-  reviewStatus?: ReviewStatus;
 }
 
 export interface ExternalTest {
@@ -441,15 +438,7 @@ export interface Precondition {
 
 // ----- documents -----
 
-export interface Technology {
-  name: string;
-  version?: string;
-  evidence?: string[];
-}
-
-export interface Application extends DocumentBase {
-  technologies?: Technology[];
-}
+export type Application = DocumentBase;
 
 export interface TargetScope extends DocumentBase {
   applicationRef: string;
@@ -472,7 +461,6 @@ export interface Interface extends DocumentBase {
   authSchemeRefs?: string[];
   applicableStateRefs?: string[];
   defaultSignatures?: Partial<Record<Disposition, Criterion[]>>;
-  technologies?: Technology[];
   client?: ClientBlock;
 }
 
@@ -605,6 +593,8 @@ export interface WorkflowStep {
   description?: string;
   interactionRef?: string;
   workflowRef?: string;
+  /** Makes the step a computation, whose result is the output `value`. */
+  computed?: ComputedValue;
   observationRef?: string;
   stateRef?: string;
   contextRefs?: string[];
@@ -632,7 +622,7 @@ export interface Workflow extends DocumentBase, Navigation {
 export interface Control extends DocumentBase {
   applicationRef: string;
   type: string;
-  technology?: string;
+  technologyRef?: string;
   appliesTo: {
     targetScopeRefs?: string[];
     interfaceRefs?: string[];
@@ -654,6 +644,28 @@ export interface Control extends DocumentBase {
   }>;
   requiredClientTraits?: Array<{ type: string; description?: string; evidence?: string[] }>;
   triggers?: Array<{ class: string; description?: string; evidence?: string[] }>;
+}
+
+/** What gave a Technology away, and where it was seen. */
+export interface TechnologyIndicator {
+  description: string;
+  seenAtRef?: string;
+  evidence?: string[];
+}
+
+/** A product the Application is believed to use. Without `appliesTo`, its reach is not known yet. */
+export interface Technology extends DocumentBase {
+  applicationRef: string;
+  product: string;
+  version?: string;
+  category?: string;
+  indicators?: TechnologyIndicator[];
+  appliesTo?: {
+    targetScopeRefs?: string[];
+    interfaceRefs?: string[];
+    interactionRefs?: string[];
+    parameters?: Array<{ interactionRef: string; parameter: string }>;
+  };
 }
 
 export interface Finding extends DocumentBase {
@@ -723,6 +735,25 @@ export interface HarEntry {
   [key: string]: unknown;
 }
 
+/** Selects Interactions: one matches when any selector names it. */
+export interface ScopeRule {
+  targetScopeRefs?: string[];
+  interfaceRefs?: string[];
+  interactionRefs?: string[];
+  groups?: string[];
+  urlPattern?: string;
+  reason?: string;
+}
+
+/** One test of the Application, and what it may cover. */
+export interface Engagement extends DocumentBase {
+  applicationRef: string;
+  startsOn?: string;
+  endsOn?: string;
+  inScope?: ScopeRule[];
+  outOfScope?: ScopeRule[];
+}
+
 export type WasmsDocument =
   | Application
   | TargetScope
@@ -737,7 +768,9 @@ export type WasmsDocument =
   | AuthScheme
   | Workflow
   | Control
-  | Finding;
+  | Technology
+  | Finding
+  | Engagement;
 
 export type ObjectType =
   | "application"
@@ -754,7 +787,9 @@ export type ObjectType =
   | "authScheme"
   | "workflow"
   | "control"
-  | "finding";
+  | "technology"
+  | "finding"
+  | "engagement";
 
 /** Exact bytes of an exchange where HAR cannot represent them (schemas/evidence/wire.json). */
 export interface WireRecord {

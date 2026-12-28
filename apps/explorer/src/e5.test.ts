@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 import { BundledBackend } from "./backends/bundled";
 import { authzMatrix } from "./model/describe";
 import { drawingToSvg } from "./views/graph/export";
-import { toElk } from "./views/graph/layout";
+import { layoutStore } from "./store/layout";
+import { fromElk, toElk } from "./views/graph/layout";
+import { routeEdges } from "./views/graph/routes";
 import { interactionsOfWorkflow, lensMarks } from "./views/graph/lenses";
 import { overview } from "./views/graph/model";
 import { definitionOf, glossaryEntries, ruleDetails } from "./views/glossary/entries";
@@ -172,9 +174,9 @@ describe("lenses (plan 5.3)", () => {
   it("summarises a collapsed Interface", async () => {
     const graph = await graphOf("simple-spa");
     const view = overview(graph);
-    const marks = lensMarks(graph, view.nodes, { lens: "review" });
+    const marks = lensMarks(graph, view.nodes, { lens: "scope", engagement: graph.engagements[0] });
     const api = view.nodes.find((n) => n.type === "interface" && (n.collapsed ?? 0) > 1)!;
-    expect(marks.get(api.id)?.note).toMatch(/\d+ (unreviewed|reviewed)/);
+    expect(marks.get(api.id)?.note).toMatch(/\d+ in scope · \d+ out of scope|\d+ out of scope · \d+ in scope/);
   });
 
   it("picks out a Workflow's Interactions", async () => {
@@ -199,11 +201,12 @@ describe("lenses (plan 5.3)", () => {
 describe("export (plan 5.3)", () => {
   it("draws every node and edge of the laid-out view as a standalone SVG", async () => {
     const view = sequence(await graphOf("simple-spa"), PLACE_ORDER);
-    const positions = view.nodes.map((n, i) => ({ id: n.id, x: i * 260, y: 0, width: 230, height: 46 }));
-    const { svg, width, height } = drawingToSvg({ nodes: view.nodes, edges: view.edges, positions }, (name) => (name === "--bg-0" ? "#000000" : "#cccccc"));
+    const result = await new ELK().layout(toElk(view));
+    const positions = fromElk(result);
+    const { svg, width, height } = drawingToSvg({ nodes: view.nodes, edges: view.edges, positions, routes: routeEdges(view, positions, result) }, (name) => (name === "--bg-0" ? "#000000" : "#cccccc"));
     expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-    expect(width).toBe(3 * 260 + 230 + 48);
-    expect(height).toBe(46 + 48);
+    expect(width).toBe(Math.ceil(Math.max(...positions.map((p) => p.x + p.width))) + 48);
+    expect(height).toBe(Math.ceil(Math.max(...positions.map((p) => p.y + p.height))) + 48);
     expect(svg).toContain("Place and view an order");
     expect(svg).toContain(">orderId<");
     expect(svg.match(/<path /g)).toHaveLength(view.edges.length);
@@ -211,6 +214,17 @@ describe("export (plan 5.3)", () => {
     // Text is escaped.
     expect(svg).toContain("GET /orders/{orderId}");
     expect(svg).not.toMatch(/<[^/!a-z]/);
+  });
+});
+
+describe("Composer list", () => {
+  it("numbers items saved before they had numbers, and never reuses a number", async () => {
+    const migrated = (await layoutStore.persist.getOptions().migrate!({ composerItems: [{ slug: "a", id: "x" }, { slug: "b", id: "y" }, { slug: "a", id: "z" }] }, 2)) as ReturnType<typeof layoutStore.getState>;
+    expect(migrated.composerItems.map((i) => i.n)).toEqual([1, 1, 2]);
+    expect(migrated.composerCount).toEqual({ a: 2, b: 1 });
+    act(() => layoutStore.setState({ composerItems: migrated.composerItems, composerCount: migrated.composerCount }));
+    act(() => layoutStore.getState().removeComposerItem("a", 2));
+    expect(layoutStore.getState().saveComposerItem("a", "x")).toBe(3);
   });
 });
 
@@ -253,7 +267,7 @@ describe("glossary", () => {
     expect(entry("interaction").refersTo).toContainEqual({ field: "observations.stateRef", type: "state" });
     expect(entry("interaction").referredBy).toContainEqual({ field: "steps.interactionRef", type: "workflow" });
     // A Shape's shared fields come from shape-base.json, past the per-kind if/then.
-    expect(entry("shape").fields?.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "kind", "semantic", "tracking", "reviewStatus"]));
+    expect(entry("shape").fields?.map((f) => f.name)).toEqual(expect.arrayContaining(["id", "name", "kind", "semantic", "tracking", "group"]));
     // An undocumented reference says what it points at.
     expect(definitionOf("field.state.principalRef")?.field?.description).toBe("A reference to a Principal.");
     expect(definitionOf("field.state.roleRefs")?.field?.description).toBe("References to Roles.");
@@ -289,12 +303,10 @@ describe("active analysis results", () => {
     expect(active.map((r) => r.key)).toEqual([`WASMS-A006:${CREATE_ORDER}`, `WASMS-A001:${CREATE_ORDER}`]);
   });
 
-  it("marks unreviewed Workflows in the review lens and dims a clean collapsed Interface in the validation lens", async () => {
+  it("says nothing about scope without an Engagement, and dims a clean collapsed Interface in the validation lens", async () => {
     const graph = await graphOf("simple-spa");
     const view = overview(graph);
-    const nodes = [...view.nodes, { id: PLACE_ORDER, type: "workflow" as const, family: "flow" as const, label: "w" }];
-    const review = lensMarks(graph, nodes as never, { lens: "review" });
-    expect(review.get(PLACE_ORDER)?.cls).toMatch(/^lk-lr-/);
+    expect(lensMarks(graph, view.nodes, { lens: "scope" }).size).toBe(0);
     const validation = lensMarks(graph, view.nodes, { lens: "validation", findings: new Map(), analysis: [] });
     const collapsed = view.nodes.find((n) => n.type === "interface" && n.collapsed !== undefined)!;
     expect(validation.get(collapsed.id)).toEqual({ dim: true });

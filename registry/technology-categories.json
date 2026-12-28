@@ -1,0 +1,47 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "technology-categories",
+  "description": "What kind of product a Technology is.",
+  "entries": [
+    {
+      "term": "edge",
+      "description": "CDN, WAF or load balancer in front of the application."
+    },
+    {
+      "term": "web-server",
+      "description": "Web server or reverse proxy."
+    },
+    {
+      "term": "runtime",
+      "description": "Language runtime."
+    },
+    {
+      "term": "framework",
+      "description": "Server or client application framework."
+    },
+    {
+      "term": "library",
+      "description": "Library with no more specific category."
+    },
+    {
+      "term": "parser",
+      "description": "Parses input, such as JSON, XML or uploads."
+    },
+    {
+      "term": "template-engine",
+      "description": "Renders templates."
+    },
+    {
+      "term": "database",
+      "description": "Database or search engine."
+    },
+    {
+      "term": "identity-provider",
+      "description": "Signs users in."
+    },
+    {
+      "term": "platform",
+      "description": "Hosted platform or packaged product."
+    }
+  ]
+}

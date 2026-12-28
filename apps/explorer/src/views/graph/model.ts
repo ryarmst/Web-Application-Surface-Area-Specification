@@ -1,4 +1,4 @@
-import { typeOfId, type Disposition, type Graph, type Interaction, type ObjectType, type Reference } from "@wasms/core";
+import { typeOfId, type Disposition, type Engagement, type Graph, type Interaction, type ObjectType, type Reference } from "@wasms/core";
 import { TYPE_META, type Family } from "../../design/objectTypes";
 import { authzMatrix, operationOf, type Cell } from "../../model/describe";
 
@@ -16,6 +16,8 @@ export interface VNode {
   /** Frames (Target Scopes, expanded Interfaces) contain other nodes. */
   parent?: string;
   frame?: boolean;
+  /** A frame that gathers objects of one type; it is not an object itself. */
+  group?: boolean;
   /** A collapsed Interface: its Interaction count. */
   collapsed?: number;
   unverified?: boolean;
@@ -70,6 +72,8 @@ export interface ViewOptions {
   expanded?: ReadonlySet<string>;
   /** Show Controls and Findings (callouts). */
   callouts?: boolean;
+  /** Cells this Engagement leaves out are not drawn as untested. */
+  engagement?: Engagement;
   /** Show States and the other actors in the overview. */
   actors?: boolean;
 }
@@ -122,6 +126,10 @@ export function describeNode(graph: Graph, id: string, cells?: Map<string, Cell>
       return { ...base, sub: `Workflow · ${((d.steps as unknown[]) ?? []).length} steps` };
     case "control":
       return { ...base, sub: String(d.type ?? "Control") };
+    case "technology":
+      return { ...base, sub: [d.version, d.category].filter(Boolean).join(" · ") || "Technology" };
+    case "engagement":
+      return { ...base, sub: "Engagement" };
     case "finding":
       return { ...base, severity: String(d.severity ?? "info"), sub: String(d.status ?? "") };
     default:
@@ -163,12 +171,36 @@ function edgesBetween(graph: Graph, rep: (id: string) => string | undefined, nes
   return [...out.values()];
 }
 
+/** Gathers objects of one type into a titled frame: all of them, or in focus mode those in the same column. */
+function groupByType(nodes: VNode[], least: number): VNode[] {
+  const groups = new Map<string, VNode[]>();
+  const keyOf = (n: VNode) => (n.parent || n.frame || n.family === "root" || n.hops === 0 ? undefined : `group:${n.type}${n.hops === undefined ? "" : `:${(n.side ?? 0) * n.hops}`}`);
+  for (const n of nodes) {
+    const key = keyOf(n);
+    if (key) (groups.get(key) ?? groups.set(key, []).get(key)!).push(n);
+  }
+  const out: VNode[] = [];
+  const opened = new Set<string>();
+  for (const n of nodes) {
+    const key = keyOf(n);
+    const members = key ? groups.get(key)! : [];
+    if (!key || members.length < least) {
+      out.push(n);
+      continue;
+    }
+    if (!opened.has(key)) out.push({ id: key, type: n.type, family: "zone", label: `${TYPE_META[n.type][members.length === 1 ? "label" : "plural"]}`, frame: true, group: true, ...(n.hops === undefined ? {} : { hops: n.hops, side: n.side }) });
+    opened.add(key);
+    out.push({ ...n, parent: key });
+  }
+  return out;
+}
+
 /** Overview: the Application, Target Scopes as frames, Interfaces collapsed with counts unless opened. */
 export function overview(graph: Graph, options: ViewOptions = {}): GraphViewModel {
   const expanded = options.expanded ?? new Set<string>();
   const nodes = new Map<string, VNode>();
   const add = (n: VNode | undefined) => n && nodes.set(n.id, n);
-  const cells = new Map(authzMatrix(graph).map((r) => [r.interaction.id, r.cells]));
+  const cells = new Map(authzMatrix(graph, options.engagement).map((r) => [r.interaction.id, r.cells]));
   if (graph.application) add(describeNode(graph, graph.application.id));
   for (const scope of graph.targetScopes) add({ ...describeNode(graph, scope.id)!, frame: true });
   for (const iface of graph.interfaces) {
@@ -198,11 +230,11 @@ export function overview(graph: Graph, options: ViewOptions = {}): GraphViewMode
   // dots show those) and "belongs to this Application" from everything but Target Scopes.
   const appId = graph.application?.id;
   const skip = (r: Reference) => (r.field === "stateRef" && typeOfId(r.from) === "observation") || (r.to === appId && r.kind === "containment" && typeOfId(r.from) !== "targetScope");
-  return { nodes: [...nodes.values()], edges: edgesBetween(graph, rep, nested, { parentFirst: true, skip }), omitted: 0 };
+  return { nodes: groupByType([...nodes.values()], 1), edges: edgesBetween(graph, rep, nested, { parentFirst: true, skip }), omitted: 0 };
 }
 
 /** Focus: an object and everything within `depth` hops, over every edge kind, in both directions. */
-export function focus(graph: Graph, id: string, depth = 1): GraphViewModel {
+export function focus(graph: Graph, id: string, depth = 1, engagement?: Engagement): GraphViewModel {
   const start = drawnAs(graph, id);
   if (!graph.has(start)) return { nodes: [], edges: [], omitted: 0 };
   const hops = new Map<string, number>([[start, 0]]);
@@ -237,21 +269,21 @@ export function focus(graph: Graph, id: string, depth = 1): GraphViewModel {
   }
   const ordered = [...hops].sort((a, b) => a[1] - b[1]);
   const kept = ordered.slice(0, FOCUS_LIMIT);
-  const cells = new Map(authzMatrix(graph).map((r) => [r.interaction.id, r.cells]));
+  const cells = new Map(authzMatrix(graph, engagement).map((r) => [r.interaction.id, r.cells]));
   const nodes = kept.map(([n, h]) => ({ ...describeNode(graph, n, cells.get(n))!, hops: h, side: side.get(n), more: more.get(n) }));
   const drawn = new Set(nodes.map((n) => n.id));
   const rep = (x: string) => {
     const d = drawnAs(graph, x);
     return drawn.has(d) ? d : undefined;
   };
-  return { nodes, edges: edgesBetween(graph, rep, () => false), omitted: ordered.length - kept.length };
+  return { nodes: groupByType(nodes, 2), edges: edgesBetween(graph, rep, () => false), omitted: ordered.length - kept.length };
 }
 
 /** The disposition colour class of a dot: the most permissive result when a State saw several (an allowed request matters most). */
 const ORDER: Disposition[] = ["allowed", "partial", "redirected", "other", "error", "rate-limited", "blocked", "invalid", "not-found", "unauthenticated", "denied"];
 export function dotClass(cell: Cell): string {
   if (cell.kind === "untested") return "d-untested";
-  if (cell.kind === "not-applicable") return "d-na";
+  if (cell.kind === "not-applicable" || cell.kind === "out-of-scope") return "d-na";
   const known = cell.dispositions.filter((d): d is Disposition => !!d);
   if (!known.length) return "d-none";
   return `d-${known.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))[0]}`;

@@ -1,5 +1,6 @@
 import { exportPathFor, type Exchange, type Suppression, type WasmsDocument } from "@wasms/core";
 import { countDocuments, slugify, type AppDocuments, type AppImport, type AppSummary, type WorkspaceBackend } from "./types";
+import { withTechnologies } from "./upgrade";
 
 const DB_NAME = "wasms-explorer";
 const DB_VERSION = 1;
@@ -56,6 +57,13 @@ function open(factory: IDBFactory): Promise<IDBDatabase> {
 
 const bySlug = (slug: string) => IDBKeyRange.only(slug);
 
+/** Copies saved before `reviewStatus` was removed from the spec still open: the field is dropped, and gone once the document is saved. */
+function withoutReviewStatus(doc: WasmsDocument): WasmsDocument {
+  if (!("reviewStatus" in doc)) return doc;
+  const { reviewStatus: _dropped, ...rest } = doc as WasmsDocument & { reviewStatus?: unknown };
+  return rest as WasmsDocument;
+}
+
 /**
  * Applications kept in this browser's IndexedDB (plan D2). Used by the hosted
  * build, where there is no server to write to.
@@ -95,9 +103,19 @@ export class BrowserBackend implements WorkspaceBackend {
       request(tx.objectStore("documents").index("slug").getAll(bySlug(slug)) as IDBRequest<DocumentRecord[]>),
       request(tx.objectStore("exchanges").index("slug").getAllKeys(bySlug(slug))),
     ]);
+    const { documents, changed } = withTechnologies(docs.map((d) => withoutReviewStatus(d.doc)));
+    if (changed.length) {
+      // Stored at once: the new Technologies need the same ids the next time.
+      record.counts = countDocuments(documents, hashes.length);
+      const write = db.transaction(["apps", "documents"], "readwrite");
+      write.objectStore("apps").put(record);
+      for (const doc of changed) write.objectStore("documents").put({ slug, id: doc.id, path: exportPathFor(doc.id), doc } satisfies DocumentRecord);
+      await done(write);
+    }
+    const paths = new Map(docs.map((d) => [d.id, d.path]));
     return {
       summary: this.#summary(record),
-      documents: docs.map((d) => ({ doc: d.doc, source: d.path })),
+      documents: documents.map((doc) => ({ doc, source: paths.get(doc.id) ?? exportPathFor(doc.id) })),
       evidence: hashes.map((k) => (k as [string, string])[1]),
     };
   }

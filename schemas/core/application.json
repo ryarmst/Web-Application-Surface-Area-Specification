@@ -16,32 +16,6 @@
     },
     "id": {
       "$ref": "../meta/ids.json#/$defs/application"
-    },
-    "technologies": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "$ref": "../primitives/vocabulary-term.json",
-            "description": "Registry: technologies."
-          },
-          "version": {
-            "type": "string",
-            "minLength": 1
-          },
-          "evidence": {
-            "type": "array",
-            "items": {
-              "$ref": "../primitives/evidence-ref.json"
-            }
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "additionalProperties": false
-      }
     }
   },
   "required": [

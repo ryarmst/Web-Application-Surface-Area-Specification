@@ -19,7 +19,9 @@
     "authScheme": "core/auth-scheme.json",
     "workflow": "workflows/workflow.json",
     "control": "core/control.json",
-    "finding": "core/finding.json"
+    "technology": "core/technology.json",
+    "finding": "core/finding.json",
+    "engagement": "core/engagement.json"
   },
   "kinds": [
     "binary",
@@ -45,6 +47,7 @@
     "core/auth-scheme.json",
     "core/context.json",
     "core/control.json",
+    "core/engagement.json",
     "core/entity.json",
     "core/field-access.json",
     "core/finding.json",
@@ -61,6 +64,7 @@
     "core/shape.json",
     "core/state.json",
     "core/target-scope.json",
+    "core/technology.json",
     "core/variable.json",
     "evidence/exchange.json",
     "evidence/wire.json",

@@ -1,12 +1,15 @@
-import { exportPathFor, typeOfId, type Finding, type Graph, type Interaction } from "@wasms/core";
-import { openAddObservation, openAddParameter, openCreate, openDelete, openEvidenceDiff, openPrincipalState, openRaiseFinding } from "../dialogs/lazy";
+import { exportPathFor, scopeOf, typeOfId, type Finding, type Graph, type Interaction } from "@wasms/core";
+import { openAddObservation, openAddParameter, openCreate, openDelete, openEvidenceDiff, openPrincipalState, openRaiseFinding, openRecordTechnology } from "../dialogs/lazy";
 import { setField } from "../editors/fields";
 import { FINDING_STATUS, type Doc } from "../model/edit";
 import { evidenceRefs } from "../model/vocab";
 import { objectOf } from "../model/describe";
 import { explorerStore } from "../store/explorer";
+import { chosenEngagement } from "../store/engagement";
+import { layoutStore } from "../store/layout";
 import { appHref, formatRoute, navigate } from "../routing";
 import { COMPOSABLE, composeRequest } from "../views/composer/compose";
+import { sendToComposer } from "../views/composer/saved";
 import { notify } from "./notice";
 
 /**
@@ -63,7 +66,7 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
   const interaction = type === "interaction" ? (graph.get(id) as Interaction) : obs?.interaction;
 
   if (interaction && COMPOSABLE.has(interaction.protocol)) {
-    out.push({ id: "compose", label: "Compose request", run: () => go("composer", obs ? [interaction.id, id] : [interaction.id]), primary: true });
+    out.push({ id: "compose", label: "Send to Composer", run: () => sendToComposer(slug, id), primary: true });
     // Offered only when the request can be built (its Interface and Target Scope resolve).
     const iface = graph.interfaceOf(interaction);
     if (iface && graph.targetScopeOf(iface)) {
@@ -90,6 +93,7 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
     if (state) out.push({ id: "auth-chain", label: "Trace auth chain", run: () => go("graph", [], { chain: state.id }) });
   }
   if (type === "workflow") {
+    out.push({ id: "edit-workflow", label: "Open in Workflows", run: () => go("workflows", [id]), primary: true });
     out.push({ id: "sequence", label: "Show as sequence", run: () => go("graph", [], { seq: id }) });
     out.push({ id: "workflow-lens", label: "Show its Interactions in the graph", run: () => go("graph", [], { lens: "workflow", wf: id }) });
   }
@@ -98,12 +102,19 @@ export function actionsFor(id: string, ctx: ActionContext): Action[] {
   if (type === "interface" || type === "targetScope") {
     out.push({ id: "surface", label: "Show its Interactions in the table", run: () => go("surface", [], { [type === "interface" ? "interface" : "scope"]: id }) });
   }
+  if (type === "technology") {
+    out.push({ id: "surface", label: "Show its Interactions in the table", run: () => go("surface", [], { technology: id }), primary: true });
+  }
+  if (type === "engagement") {
+    const chosen = layoutStore.getState().engagements[slug] === id;
+    out.push({ id: "use-engagement", label: chosen ? "Stop using this scope" : "Use this scope", run: () => layoutStore.getState().chooseEngagement(slug, chosen ? undefined : id), primary: true });
+  }
   if (type === "finding") {
     const first = (objectOf(graph, id)?.targetRefs as string[] | undefined)?.[0];
     if (first) out.push({ id: "target", label: "Show first target", run: () => select(first) });
   }
   const writable = ctx.writable ?? !(explorerStore().getState().app?.backend.readOnly ?? true);
-  if (writable) out.push(...writingActions(graph, id));
+  if (writable) out.push(...writingActions(graph, id, slug));
   out.push(
     { id: "expand", label: "Open expanded view", run: () => go("object", [id]), hint: "e" },
     { id: "validator", label: "Show in validator", run: () => go("validator") },
@@ -135,7 +146,7 @@ async function openInEditor(slug: string, docId: string): Promise<void> {
 }
 
 /** Actions that change the model (plan 5.4), per type. */
-function writingActions(graph: Graph, id: string): Action[] {
+function writingActions(graph: Graph, id: string, slug: string): Action[] {
   const type = typeOfId(id);
   const out: Action[] = [];
   const obs = graph.observation(id);
@@ -143,13 +154,19 @@ function writingActions(graph: Graph, id: string): Action[] {
     const interaction = graph.get(id) as Interaction;
     out.push({ id: "add-observation", label: "Add Observation…", run: () => openAddObservation(id) });
     if (interaction.protocol === "rest" || interaction.protocol === "document") out.push({ id: "add-parameter", label: "Add parameter…", run: () => openAddParameter(id) });
-    if (interaction.reviewStatus !== "reviewed") out.push({ id: "mark-reviewed", label: "Mark reviewed", run: () => void setField(id, ["reviewStatus"], "reviewed", "Mark reviewed") });
     if ((interaction.observations ?? []).filter((o) => evidenceRefs(o as unknown as Doc).length).length >= 2) out.push({ id: "compare", label: "Compare evidence…", run: () => openEvidenceDiff(id) });
     out.push({ id: "raise-finding", label: "Raise Finding…", run: () => openRaiseFinding(id) });
+    out.push({ id: "record-technology", label: "Record Technology…", run: () => openRecordTechnology({ seenAt: id }) });
+    const engagement = chosenEngagement(graph, slug);
+    if (engagement && scopeOf(graph, engagement, interaction).inScope) {
+      const rules = [...(engagement.outOfScope ?? []), { interactionRefs: [id] }];
+      out.push({ id: "out-of-scope", label: `Put out of scope for ${engagement.name}`, run: () => void setField(engagement.id, ["outOfScope"], rules, "Put out of scope") });
+    }
   }
   if (obs) {
     out.push({ id: "compare", label: "Compare evidence with…", run: () => openEvidenceDiff(obs.interaction.id, id) });
     out.push({ id: "raise-finding", label: "Raise Finding…", run: () => openRaiseFinding(id) });
+    out.push({ id: "record-technology", label: "Record Technology…", run: () => openRecordTechnology({ seenAt: id }) });
   }
   if (type === "interface") out.push({ id: "add-interaction", label: "Add Interaction…", run: () => openCreate("interaction", { interfaceRef: id }) });
   if (type === "targetScope") out.push({ id: "add-interface", label: "Add Interface…", run: () => openCreate("interface", { targetScopeRef: id }) });

@@ -3,7 +3,7 @@
 // types (excess-property checks catch fields the types lack), and types.test.ts
 // validates them against the schemas. Together they keep types.ts and the
 // schemas from drifting apart (ADR 0020). Regenerate when the examples change.
-import type { Application, AuthScheme, Context, Control, Entity, Exchange, Finding, Interaction, Interface, Principal, Role, ShapeDocument, State, TargetScope, Workflow } from "./types.js";
+import type { Application, AuthScheme, Context, Control, Engagement, Entity, Exchange, Finding, Interaction, Interface, Principal, Role, ShapeDocument, State, TargetScope, Technology, Workflow } from "./types.js";
 
 // examples/simple-spa/application.json
 export const application: Application = {
@@ -12,21 +12,6 @@ export const application: Application = {
   "name": "Acme Store",
   "slug": "acme-store",
   "description": "Online store: a React single-page app served from shop.acme-store.test that calls a JSON API at api.acme-store.test.",
-  "technologies": [
-    {
-      "name": "react",
-      "version": "18"
-    },
-    {
-      "name": "express"
-    },
-    {
-      "name": "cloudflare",
-      "evidence": [
-        "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda"
-      ]
-    }
-  ],
   "provenance": {
     "origin": "manual",
     "verified": true,
@@ -41,7 +26,7 @@ export const targetScope: TargetScope = {
   "id": "tgt_01M8QEDC020000000000000002",
   "applicationRef": "app_01M8QEDC1N000000000000001N",
   "name": "API",
-  "description": "JSON API. Payment provider callbacks are out of scope.",
+  "description": "JSON API. Tools must not call the payment provider's webhook.",
   "urlRegex": "^https://api\\.acme-store\\.test/",
   "excludes": [
     "^https://api\\.acme-store\\.test/payments/webhook"
@@ -755,7 +740,7 @@ export const control: Control = {
   "name": "Cloudflare WAF",
   "description": "Managed rules in front of both hosts. The origin is not reachable directly.",
   "type": "waf",
-  "technology": "cloudflare",
+  "technologyRef": "tec_01M8QEDC220000000000000022",
   "appliesTo": {
     "targetScopeRefs": [
       "tgt_01M8QEDC010000000000000001",
@@ -799,6 +784,37 @@ export const control: Control = {
     "evidence": [
       "sha256:ad496a8a6fa4ca1bac6e95633d057ef365dc860a64777441483984f3249d9fda"
     ]
+  }
+};
+
+// examples/simple-spa/technologies/tec_01M8QEDC230000000000000023.json
+export const technology: Technology = {
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8QEDC230000000000000023",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "body-parser",
+  "description": "Parses JSON request bodies. Whether every endpoint uses it has not been checked.",
+  "product": "body-parser",
+  "category": "parser",
+  "indicators": [
+    {
+      "description": "Malformed JSON returns a stack trace that names node_modules/body-parser/lib/types/json.js.",
+      "seenAtRef": "int_01M8QEDC0X000000000000000X",
+      "evidence": [
+        "sha256:f040a465337fa702d0d4f610865190e63e9f54532ced21d378ea11765df56147"
+      ]
+    }
+  ],
+  "appliesTo": {
+    "interactionRefs": [
+      "int_01M8QEDC0X000000000000000X"
+    ]
+  },
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import"
   }
 };
 
@@ -930,4 +946,41 @@ export const exchange: Exchange = {
   "source": "burp-import"
 };
 
-export const TYPED_FIXTURES = { application, targetScope, interfaceDoc, interaction, state, principal, role, shapeDocument, entity, workflow, context, authScheme, control, finding, exchange };
+// examples/simple-spa/engagements/eng_01M8QEDC1Z000000000000001Z.json
+export const engagement: Engagement = {
+  "$schema": "https://wasms.dev/schemas/0.6/core/engagement.json",
+  "id": "eng_01M8QEDC1Z000000000000001Z",
+  "applicationRef": "app_01M8QEDC1N000000000000001N",
+  "name": "Customer portal test",
+  "description": "Test of the storefront and its API as customers use them.",
+  "startsOn": "2026-12-07",
+  "endsOn": "2026-12-18",
+  "inScope": [
+    {
+      "targetScopeRefs": [
+        "tgt_01M8QEDC010000000000000001",
+        "tgt_01M8QEDC020000000000000002"
+      ]
+    }
+  ],
+  "outOfScope": [
+    {
+      "groups": [
+        "Administration"
+      ],
+      "reason": "Administration is tested separately."
+    },
+    {
+      "urlPattern": "/payments/",
+      "reason": "The payment provider did not agree to testing."
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+};
+
+export const TYPED_FIXTURES = { application, targetScope, interfaceDoc, interaction, state, principal, role, shapeDocument, entity, workflow, context, authScheme, control, technology, finding, engagement, exchange };

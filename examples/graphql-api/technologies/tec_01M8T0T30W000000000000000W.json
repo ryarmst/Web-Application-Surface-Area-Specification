@@ -1,0 +1,30 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "id": "tec_01M8T0T30W000000000000000W",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Apollo Server",
+  "description": "GraphQL server.",
+  "product": "graphql-apollo",
+  "version": "4",
+  "category": "framework",
+  "indicators": [
+    {
+      "description": "Error code GRAPHQL_VALIDATION_FAILED, with Apollo's wording for disabled introspection.",
+      "seenAtRef": "ifc_01M8T0T3020000000000000002",
+      "evidence": [
+        "sha256:5afb8001ba8cb0712c1f75a6560bb78e889b93b0738fd0c07a86e869fe68ec6a"
+      ]
+    }
+  ],
+  "appliesTo": {
+    "interfaceRefs": [
+      "ifc_01M8T0T3020000000000000002"
+    ]
+  },
+  "provenance": {
+    "origin": "observed",
+    "verified": true,
+    "confidence": 0.95,
+    "source": "burp-import"
+  }
+}

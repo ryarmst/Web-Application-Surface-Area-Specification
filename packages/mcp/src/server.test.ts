@@ -377,7 +377,7 @@ describe("what an answer must not leave out", () => {
     const one = await check(source, app, { rule: "wasms-l101" });
     expect(one).toMatch(/^8 results of WASMS-L101\n/);
     expect(one).not.toContain("WASMS-A006");
-    expect(await check(source, app, { rule: "WASMS-A010" })).toContain("No result of WASMS-A010.");
+    expect(await check(source, app, { rule: "WASMS-A011" })).toContain("No result of WASMS-A011.");
   });
 
   it("describes every type with the members it inherits", () => {
@@ -464,7 +464,7 @@ describe("evidence", async () => {
     const source = folderSource([example("simple-spa")]);
     expect(await source.exchange("simple-spa", "sha256:../../application")).toBeUndefined();
     expect((await shared.ask("get_evidence", { app: "simple-spa", evidence: "../../application" })).error).toBe(true);
-    expect((await source.evidence("simple-spa")).length).toBe(4);
+    expect((await source.evidence("simple-spa")).length).toBe(5);
   });
 });
 

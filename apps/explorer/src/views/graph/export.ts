@@ -1,5 +1,6 @@
 import { TYPE_META } from "../../design/objectTypes";
 import type { Positioned } from "./layout";
+import { routePath, type Route } from "./routes";
 import { lensColorVar, type LensMark } from "./lenses";
 import { dotClass, type VEdge, type VNode } from "./model";
 
@@ -14,6 +15,7 @@ export interface Drawing {
   nodes: VNode[];
   edges: VEdge[];
   positions: Positioned[];
+  routes: Map<string, Route>;
   marks?: Map<string, LensMark>;
 }
 
@@ -76,22 +78,15 @@ export function drawingToSvg(drawing: Drawing, palette: Palette): { svg: string;
   }
 
   for (const e of drawing.edges) {
-    const s = absolute(e.source);
-    const t = absolute(e.target);
-    if (!s || !t) continue;
-    // Left to right, as on screen: from the right side of the left node to the left side of the right one.
-    const [a, z] = s.x <= t.x ? [s, t] : [t, s];
-    const x1 = a.x + a.width + ox;
-    const y1 = a.y + a.height / 2 + oy;
-    const x2 = z.x + ox;
-    const y2 = z.y + z.height / 2 + oy;
-    const dx = Math.max(30, (x2 - x1) / 2);
+    const route = drawing.routes.get(e.id);
+    if (!route) continue;
+    const path = routePath(route.points.map((p) => ({ x: p.x + ox, y: p.y + oy })));
     const dash = e.kind === "flow" || e.kind === "derived" ? ` stroke-dasharray="5 4"` : "";
     const stroke = e.kind === "order" ? c("--fg-3") : c("--line-strong");
-    out.push(`<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="1.2"${dash}/>`);
+    out.push(`<path d="${path}" fill="none" stroke="${stroke}" stroke-width="1.2"${dash}/>`);
     if (e.label) {
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
+      const mx = route.label.x + ox;
+      const my = route.label.y + oy;
       const w = e.label.length * 6.2 + 8;
       out.push(`<rect x="${mx - w / 2}" y="${my - 8}" width="${w}" height="16" rx="3" fill="${c("--bg-1")}"/><text x="${mx}" y="${my + 4}" text-anchor="middle" font-family="${MONO}" font-size="10" fill="${c("--fg-2")}">${esc(e.label)}</text>`);
     }
@@ -118,7 +113,7 @@ export function drawingToSvg(drawing: Drawing, palette: Palette): { svg: string;
       out.push(`<text x="${x + 18 + verb.length * 7}" y="${y + b.height / 2 + 4}" font-family="${MONO}" font-size="11" fill="${c("--fg-1")}">${esc(fit(n.target || n.label, b.width - 30 - verb.length * 7 - dots * 10, 11, true))}</text>`);
       n.dots?.forEach((d, i) => {
         const cx = x + b.width - 10 - (dots - 1 - i) * 10;
-        const kind = d.cell.kind;
+        const kind = d.cell.kind === "out-of-scope" ? "not-applicable" : d.cell.kind;
         // The same colour as on screen: the most permissive disposition recorded.
         const shown = dotClass(d.cell);
         const colour = kind === "untested" ? c("--fg-3") : kind === "not-applicable" ? c("--line-strong") : c(shown === "d-none" ? "--d-other" : `--${shown}`);

@@ -68,7 +68,7 @@ The design is adapted from [Arazzo](https://spec.openapis.org/arazzo/latest.html
 | `producesStates` | States established by a successful run. |
 | `dependsOn` | Prerequisite Workflows whose outputs are available as `$workflows.<workflowId>.outputs.<name>`. |
 | `onSuccess`, `onFailure` | Default control-flow actions for steps that don't define their own. |
-| `externalTests`, `group`, `reviewStatus`, `tags` | External test links and human navigation fields. |
+| `externalTests`, `group`, `tags` | External test links and human navigation fields. |
 
 ---
 
@@ -77,7 +77,7 @@ The design is adapted from [Arazzo](https://spec.openapis.org/arazzo/latest.html
 | Property | Purpose |
 | --- | --- |
 | `stepId` | Unique identifier across both `steps` and `teardown` (`WASMS-L012`). |
-| `interactionRef` or `workflowRef` | *(Exactly one)* The Interaction to call, or a nested sub-Workflow. |
+| `interactionRef`, `workflowRef` or `computed` | *(Exactly one)* The Interaction to call, a nested sub-Workflow, or a value to compute ([below](#computation-steps)). |
 | `observationRef` | Optional Observation belonging to `interactionRef` (`WASMS-L015`). Supplies default inputs, expected disposition/signature, and named outputs. |
 | `stateRef`, `contextRefs` | Actor State and Context labels active for this step. |
 | `bindings` | Maps a `target` (parameter name, Variable name, Workflow input name, or body path) to one of `literal`, `expression`, or `computed`. |
@@ -86,6 +86,27 @@ The design is adapted from [Arazzo](https://spec.openapis.org/arazzo/latest.html
 | `onSuccess`, `onFailure` | Step-level branching or retry actions. |
 
 When a later step references `$steps.<stepId>.outputs.<name>`, `<name>` must come from either that step's own `outputs` or its `observationRef`'s `outputs` (`WASMS-L016`).
+
+### Computation Steps
+
+A step with `computed` sends nothing. It calls one [computed function](expressions.md#computed-values-computed) and gives the result as its only output, `value`:
+
+```json
+{
+  "stepId": "nextOrderId",
+  "computed": {
+    "fn": "add",
+    "args": { "value": { "expression": "$steps.create.outputs.orderId" } }
+  }
+}
+```
+
+Later steps read `$steps.nextOrderId.outputs.value`, any number of times, including as the argument of another computation. Each run of the step computes it once, so a random value stays the same for every step that reads it.
+
+- The step **succeeds** when the function gives a value. It **fails** when an argument is unresolved, the function reports an error, or it finds nothing.
+- `onSuccess` and `onFailure` work as for any step, so a branch can depend on the result: `$steps.nextOrderId.outputs.value == 1002`.
+- There is no exchange and no State. Arguments and Criteria read only `$inputs`, `$steps`, `$workflows` and `$secrets` (`WASMS-L020`), and the other step properties except `description` do not apply.
+- To compute over the finished request, such as an HMAC of `$request.body`, use `computed` in the `bindings` of the step that sends it.
 
 ---
 
@@ -114,7 +135,7 @@ Actions are evaluated in order; the first action whose `criteria` all hold (or t
 | `goto` | Jumps to a `stepId` in this Workflow or to another `workflowRef` (exactly one). |
 | `retry` | Re-runs the step up to `retryLimit` times, waiting `retryAfter` seconds between attempts. |
 
-If no actions are declared, a successful step moves to the next step and a failed step ends the Workflow in failure.
+If no actions are declared, or none of them fires, a successful step moves to the next step and a failed step ends the Workflow in failure.
 
 ---
 

@@ -20,32 +20,6 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "id": {
     "$ref": "../meta/ids.json#/$defs/application"
-   },
-   "technologies": {
-    "type": "array",
-    "items": {
-     "type": "object",
-     "properties": {
-      "name": {
-       "$ref": "../primitives/vocabulary-term.json",
-       "description": "Registry: technologies."
-      },
-      "version": {
-       "type": "string",
-       "minLength": 1
-      },
-      "evidence": {
-       "type": "array",
-       "items": {
-        "$ref": "../primitives/evidence-ref.json"
-       }
-      }
-     },
-     "required": [
-      "name"
-     ],
-     "additionalProperties": false
-    }
    }
   },
   "required": [
@@ -408,8 +382,9 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "$ref": "../primitives/vocabulary-term.json",
     "description": "Registry: control-types."
    },
-   "technology": {
-    "$ref": "../primitives/vocabulary-term.json"
+   "technologyRef": {
+    "$ref": "../meta/ids.json#/$defs/technology",
+    "description": "The product that acts as this Control."
    },
    "appliesTo": {
     "type": "object",
@@ -625,6 +600,136 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "appliesTo"
   ],
   "unevaluatedProperties": false
+ },
+ "https://wasms.dev/schemas/0.6/core/engagement.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/engagement.json",
+  "title": "Engagement",
+  "description": "One test of the Application: when it runs and what it may cover. Nothing in the rest of the model refers to it, so one model serves many Engagements.",
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "../meta/document.json"
+   }
+  ],
+  "properties": {
+   "$schema": {
+    "const": "https://wasms.dev/schemas/0.6/core/engagement.json",
+    "description": "Versioned schema URL this document conforms to."
+   },
+   "id": {
+    "$ref": "../meta/ids.json#/$defs/engagement"
+   },
+   "applicationRef": {
+    "$ref": "../meta/ids.json#/$defs/application",
+    "description": "The Application under test."
+   },
+   "startsOn": {
+    "type": "string",
+    "format": "date",
+    "description": "First day of testing (YYYY-MM-DD)."
+   },
+   "endsOn": {
+    "type": "string",
+    "format": "date",
+    "description": "Last day of testing (YYYY-MM-DD)."
+   },
+   "inScope": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/scopeRule"
+    },
+    "description": "What the test covers. Without any rule, it covers everything."
+   },
+   "outOfScope": {
+    "type": "array",
+    "items": {
+     "$ref": "#/$defs/scopeRule"
+    },
+    "description": "What the test leaves out. Wins over inScope."
+   }
+  },
+  "required": [
+   "$schema",
+   "id",
+   "applicationRef"
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+   "scopeRule": {
+    "type": "object",
+    "description": "Selects Interactions. An Interaction matches when any selector names it.",
+    "properties": {
+     "targetScopeRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/targetScope"
+      },
+      "uniqueItems": true
+     },
+     "interfaceRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/interface"
+      },
+      "uniqueItems": true
+     },
+     "interactionRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/interaction"
+      },
+      "uniqueItems": true
+     },
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Interactions with one of these group values."
+     },
+     "urlPattern": {
+      "$ref": "../primitives/regex.json",
+      "description": "Matched against the Interaction's URL (base URL plus path) and against its path alone."
+     },
+     "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why, as agreed with the client."
+     }
+    },
+    "anyOf": [
+     {
+      "required": [
+       "targetScopeRefs"
+      ]
+     },
+     {
+      "required": [
+       "interfaceRefs"
+      ]
+     },
+     {
+      "required": [
+       "interactionRefs"
+      ]
+     },
+     {
+      "required": [
+       "groups"
+      ]
+     },
+     {
+      "required": [
+       "urlPattern"
+      ]
+     }
+    ],
+    "additionalProperties": false
+   }
+  }
  },
  "https://wasms.dev/schemas/0.6/core/entity.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1268,32 +1373,6 @@ export const schemas: Record<string, Record<string, unknown>> = {
       "$ref": "../workflows/criterion.json"
      },
      "minItems": 1
-    }
-   },
-   "technologies": {
-    "type": "array",
-    "items": {
-     "type": "object",
-     "properties": {
-      "name": {
-       "$ref": "../primitives/vocabulary-term.json",
-       "description": "Registry: technologies."
-      },
-      "version": {
-       "type": "string",
-       "minLength": 1
-      },
-      "evidence": {
-       "type": "array",
-       "items": {
-        "$ref": "../primitives/evidence-ref.json"
-       }
-      }
-     },
-     "required": [
-      "name"
-     ],
-     "additionalProperties": false
     }
    },
    "client": {
@@ -1996,14 +2075,14 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "urlRegex": {
     "$ref": "../primitives/regex.json",
-    "description": "URLs in scope."
+    "description": "URLs that belong to this Target Scope."
    },
    "excludes": {
     "type": "array",
     "items": {
      "$ref": "../primitives/regex.json"
     },
-    "description": "URLs that must never be requested by automated tooling, even inside urlRegex (logout, account deletion, payment)."
+    "description": "URLs that are dangerous to request, whatever the test: automated tooling must never request them, even inside urlRegex (logout, account deletion, payment). What one test leaves out belongs in an Engagement."
    },
    "baseUrl": {
     "$ref": "../primitives/url.json",
@@ -2033,6 +2112,144 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "id",
    "applicationRef",
    "urlRegex"
+  ],
+  "unevaluatedProperties": false
+ },
+ "https://wasms.dev/schemas/0.6/core/technology.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/core/technology.json",
+  "title": "Technology",
+  "description": "A product the Application is believed to use, such as a server, framework or parser: what gave it away and where it applies.",
+  "type": "object",
+  "allOf": [
+   {
+    "$ref": "../meta/document.json"
+   }
+  ],
+  "properties": {
+   "$schema": {
+    "const": "https://wasms.dev/schemas/0.6/core/technology.json",
+    "description": "Versioned schema URL this document conforms to."
+   },
+   "id": {
+    "$ref": "../meta/ids.json#/$defs/technology"
+   },
+   "applicationRef": {
+    "$ref": "../meta/ids.json#/$defs/application",
+    "description": "Owning Application."
+   },
+   "product": {
+    "$ref": "../primitives/vocabulary-term.json",
+    "description": "Registry: technologies."
+   },
+   "version": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Version as seen, e.g. 2.15.2 or 2.x. Left out when unknown."
+   },
+   "category": {
+    "$ref": "../primitives/vocabulary-term.json",
+    "description": "Registry: technology-categories."
+   },
+   "indicators": {
+    "type": "array",
+    "description": "What gave the Technology away.",
+    "items": {
+     "type": "object",
+     "properties": {
+      "description": {
+       "type": "string",
+       "minLength": 1,
+       "description": "The text or behaviour that points to it, e.g. a class name in a stack trace or a Server header."
+      },
+      "seenAtRef": {
+       "anyOf": [
+        {
+         "$ref": "../meta/ids.json#/$defs/targetScope"
+        },
+        {
+         "$ref": "../meta/ids.json#/$defs/interface"
+        },
+        {
+         "$ref": "../meta/ids.json#/$defs/interaction"
+        },
+        {
+         "$ref": "../meta/ids.json#/$defs/observation"
+        }
+       ],
+       "description": "Where it was seen."
+      },
+      "evidence": {
+       "type": "array",
+       "items": {
+        "$ref": "../primitives/evidence-ref.json"
+       },
+       "uniqueItems": true
+      }
+     },
+     "required": [
+      "description"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "appliesTo": {
+    "type": "object",
+    "description": "Where it is believed to be used. Any selector matches. When absent, not known yet.",
+    "properties": {
+     "targetScopeRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/targetScope"
+      },
+      "uniqueItems": true
+     },
+     "interfaceRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/interface"
+      },
+      "uniqueItems": true
+     },
+     "interactionRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/interaction"
+      },
+      "uniqueItems": true
+     },
+     "parameters": {
+      "type": "array",
+      "description": "Single parameters, for a component that handles one field.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "interactionRef": {
+         "$ref": "../meta/ids.json#/$defs/interaction"
+        },
+        "parameter": {
+         "type": "string",
+         "minLength": 1,
+         "description": "Name of the representation parameter."
+        }
+       },
+       "required": [
+        "interactionRef",
+        "parameter"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "minProperties": 1,
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "$schema",
+   "id",
+   "applicationRef",
+   "product"
   ],
   "unevaluatedProperties": false
  },
@@ -3086,15 +3303,6 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "string",
     "minLength": 1
    },
-   "reviewStatus": {
-    "type": "string",
-    "enum": [
-     "unreviewed",
-     "in-progress",
-     "reviewed",
-     "out-of-scope"
-    ]
-   },
    "extensions": {
     "type": "object",
     "propertyNames": {
@@ -3829,14 +4037,24 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "pattern": "^ctl_[0-9A-HJKMNP-TV-Z]{26}$",
     "description": "Identifier of a control: 'ctl_' followed by a ULID."
    },
+   "technology": {
+    "type": "string",
+    "pattern": "^tec_[0-9A-HJKMNP-TV-Z]{26}$",
+    "description": "Identifier of a technology: 'tec_' followed by a ULID."
+   },
    "finding": {
     "type": "string",
     "pattern": "^fnd_[0-9A-HJKMNP-TV-Z]{26}$",
     "description": "Identifier of a finding: 'fnd_' followed by a ULID."
    },
+   "engagement": {
+    "type": "string",
+    "pattern": "^eng_[0-9A-HJKMNP-TV-Z]{26}$",
+    "description": "Identifier of an engagement: 'eng_' followed by a ULID."
+   },
    "any": {
     "type": "string",
-    "pattern": "^(app|tgt|ifc|int|obs|shp|ent|st|ctx|rol|prn|auth|wf|ctl|fnd)_[0-9A-HJKMNP-TV-Z]{26}$",
+    "pattern": "^(app|tgt|ifc|int|obs|shp|ent|st|ctx|rol|prn|auth|wf|ctl|tec|fnd|eng)_[0-9A-HJKMNP-TV-Z]{26}$",
     "description": "Identifier of any WASMS object."
    }
   }
@@ -3895,23 +4113,13 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/meta/navigation.json",
   "title": "Navigation Fields",
-  "description": "Optional fields that help people navigate and track mapping progress. Used by Interactions, Workflows, and Shapes.",
+  "description": "An optional field that helps people navigate. Used by Interactions, Workflows, and Shapes.",
   "type": "object",
   "properties": {
    "group": {
     "type": "string",
     "minLength": 1,
     "description": "Primary feature area, e.g. checkout or user-management."
-   },
-   "reviewStatus": {
-    "type": "string",
-    "enum": [
-     "unreviewed",
-     "in-progress",
-     "reviewed",
-     "out-of-scope"
-    ],
-    "default": "unreviewed"
    }
   }
  },
@@ -5439,7 +5647,9 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "authScheme": "core/auth-scheme.json",
    "workflow": "workflows/workflow.json",
    "control": "core/control.json",
-   "finding": "core/finding.json"
+   "technology": "core/technology.json",
+   "finding": "core/finding.json",
+   "engagement": "core/engagement.json"
   },
   "kinds": [
    "binary",
@@ -5465,6 +5675,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "core/auth-scheme.json",
    "core/context.json",
    "core/control.json",
+   "core/engagement.json",
    "core/entity.json",
    "core/field-access.json",
    "core/finding.json",
@@ -5481,6 +5692,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "core/shape.json",
    "core/state.json",
    "core/target-scope.json",
+   "core/technology.json",
    "core/variable.json",
    "evidence/exchange.json",
    "evidence/wire.json",
@@ -5743,7 +5955,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/workflows/workflow-step.json",
   "title": "Workflow Step",
-  "description": "One step: invokes an Interaction or nested Workflow, binds values, checks success, extracts outputs, and may branch.",
+  "description": "One step: invokes an Interaction or nested Workflow, or computes a value; binds values, checks success, extracts outputs, and may branch.",
   "type": "object",
   "properties": {
    "stepId": {
@@ -5758,6 +5970,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "workflowRef": {
     "$ref": "../meta/ids.json#/$defs/workflow"
+   },
+   "computed": {
+    "$ref": "../meta/value-source.json#/$defs/computed",
+    "description": "Makes the step a computation: it sends nothing, and its result is the output 'value' (docs/workflows.md#computation-steps)."
    },
    "observationRef": {
     "$ref": "../meta/ids.json#/$defs/observation",
@@ -5819,8 +6035,25 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "required": [
      "workflowRef"
     ]
+   },
+   {
+    "required": [
+     "computed"
+    ]
    }
   ],
+  "dependentSchemas": {
+   "computed": {
+    "properties": {
+     "observationRef": false,
+     "stateRef": false,
+     "contextRefs": false,
+     "bindings": false,
+     "successCriteria": false,
+     "outputs": false
+    }
+   }
+  },
   "additionalProperties": false
  },
  "https://wasms.dev/schemas/0.6/workflows/workflow.json": {
