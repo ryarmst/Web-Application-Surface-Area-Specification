@@ -21,6 +21,8 @@ jobs:
         run: npm run generate:check
       - run: npm run build
       - run: npm test
+      - name: Packages work outside this repository
+        run: npm run check:packages
       - name: Validate examples
         run: npm run validate
       - name: Lint examples
