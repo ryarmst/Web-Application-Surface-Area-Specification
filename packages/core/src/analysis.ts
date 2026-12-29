@@ -404,9 +404,13 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
           suggestion: `Add a ${sid.location} input named ${sid.name} to the State's request inputs.`,
         });
       }
+      const observed = graph.interactions.filter((i) => i.observations?.some((o) => o.stateRef === state.id));
       for (const token of scheme.companionTokens ?? []) {
+        // Missing safety or observations cannot establish that a token is inapplicable.
+        const applicable = token.appliesTo === "all" ? observed : observed.filter((i) => i.safety !== "safe");
+        if (observed.length && !applicable.length) continue;
         if (token.sendAs.location === "cookie" || sends(token.sendAs.location, token.sendAs.name)) continue;
-        const inObservations = graph.interactions.some((i) => (i.observations ?? []).some((o) => o.stateRef === state.id && (o.inputs ?? []).some((x) => sendsAs({ location: x.location ?? locationOf(i, x.parameter), name: x.parameter ?? x.name ?? "" }, token.sendAs.location, token.sendAs.name))));
+        const inObservations = applicable.some((i) => (i.observations ?? []).some((o) => o.stateRef === state.id && (o.inputs ?? []).some((x) => sendsAs({ location: x.location ?? locationOf(i, x.parameter), name: x.parameter ?? x.name ?? "" }, token.sendAs.location, token.sendAs.name))));
         if (inObservations) continue;
         report("WASMS-A011", state.id, `${state.name} never sends ${scheme.name}'s companion token ${token.sendAs.name} (${token.sendAs.location}).`, {
           related: [scheme.id],
