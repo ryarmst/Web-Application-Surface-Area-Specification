@@ -402,6 +402,12 @@ function AuthSchemeForm({ obj, set, errorsAt }: FormProps) {
         <Row label="Session identifiers" errors={errorsAt?.("/sessionIdentifiers")}>
           <JsonText label="Session identifiers" multiline value={obj.sessionIdentifiers} onCommit={(v) => set(["sessionIdentifiers"], v)} />
         </Row>
+        <Row label="Companion tokens" errors={errorsAt?.("/companionTokens")}>
+          <JsonText label="Companion tokens" multiline value={obj.companionTokens} onCommit={(v) => set(["companionTokens"], v)} />
+        </Row>
+        <Row label="CSRF" errors={errorsAt?.("/csrf")}>
+          <JsonText label="CSRF" multiline value={obj.csrf} onCommit={(v) => set(["csrf"], v)} />
+        </Row>
       </dl>
     </Section>
   );

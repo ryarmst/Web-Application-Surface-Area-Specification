@@ -332,6 +332,14 @@ describe("what an answer must not leave out", () => {
     // The token goes with requests that change something.
     expect(read).not.toContain("X-XSRF");
     expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).toContain("- X-XSRF (header): the anti-CSRF token from the cookie XSRF of the same session");
+    const scheme = app.graph.authSchemes[0] as AuthScheme;
+    scheme.companionTokens![0]!.alsoAcceptedAs = [{ location: "body", name: "_csrf" }];
+    scheme.csrf = { defenses: ["double-submit-cookie", "custom-header"], requiredHeaders: [{ name: "X-Requested-With", value: "XMLHttpRequest" }] };
+    const write = renderRequest(app, { interaction: "Create order", state: "Customer A" });
+    expect(write).toContain("of the same session, or as body _csrf");
+    expect(write).toContain('- X-Requested-With (header): "XMLHttpRequest", which the application requires against CSRF');
+    scheme.csrf.exemptInteractionRefs = app.graph.interactions.map((i) => i.id);
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).not.toMatch(/X-XSRF|X-Requested-With/);
     expect(renderRequest(app, { interaction: "Get order", state: "Customer B" })).not.toContain("NOT signed in");
     expect(renderRequest(app, { interaction: "Home page", state: "Anonymous" })).not.toContain("Authentication");
   });

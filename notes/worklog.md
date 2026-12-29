@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-29 | Importer: States from a context file beside a HAR or `--state`, anti-CSRF tokens from pages, cookie attributes. Auth Schemes: `csrf` and more on companion tokens. Checked on four captures of Redmine 6.1.7: of 177 anonymous requests, 176 had been Unattributed and none is now. | (this commit) |
 | 2026-12-28 | The `@wasms` packages contain their compiled code and nothing else, and name exact versions of each other. `npm run check:packages` tests them in an empty project. Orchestrator work is tracked on its issues board. | (this commit) |
 | 2026-12-28 | Engagements replace review status (ADR 0027), computation steps in Workflows (ADR 0028) and Technologies as objects (ADR 0029). Explorer: Workflow editor, Edit Mode and the other changes from the design review, and graph lines that avoid objects. | `f69c4be` |
 | 2026-12-27 | M8 plan: testers suggest what selected traffic shows, and a queue holds the suggestions for processing. Replaces live sync ([plan-0.6.md](plan-0.6.md)). | (this commit) |

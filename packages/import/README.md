@@ -19,6 +19,7 @@ npx wasms import har capture.har --out models/shop      # write an application f
 | --- | --- |
 | `--pending` | Queue the changeset instead of applying it (store only). |
 | `--keep-static` | Also import images, fonts, stylesheets, scripts and media, which are skipped by default. |
+| `--state <name>` | The State that sent every request in the file. |
 | `--name <name>` | Application name when the import creates the application (default: the `--app` slug, or for `--out` the folder name; the description records the host). |
 | `--actor <name>`, `--message <text>` | Recorded on the changeset. The default actor is the user name. |
 
@@ -35,7 +36,8 @@ The command prints what it read and changed, including how many requests went to
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
 - a `session-cookie` scheme for cookies that a response sets and later requests send back, if they are HttpOnly or named like a session (`sid`, `session`, `auth`, `token`). `rotation` is `per-response` when a response replaces the value mid-session, otherwise `on-login`;
-- `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`);
+- the cookie's attributes (`SameSite`, `Secure`, `HttpOnly`);
+- `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`), and for values that a page held in a hidden field or a `meta` element and an accepted request sent back in a field or header. A scheme that an earlier import inferred and nobody has verified gets them from a later capture as well;
 - `bearer-token` and `basic` schemes for those `Authorization` headers;
 - `unauthenticatedSignature: $statusCode == 401` when any response is a 401.
 
@@ -45,6 +47,18 @@ The command prints what it read and changed, including how many requests went to
 - a successful sign-in (a body with a user field such as `email` or `username` and a password field, or HTTP Basic) makes the session values its response issues belong to that user, who gets a Principal and a State named after them;
 - a value a response issues on any other request (session rotation) belongs to whoever sent that request;
 - a value that matches nothing goes to an **Unattributed** State, for a person to sort out. That includes a session given to a visitor without one: if the visitor signs in in a way the importer does not recognise (single sign-on, say), its later requests must not count as Anonymous. When a recognised sign-in is sent with such a session, the requests before it are Anonymous.
+
+**States named by the recording.** Session values cannot tell a visitor's session from that of a user whose sign-in was not captured. A tool that records each State apart knows more. It can write a file beside the capture, named like it with `.context.jsonl` in place of `.har`, with one JSON object per line:
+
+```json
+{"entry": 0, "state": "Anonymous"}
+```
+
+`entry` is the index of the HAR entry, and other members are ignored. The import finds the file by itself. `--state <name>` does the same for a whole file from any tool. With a name:
+
+- the request belongs to the State of that name, which is created when the model has none;
+- requests before the State's first recognised sign-in still count as Anonymous, and the user who signs in becomes its Principal;
+- `Anonymous` covers requests with a session of a visitor. If a sign-in was seen with that session, it belongs to that user.
 
 The hashes attributed to a State are kept on it, under `extensions["x-wasms-import"].sessionHashes`, so a later capture without the sign-in (a Burp history of the same session, say) is still attributed. A hash is kept on one State: when another user signs in with the same session, it moves to theirs.
 
@@ -56,12 +70,13 @@ The hashes attributed to a State are kept on it, under `extensions["x-wasms-impo
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { importIntoStore, parseHar, planImport } from "@wasms/import";
+import { importIntoStore, parseHar, planImport, readContext } from "@wasms/import";
 import { SqliteStore } from "@wasms/store";
 
 const store = await SqliteStore.open(".wasms/store", { create: true });
 const entries = parseHar(await readFile("capture.har", "utf8"));
-const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice" });
+const states = await readContext("capture.har"); // undefined without a context file
+const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice", ...(states && { states }) });
 ```
 
 `planImport(documents, entries, options)` does the work without touching a store or the disk. It returns the documents to write (new and changed, in full), the exchanges to store and a report, so other callers (the MCP server, the Burp extension) can apply the plan their own way. `importIntoFolder` applies it to an application folder. `parseBurpXml` reads a Burp XML export (base64 or plain items, chunked and gzip, deflate or br bodies) into HAR entries. A body that would decompress to more than 64 MiB is kept compressed.

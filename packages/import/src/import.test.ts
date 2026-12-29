@@ -378,3 +378,76 @@ describe("sessions that begin before sign-in", () => {
     expect(hashesOf(merged, "bob")).toHaveLength(1);
   });
 });
+
+describe("States named by the recording", () => {
+  const HTML = { name: "Content-Type", value: "text/html; charset=utf-8" };
+  let second = 0;
+  const page = (method: string, path: string, options: { cookie?: string; sets?: string; status?: number; form?: string; token?: string; html?: string } = {}): HarEntry => ({
+    startedDateTime: new Date(Date.UTC(2026, 11, 29, 10, 0, second++)).toISOString(),
+    request: {
+      method,
+      url: `https://pages.test${path}`,
+      headers: [...(options.cookie ? [{ name: "Cookie", value: `_app=${options.cookie}` }] : []), ...(options.token ? [{ name: "X-CSRF-Token", value: options.token }] : [])],
+      ...(options.form ? { postData: { mimeType: "application/x-www-form-urlencoded", text: options.form } } : {}),
+    },
+    response: { status: options.status ?? 200, headers: [HTML, ...(options.sets ? [{ name: "Set-Cookie", value: `_app=${options.sets}; path=/; HttpOnly; SameSite=Lax` }] : [])], content: { mimeType: "text/html", text: options.html ?? "<p>page</p>" } },
+  });
+  const all = (entries: HarEntry[], state: string) => ({ format: "har" as const, states: entries.map(() => state) });
+  const visitor = [page("GET", "/", { sets: "visitor-1" }), page("GET", "/about", { cookie: "visitor-1", sets: "visitor-2" }), page("GET", "/news", { cookie: "visitor-2" })];
+  const max = [
+    page("GET", "/login", { sets: "before-1" }),
+    page("POST", "/login", { cookie: "before-1", sets: "max-1", status: 302, form: "username=max&password=pw" }),
+    page("GET", "/my", { cookie: "max-1" }),
+    page("GET", "/api/none"),
+  ];
+
+  it("keeps a visitor's session with Anonymous, and a user's with the State of that name", async () => {
+    // Without the names, the later requests of the visitor could be anyone's.
+    expect((await planImport([], visitor, { format: "har" })).report.byState).toEqual({ Anonymous: 1, Unattributed: 2 });
+    const first = await planImport([], visitor, all(visitor, "Anonymous"));
+    expect(first.report).toMatchObject({ byState: { Anonymous: 3 }, unattributed: 0 });
+    const second = await planImport(first.documents, max, all(max, "Manager"));
+    // The sign-in itself was sent by someone who was not signed in yet.
+    expect(second.report.byState).toEqual({ Anonymous: 2, Manager: 2 });
+    const docs = after(first.documents, second);
+    const manager = states(docs).find((s) => s.name === "Manager")!;
+    expect(docs.find((d) => d.id === manager.principalRef)).toMatchObject({ username: "max" });
+    // The session is known from now on, with a name and without one.
+    const later = [page("GET", "/my", { cookie: "max-1" }), page("POST", "/login", { cookie: "max-1", sets: "max-2", status: 302, form: "username=max&password=pw" })];
+    expect((await planImport(docs, later, { format: "har" })).report.byState).toEqual({ Manager: 2 });
+    expect((await planImport(docs, later, all(later, "manager"))).report.byState).toEqual({ Manager: 2 });
+    expect((await planImport(docs, max, all(max, "Manager"))).report.observations).toMatchObject({ created: 0 });
+  });
+
+  it("uses the State that an earlier import named after the user", async () => {
+    const first = await planImport([], max, { format: "har" });
+    const again = [page("GET", "/login", { sets: "b-2" }), page("POST", "/login", { cookie: "b-2", sets: "max-9", status: 302, form: "username=max&password=pw" }), page("GET", "/my", { cookie: "max-9" })];
+    const plan = await planImport(first.documents, again, all(again, "Manager"));
+    expect(states(after(first.documents, plan)).map((s) => s.name).sort()).toEqual(["Anonymous", "max"]);
+  });
+
+  it("finds the anti-CSRF token of a page by its value, also in a later capture", async () => {
+    const html = (t: string) => `<meta name="csrf-token" content="${t}" /><form><input type="hidden" name="authenticity_token" value="${t}-form"></form>`;
+    const writes = [
+      page("GET", "/new", { cookie: "max-1", html: html("tok/en+1==") }),
+      page("POST", "/posts", { cookie: "max-1", status: 302, form: new URLSearchParams({ title: "x", authenticity_token: "tok/en+1==-form" }).toString() }),
+      page("POST", "/posts/1/like", { cookie: "max-1", token: "tok/en+1==" }),
+      page("POST", "/posts/2/like", { cookie: "max-1", token: "tok/en+1==" }),
+      page("POST", "/posts/3/like", { cookie: "max-1", token: "made-up-token", status: 422 }),
+    ];
+    const first = await planImport([], max, all(max, "Max"));
+    const scheme = (docs: WasmsDocument[]) => docs.find((d) => d.id.startsWith("auth_")) as AuthScheme;
+    expect(scheme(first.documents).sessionIdentifiers).toEqual([{ location: "cookie", name: "_app", rotation: "on-login", cookie: { sameSite: "lax", secure: false, httpOnly: true } }]);
+    expect(scheme(first.documents).companionTokens).toBeUndefined();
+    const docs = after(first.documents, await planImport(first.documents, writes, all(writes, "Max")));
+    const [token, ...others] = scheme(docs).companionTokens!;
+    expect(others).toEqual([]);
+    expect(token).toMatchObject({ purpose: "csrf", sendAs: { location: "header", name: "X-CSRF-Token" }, alsoAcceptedAs: [{ location: "body", name: "authenticity_token" }] });
+    expect(new RegExp(token!.issuedIn!.regex!).exec(html("a+b"))?.[1]).toBe("a+b");
+    expect(validateDocument(scheme(docs)).valid).toBe(true);
+    // One that a person has reviewed is left as it is.
+    const reviewed = structuredClone(first.documents);
+    scheme(reviewed).provenance!.verified = true;
+    expect(scheme(after(reviewed, await planImport(reviewed, writes, all(writes, "Max")))).companionTokens).toBeUndefined();
+  });
+});

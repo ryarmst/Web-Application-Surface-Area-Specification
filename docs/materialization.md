@@ -85,7 +85,7 @@ This is the template for "Customer B reads Alice's order" in the simple-spa exam
 | `source` | What the template was built from, and the Interaction's `safety`. |
 | `request` | Method, absolute URL, headers and body with every known base value filled in. A value not known yet appears as a placeholder: the expression text for expressions and session values, otherwise `${parameter}`. Placeholders are not percent-encoded. |
 | `slots` | One entry per value (below). |
-| `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
+| `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, `csrf` (how a request without the token is refused), the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
 | `diagnostics` | Problems found while building the template, such as a parameter that matches nothing. |
 
 ---

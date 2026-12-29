@@ -194,6 +194,16 @@ function templateRegex(template: string): RegExp {
   return new RegExp(`^${parts.join("")}$`);
 }
 
+/** Why a session cookie leaves an Interaction open to forged requests, as far as the model says. */
+function csrfGap(scheme: AuthScheme, interactionId: string): string | undefined {
+  const { defenses, exemptInteractionRefs } = scheme.csrf ?? {};
+  if (defenses?.includes("none")) return "a cookie session with no defence against forged requests.";
+  if (exemptInteractionRefs?.includes(interactionId)) return "which accepts it without the defence against forged requests.";
+  if (defenses?.some((d) => d !== "same-site-cookie") || (scheme.companionTokens ?? []).some((t) => !t.purpose || t.purpose === "csrf")) return undefined;
+  if (defenses) return "a cookie session that only the SameSite attribute protects against forged requests.";
+  return "a cookie session with no anti-CSRF companion token.";
+}
+
 export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): AnalysisResult[] {
   const only = options.rules ? new Set(options.rules) : undefined;
   const on = (rule: string) => !only || only.has(rule);
@@ -369,20 +379,25 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
       }
     }
 
-    // A016: a state-changing request on a cookie session with no anti-CSRF token.
+    // A016: a state-changing request on a cookie session that nothing seems to protect against forged requests.
     if (on("WASMS-A016") && changing && !inAuthFlow && !signsInOrOut && iface) {
       const schemes = new Set<string>(iface.authSchemeRefs ?? []);
       for (const o of observations) {
         const ref = (graph.get(o.stateRef) as State | undefined)?.authSchemeRef;
         if (ref) schemes.add(ref);
       }
-      const cookie = [...schemes].map((id) => graph.get(id) as AuthScheme | undefined).find((s) => s?.type === "session-cookie" && !(s.companionTokens ?? []).some((t) => !t.purpose || t.purpose === "csrf"));
-      if (cookie && !findingsAbout([interaction.id, ...observations.map((o) => o.id)], ["csrf-protection"])) {
-        report("WASMS-A016", interaction.id, `${interaction.name} changes state on ${cookie.name}, a cookie session with no anti-CSRF companion token.`, {
-          related: [cookie.id],
-          suggestion: "Record the CSRF token in the Auth Scheme's companionTokens, or test for CSRF and raise a Finding.",
+      for (const id of schemes) {
+        const scheme = graph.get(id) as AuthScheme | undefined;
+        if (scheme?.type !== "session-cookie") continue;
+        const gap = csrfGap(scheme, interaction.id);
+        if (!gap) continue;
+        if (findingsAbout([interaction.id, ...observations.map((o) => o.id)], ["csrf-protection"])) break;
+        report("WASMS-A016", interaction.id, `${interaction.name} changes state on ${scheme.name}, ${gap}`, {
+          related: [scheme.id],
+          suggestion: "Record the defence in the Auth Scheme's companionTokens or csrf, or test for CSRF and raise a Finding.",
           fixes: [{ action: "raise-finding", label: "Raise CSRF Finding", kind: "vulnerability", code: "csrf-protection", targetRefs: [interaction.id] }],
         });
+        break;
       }
     }
   }
@@ -405,8 +420,9 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
         });
       }
       for (const token of scheme.companionTokens ?? []) {
-        if (token.sendAs.location === "cookie" || sends(token.sendAs.location, token.sendAs.name)) continue;
-        const inObservations = graph.interactions.some((i) => (i.observations ?? []).some((o) => o.stateRef === state.id && (o.inputs ?? []).some((x) => sendsAs({ location: x.location ?? locationOf(i, x.parameter), name: x.parameter ?? x.name ?? "" }, token.sendAs.location, token.sendAs.name))));
+        const places = [token.sendAs, ...(token.alsoAcceptedAs ?? [])];
+        if (places.some((p) => p.location === "cookie" || sends(p.location, p.name))) continue;
+        const inObservations = graph.interactions.some((i) => (i.observations ?? []).some((o) => o.stateRef === state.id && (o.inputs ?? []).some((x) => places.some((p) => sendsAs({ location: x.location ?? locationOf(i, x.parameter), name: x.parameter ?? x.name ?? "" }, p.location, p.name)))));
         if (inObservations) continue;
         report("WASMS-A011", state.id, `${state.name} never sends ${scheme.name}'s companion token ${token.sendAs.name} (${token.sendAs.location}).`, {
           related: [scheme.id],

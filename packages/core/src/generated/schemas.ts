@@ -83,6 +83,38 @@ export const schemas: Record<string, Record<string, unknown>> = {
       "rotation": {
        "$ref": "#/$defs/rotation",
        "description": "When the server issues a new value. Engines keep the latest value per session."
+      },
+      "cookie": {
+       "type": "object",
+       "description": "For a cookie: the attributes it is set with, which decide when browsers send it.",
+       "properties": {
+        "sameSite": {
+         "type": "string",
+         "enum": [
+          "strict",
+          "lax",
+          "none",
+          "unset"
+         ],
+         "description": "unset: the attribute is missing, and the browser's default applies."
+        },
+        "secure": {
+         "type": "boolean"
+        },
+        "httpOnly": {
+         "type": "boolean"
+        },
+        "domain": {
+         "type": "string",
+         "minLength": 1,
+         "description": "Omitted: sent to the host that set it only."
+        },
+        "path": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "additionalProperties": false
       }
      },
      "required": [
@@ -116,29 +148,35 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "output.json#/properties/from",
        "description": "Where the server sends the value: a cookie, a header, or a body path or regex."
       },
-      "sendAs": {
-       "type": "object",
-       "properties": {
-        "location": {
-         "type": "string",
-         "enum": [
-          "header",
-          "cookie",
-          "query",
-          "body"
-         ]
-        },
-        "name": {
-         "type": "string",
-         "minLength": 1,
-         "description": "Header, cookie or parameter name; for body, the field name or JSON Pointer."
-        }
+      "issuedByRefs": {
+       "type": "array",
+       "items": {
+        "$ref": "../meta/ids.json#/$defs/interaction"
        },
-       "required": [
-        "location",
-        "name"
+       "minItems": 1,
+       "uniqueItems": true,
+       "description": "Interactions whose responses hold the value, for a client that has none yet."
+      },
+      "sendAs": {
+       "$ref": "#/$defs/place"
+      },
+      "alsoAcceptedAs": {
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/place"
+       },
+       "minItems": 1,
+       "description": "Other places where the server accepts the value, e.g. a header in place of a form field."
+      },
+      "boundTo": {
+       "type": "string",
+       "enum": [
+        "session",
+        "user",
+        "action",
+        "none"
        ],
-       "additionalProperties": false
+       "description": "What the server checks the value against. session: any value issued to the same session; user: any issued to the same Principal; action: only one issued for this request; none: one of another session or a made-up one is accepted."
       },
       "appliesTo": {
        "type": "string",
@@ -160,6 +198,87 @@ export const schemas: Record<string, Record<string, unknown>> = {
      ],
      "additionalProperties": false
     }
+   },
+   "csrf": {
+    "type": "object",
+    "description": "How the application tells its own pages' requests from ones another site makes a browser send. Omitted: not known.",
+    "properties": {
+     "defenses": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "synchronizer-token",
+        "double-submit-cookie",
+        "custom-header",
+        "origin-check",
+        "fetch-metadata",
+        "same-site-cookie",
+        "none"
+       ]
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "What the server relies on. synchronizer-token: a value kept with the session; double-submit-cookie: a cookie that must match a header or field; custom-header: a header another site cannot add without permission; origin-check: Origin or Referer; fetch-metadata: Sec-Fetch-Site; same-site-cookie: the SameSite attribute of the session cookie; none: tested, and nothing prevents it. Tokens are described in companionTokens."
+     },
+     "requiredHeaders": {
+      "type": "array",
+      "description": "Headers that state-changing requests must carry, with the value where it matters, e.g. X-Requested-With: XMLHttpRequest.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "minLength": 1
+        },
+        "value": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "required": [
+        "name"
+       ],
+       "additionalProperties": false
+      },
+      "minItems": 1
+     },
+     "rejection": {
+      "type": "object",
+      "description": "What a request without the defense gets, so a refusal is not taken for an authorization denial.",
+      "properties": {
+       "signature": {
+        "type": "array",
+        "items": {
+         "$ref": "../workflows/criterion.json"
+        },
+        "minItems": 1,
+        "description": "Criteria that recognise the response."
+       },
+       "endsSession": {
+        "type": "boolean",
+        "description": "The server also ends or resets the session."
+       }
+      },
+      "additionalProperties": false
+     },
+     "exemptInteractionRefs": {
+      "type": "array",
+      "items": {
+       "$ref": "../meta/ids.json#/$defs/interaction"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "State-changing Interactions that accept a request without the defense."
+     },
+     "description": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "defenses"
+    ],
+    "additionalProperties": false
    },
    "loginWorkflowRef": {
     "$ref": "../meta/ids.json#/$defs/workflow"
@@ -311,6 +430,30 @@ export const schemas: Record<string, Record<string, unknown>> = {
      "periodic"
     ],
     "description": "none: fixed for the session; on-login: new value at each login; per-response: any response may carry a new value; periodic: renewed on a schedule."
+   },
+   "place": {
+    "type": "object",
+    "properties": {
+     "location": {
+      "type": "string",
+      "enum": [
+       "header",
+       "cookie",
+       "query",
+       "body"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Header, cookie or parameter name; for body, the field name or JSON Pointer."
+     }
+    },
+    "required": [
+     "location",
+     "name"
+    ],
+    "additionalProperties": false
    }
   }
  },

@@ -5,7 +5,7 @@ import { ANALYSIS_RULES, analyzeGraph, applySuppressions, parseSuppressions, typ
 import { toExchange } from "./evidence.js";
 import { Graph } from "./graph.js";
 import { loadEvidence, loadFolder } from "./node.js";
-import type { Exchange, HarEntry, WasmsDocument } from "./types.js";
+import type { AuthScheme, Exchange, HarEntry, WasmsDocument } from "./types.js";
 
 const dir = fileURLToPath(new URL("../../../examples/simple-spa/", import.meta.url));
 const { graph: base } = await loadFolder(dir);
@@ -243,6 +243,18 @@ describe("analysis rules", () => {
       docs.get(BEARER).companionTokens = [{ name: "nonce", purpose: "nonce", issuedIn: { location: "body", name: "nonce" }, sendAs: { location: "body", name: "nonce" } }];
     });
     expect(run(nonceOnly, "WASMS-A016")).toHaveLength(3);
+  });
+
+  it("A016: takes the recorded CSRF defences into account", () => {
+    const withCsrf = (csrf: AuthScheme["csrf"], tokens?: AuthScheme["companionTokens"]) =>
+      run(variant((docs) => Object.assign(docs.get(BEARER), { type: "session-cookie", csrf, ...(tokens ? { companionTokens: tokens } : {}) })), "WASMS-A016");
+    const token: AuthScheme["companionTokens"] = [{ name: "t", purpose: "csrf", issuedIn: { location: "body", regex: "x" }, sendAs: { location: "body", name: "t" }, alsoAcceptedAs: [{ location: "header", name: "X-T" }], boundTo: "session" }];
+    expect(withCsrf({ defenses: ["origin-check"] })).toEqual([]);
+    expect(withCsrf({ defenses: ["same-site-cookie"] })).toHaveLength(3);
+    expect(withCsrf({ defenses: ["none"] }, token)[0]!.message).toContain("no defence");
+    const exempt = withCsrf({ defenses: ["synchronizer-token"], rejection: { signature: [{ condition: "$statusCode == 422" }], endsSession: true }, exemptInteractionRefs: [CREATE_ORDER] }, token);
+    expect(ids(exempt)).toEqual([CREATE_ORDER]);
+    expect(exempt[0]!.message).toContain("accepts it without");
   });
 });
 
