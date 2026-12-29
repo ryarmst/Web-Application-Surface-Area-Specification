@@ -433,6 +433,13 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   });
 }
 
+/** Draft arguments may fail their schema; only inspect expressions that are actually strings. */
+function argumentExpression(arg: unknown): string | undefined {
+  if (arg === null || typeof arg !== "object" || Array.isArray(arg)) return undefined;
+  const expression = (arg as { expression?: unknown }).expression;
+  return typeof expression === "string" ? expression : undefined;
+}
+
 function lintInput(
   input: Input,
   path: string,
@@ -455,7 +462,8 @@ function lintInput(
   if (input.variable && !declared.has(input.variable)) report("WASMS-L009", `Variable '${input.variable}' is not declared`, { id, path: `${path}/variable` });
   if (input.expression) checkVars(input.expression, declared, id, `${path}/expression`, report);
   for (const [name, arg] of Object.entries(input.computed?.args ?? {})) {
-    if ("expression" in arg) checkVars(arg.expression, declared, id, `${path}/computed/args/${name}/expression`, report);
+    const expression = argumentExpression(arg);
+    if (expression !== undefined) checkVars(expression, declared, id, `${path}/computed/args/${name}/expression`, report);
   }
   const secret = isSecret(input.shape, shapes) || isSecret(paramShape, shapes) || (!!shapeRef && shapes.get(shapeRef)?.tracking === "secret");
   if (input.literal !== undefined && secret) {
@@ -585,9 +593,10 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
   };
   for (const [step, path] of all) {
     for (const [name, arg] of Object.entries(step.computed?.args ?? {})) {
-      if (!("expression" in arg)) continue;
-      checkSteps(arg.expression, `${path}/computed/args/${name}/expression`);
-      checkComputation(() => expressionsIn(arg.expression), `${path}/computed/args/${name}/expression`);
+      const expression = argumentExpression(arg);
+      if (expression === undefined) continue;
+      checkSteps(expression, `${path}/computed/args/${name}/expression`);
+      checkComputation(() => expressionsIn(expression), `${path}/computed/args/${name}/expression`);
     }
     if (step.computed)
       for (const [ai, a] of [...(step.onSuccess ?? []), ...(step.onFailure ?? [])].entries())
@@ -595,7 +604,8 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
     (step.bindings ?? []).forEach((bd, bi) => {
       if (bd.expression) checkSteps(bd.expression, `${path}/bindings/${bi}/expression`);
       for (const [name, arg] of Object.entries(bd.computed?.args ?? {})) {
-        if ("expression" in arg) checkSteps(arg.expression, `${path}/bindings/${bi}/computed/args/${name}/expression`);
+        const expression = argumentExpression(arg);
+        if (expression !== undefined) checkSteps(expression, `${path}/bindings/${bi}/computed/args/${name}/expression`);
       }
     });
     for (const [k, v] of Object.entries(step.outputs ?? {})) checkSteps(v, `${path}/outputs/${k}`);

@@ -289,3 +289,33 @@ describe("evidence retention", () => {
     expect(truncateUtf8("a😀b", 3)).toBe("a");
   });
 });
+
+describe("malformed computed arguments in draft models", () => {
+  const locations = ["observation", "state", "computation", "binding"] as const;
+  const malformed = ["$request.body", 42, null, [], { expression: 42 }, { expression: null }];
+  it.each(locations.flatMap((location) => malformed.map((argument) => ({ location, argument }))))(
+    "$location computation reports schema errors for $argument without stopping lint",
+    ({ location, argument }) => {
+      const g = graphWith("rest", ({ app, ifc }) => {
+        const state = newId("state");
+        const interaction = newId("interaction");
+        const inWorkflow = location === "computation" || location === "binding";
+        const computed = { fn: "sha256", args: { input: argument, other: { expression: inWorkflow ? "$steps.missing.outputs.value" : "$vars.missing" } } };
+        return [
+          { $schema: schemaUrl("core/state.json"), id: state, applicationRef: app, name: "s", provenance: prov,
+            ...(location === "state" && { authSchemeRef: newId("authScheme"), request: { inputs: [{ location: "header", name: "X-Test", computed }] } }) },
+          { $schema: schemaUrl("core/interaction.json"), id: interaction, interfaceRef: ifc, name: "x", description: "d", protocol: "rest", safety: "safe",
+            representation: { method: "GET", path: "/x", parameters: [{ name: "q", in: "query", shape: { kind: "string" } }] },
+            observations: [{ id: newId("observation"), stateRef: state, disposition: "allowed",
+              inputs: location === "observation" ? [{ parameter: "q", computed }] : [] }] },
+          ...(inWorkflow ? [{ $schema: schemaUrl("workflows/workflow.json"), id: newId("workflow"), applicationRef: app, name: "w", provenance: prov,
+            steps: [{ stepId: "one", ...(location === "computation" ? { computed } : { interactionRef: interaction, bindings: [{ target: "q", computed }] }) }] }] : []),
+        ];
+      });
+      const found = lintGraph(g);
+      expect(found.some((f) => f.rule === "WASMS-L001" && f.path?.includes("computed/args/input"))).toBe(true);
+      // A malformed argument must not hide independent diagnostics.
+      expect(found.some((f) => f.rule === (location === "computation" || location === "binding" ? "WASMS-L016" : location === "state" ? "WASMS-L002" : "WASMS-L009"))).toBe(true);
+    },
+  );
+});
