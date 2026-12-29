@@ -202,6 +202,20 @@ describe("analysis rules", () => {
     });
     const results = run(overlap, "WASMS-A012");
     expect(results.map((r) => r.related)).toEqual([[GET_ORDER], [twin(ORDER_SHAPE)]]);
+
+    // A discriminator tells two Interactions apart whose paths overlap.
+    const told = (literal: string | undefined, template: string | undefined) =>
+      run(
+        variant((docs) => {
+          const by = (value?: string) => (value ? { discriminator: { in: "query", nameOrPath: "action", value } } : {});
+          const latest = { ...structuredClone(docs.get(GET_ORDER)), id: twin(GET_ORDER), name: "Latest order", observations: [] };
+          latest.representation = { method: "GET", path: "/orders/latest", ...by(literal) };
+          docs.set(latest.id, latest);
+          Object.assign(docs.get(GET_ORDER).representation, by(template));
+        }),
+        "WASMS-A012",
+      ).length;
+    expect([told("a", "a"), told("a", "b"), told(undefined, "a"), told("a", undefined)]).toEqual([1, 0, 0, 0]);
   });
 
   it("A013: evidence older than the limit, by exchange time", () => {

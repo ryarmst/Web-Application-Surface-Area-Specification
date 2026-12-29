@@ -441,18 +441,20 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
   if (on("WASMS-A012")) {
     for (const iface of graph.interfaces) {
       const list = graph.interactionsOf(iface.id).filter((i) => !!pathOf(i));
-      // Each template's pattern is compiled once, grouped by method.
+      // What a discriminator tells apart, such as an edit and a delete that are both sent with POST, does not overlap.
+      const kindOf = (i: Interaction) => `${effectiveMethod(i) ?? ""} ${canonicalJson((i.representation as { discriminator?: unknown }).discriminator ?? null)}`;
+      // Each template's pattern is compiled once, grouped by method and discriminator.
       const templates = new Map<string, Array<{ template: Interaction; t: string; re: RegExp }>>();
       for (const template of list) {
         const t = pathOf(template)!;
         if (!t.includes("{")) continue;
-        const method = effectiveMethod(template) ?? "";
-        (templates.get(method) ?? templates.set(method, []).get(method)!).push({ template, t, re: templateRegex(t) });
+        const kind = kindOf(template);
+        (templates.get(kind) ?? templates.set(kind, []).get(kind)!).push({ template, t, re: templateRegex(t) });
       }
       for (const literal of list) {
         const path = pathOf(literal)!;
         if (path.includes("{")) continue;
-        for (const { template, t, re } of templates.get(effectiveMethod(literal) ?? "") ?? []) {
+        for (const { template, t, re } of templates.get(kindOf(literal)) ?? []) {
           if (re.test(path)) {
             report("WASMS-A012", literal.id, `${literal.name} (${path}) is also matched by ${template.name} (${t}).`, {
               related: [template.id],
