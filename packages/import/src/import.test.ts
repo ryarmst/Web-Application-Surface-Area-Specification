@@ -471,6 +471,11 @@ describe("States named by the recording", () => {
     expect(others).toEqual([]);
     expect(token).toMatchObject({ purpose: "csrf", sendAs: { location: "header", name: "X-CSRF-Token" }, alsoAcceptedAs: [{ location: "body", name: "authenticity_token" }] });
     expect(new RegExp(token!.issuedIn!.regex!).exec(html("a+b"))?.[1]).toBe("a+b");
+    // A longer name that starts the same is another one, as in Spring's pages.
+    const spring = '<meta name="_csrf_header" content="X-CSRF-TOKEN"/><meta name="_csrf" content="spring-token"/>';
+    const sends = [page("GET", "/s", { cookie: "max-1", html: spring }), page("POST", "/s", { cookie: "max-1", token: "spring-token" })];
+    const fromSpring = scheme(after(first.documents, await planImport(first.documents, sends, all(sends, "Max")))).companionTokens![0]!;
+    expect(new RegExp(fromSpring.issuedIn!.regex!).exec(spring)?.[1]).toBe("spring-token");
     expect(validateDocument(scheme(docs)).valid).toBe(true);
     // One that a person has reviewed is left as it is.
     const reviewed = structuredClone(first.documents);
