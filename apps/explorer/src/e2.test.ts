@@ -185,6 +185,15 @@ describe("quick capture", () => {
     expect(matchCapture(graph, { method: "GET", url: "https://elsewhere.test/" }).targetScope).toBeUndefined();
   });
 
+  it("tells an edit form from a delete button at one address", () => {
+    const form = (method: string) => parseCurl(`curl 'https://api.acme-store.test/orders/42' --data-raw '_method=${method}'`);
+    const doc = scaffoldInteraction(graph, matchCapture(graph, form("delete")).interfaces[0]!.id, form("delete"), "/orders/42");
+    expect(doc).toMatchObject({ name: "POST /orders/{orderId} (_method=delete)", safety: "destructive", representation: { discriminator: { in: "body", nameOrPath: "_method", value: "delete" } } });
+    const more = new Graph([...graph.all(), doc as unknown as WasmsDocument]);
+    expect(matchCapture(more, form("delete")).interaction?.id).toBe(doc.id);
+    expect(matchCapture(more, form("patch")).interaction?.id).not.toBe(doc.id);
+  });
+
   it("scaffolds an Interaction with path, query and body parameters", () => {
     const req = parseCurl(`curl 'https://api.acme-store.test/carts/42/items?expand=prices' -H 'Content-Type: application/json' --data-raw '{"productId":"p-1","quantity":2}'`);
     const m = matchCapture(graph, req);

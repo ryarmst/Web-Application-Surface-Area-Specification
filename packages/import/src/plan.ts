@@ -5,12 +5,14 @@
 import {
   Graph,
   canonicalJson,
+  carriesDiscriminator,
   classifyExchange,
   findInteraction,
   hashText,
   headerValue,
   interactionSignature,
   isStaticContentType,
+  methodOverride,
   newId,
   normalizeContentType,
   proposeResponseSignature,
@@ -22,6 +24,7 @@ import {
   type Application,
   type AuthScheme,
   type CapturedRequest,
+  type Discriminator,
   type Disposition,
   type Exchange,
   type HarEntry,
@@ -118,7 +121,8 @@ interface Item {
 const capturedRequest = (entry: HarEntry): CapturedRequest => ({
   method: entry.request.method.toUpperCase(),
   url: entry.request.url,
-  headers: entry.request.headers ?? [],
+  // Some exports give the type of the body beside it only.
+  headers: [...(entry.request.headers ?? []), ...(entry.request.postData?.mimeType && !headerValue(entry.request.headers, "content-type") ? [{ name: "Content-Type", value: entry.request.postData.mimeType }] : [])],
   ...(entry.request.postData?.text !== undefined ? { body: entry.request.postData.text } : {}),
 });
 
@@ -640,14 +644,21 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const path = relativePath(item.url, scope.baseUrl ?? item.url.origin);
     const scaffold = requestParameters(request, path, { ignoreHeaders });
     const navigationKind = request.method === "POST" ? "form-post" : "page";
-    const representationFor = (template: string) =>
-      protocol === "document"
-        ? { method: request.method, path: template, navigationKind, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) }
-        : { method: request.method, path: template, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) };
+    // A form that edits and one that deletes are both sent with POST to one address.
+    const override = methodOverride(request);
+    const representationFor = (template: string, discriminator = override) => ({
+      method: request.method,
+      path: template,
+      ...(protocol === "document" ? { navigationKind } : {}),
+      ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}),
+      ...(discriminator ? { discriminator } : {}),
+    });
     // An Interaction fits when its template matches the path and its signature equals the request's under that template.
     const fits = (i: Interaction) => {
-      const rep = i.representation as { path?: string };
-      return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path) as Interaction["representation"] });
+      const rep = i.representation as { path?: string; discriminator?: Discriminator };
+      // One that the model already has counts when the request carries it, also when it is no method override, such as grant_type.
+      const own = rep.discriminator && carriesDiscriminator(request, rep.discriminator) ? rep.discriminator : undefined;
+      return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path, own) as Interaction["representation"] });
     };
     let interaction = findInteraction(graph, [iface], request.method, path, fits)?.interaction;
     if (!interaction) {
@@ -657,14 +668,14 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         $schema: schemaUrl("core/interaction.json"),
         id: newId("interaction"),
         interfaceRef: iface.id,
-        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}`,
+        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override ? ` (${override.nameOrPath}=${override.value})` : ""}`,
         protocol,
         representation: {
           ...representationFor(scaffold.template),
           ...(scaffold.parameters.length ? { parameters: scaffold.parameters } : {}),
           ...(ok && mime ? { responseContentType: mime } : {}),
         } as Interaction["representation"],
-        safety: safetyForMethod(request.method),
+        safety: safetyForMethod(override?.value ?? request.method),
         provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8),
       });
       createdInteractions.add(interaction.id);

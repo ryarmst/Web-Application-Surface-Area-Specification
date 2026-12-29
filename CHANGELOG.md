@@ -104,6 +104,7 @@ These entries were reconstructed from the git history in December 2026 and are a
 
 ### After the first constructor run on a server-rendered application
 - Auth Schemes describe CSRF defences: `csrf` (defences, required headers, what a refused request looks like, exempt Interactions), `alsoAcceptedAs`, `issuedByRefs` and `boundTo` on companion tokens, and `cookie` attributes such as `SameSite` on session identifiers ([docs/auth-schemes.md](docs/auth-schemes.md#csrf-defences-csrf)). `WASMS-A016` reports exempt Interactions, and sessions that only `SameSite` protects. Request templates and `wasms mcp` pass them on.
+- `document` representations take a `discriminator`, as `rest` does, and it is part of their signature. The importer and the explorer's capture set it for requests that ask for another method (`_method=delete`), and match requests to Interactions by it ([docs/protocols.md](docs/protocols.md#5-document--browser-surface-protocol-document)).
 - `wasms import` finds anti-CSRF tokens that come from a page, and cookie attributes.
 - `wasms import har` takes the State of each entry from a `.context.jsonl` file beside the capture, and `--state <name>` names it for a whole file. A visitor's session no longer ends up under Unattributed when the recording says whose it was.
 

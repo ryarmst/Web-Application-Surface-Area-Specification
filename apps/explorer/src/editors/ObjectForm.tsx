@@ -222,6 +222,9 @@ function InteractionForm({ id, obj, set, errorsAt }: FormProps & { id: string })
               <Row label="Request type">
                 <TextField label="Request content type" mono value={rep.requestContentType as string | undefined} options={["application/json", "application/x-www-form-urlencoded", "multipart/form-data", "text/xml"]} onCommit={(v) => set(["representation", "requestContentType"], v.trim())} />
               </Row>
+              <Row label="Told apart by" errors={errorsAt?.("/representation/discriminator")} hint="Where one method and path do several things: in, nameOrPath and value, e.g. _method=delete.">
+                <JsonText label="Discriminator" value={rep.discriminator} onCommit={(v) => set(["representation", "discriminator"], v)} />
+              </Row>
             </>
           ) : (
             <Row label="Representation" errors={errorsAt?.("/representation")}>

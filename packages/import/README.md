@@ -33,6 +33,8 @@ The command prints what it read and changed, including how many requests went to
 
 **Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. New Interactions get a `safety` guessed from the method.
 
+A `POST` that asks for another method, in a field or query parameter `_method` or a header such as `X-HTTP-Method-Override`, gets a `discriminator` with it, and the `safety` of the method it asks for. An edit form and a delete button at one address thus become two Interactions. An Interaction in the model that has any other discriminator, such as `grant_type`, matches the requests that carry its value. One without a discriminator, from an import before 2026-12-29, stays as it is and may mix both.
+
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
 - a `session-cookie` scheme for cookies that a response sets and later requests send back, if they are HttpOnly or named like a session (`sid`, `session`, `auth`, `token`). `rotation` is `per-response` when a response replaces the value mid-session, otherwise `on-login`;
@@ -83,7 +85,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 
 ## Limits
 
-- The importer recognises REST and page traffic only. GraphQL, SOAP and JSON-RPC requests become `rest` Interactions without a discriminator, and WebSocket messages are not read (HAR 1.2 has no place for them).
+- The importer recognises REST and page traffic only. GraphQL, SOAP and JSON-RPC requests become `rest` Interactions that are not told apart by operation, and WebSocket messages are not read (HAR 1.2 has no place for them).
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.

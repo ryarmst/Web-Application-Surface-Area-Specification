@@ -2,7 +2,7 @@
 // explorer and the MCP server both use these.
 import { effectiveMethod, type Graph } from "./graph.js";
 import { scopeOf, type ScopeVerdict } from "./scope.js";
-import type { Disposition, Engagement, GraphqlRepresentation, Interaction, SoapRepresentation, WebsocketRepresentation } from "./types.js";
+import type { Discriminator, Disposition, Engagement, GraphqlRepresentation, Interaction, SoapRepresentation, WebsocketRepresentation } from "./types.js";
 
 /** Display name of any object, falling back to its id. Observations are named inside their Interaction. */
 export function nameOf(graph: Graph, id: string): string {
@@ -38,7 +38,10 @@ export function operationOf(interaction: Interaction): { verb: string; target: s
 /** One-line summary of what an Interaction is, per protocol. */
 export function interactionSummary(interaction: Interaction): string {
   const { verb, target } = operationOf(interaction);
-  return target ? `${verb} ${target}` : verb;
+  const { discriminator: d } = interaction.representation as { discriminator?: Partial<Discriminator> };
+  // Two Interactions can share a method and a path, and only this tells them apart.
+  const by = d?.nameOrPath ? ` (${d.nameOrPath}=${d.value})` : "";
+  return target ? `${verb} ${target}${by}` : verb;
 }
 
 /** One State and Interaction of the authorization matrix. */

@@ -246,6 +246,7 @@ export interface DocumentRepresentation {
   parameters?: HttpParameter[];
   requestContentType?: string;
   responseContentType?: string;
+  discriminator?: Discriminator;
   route?: string;
 }
 

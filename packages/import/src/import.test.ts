@@ -450,4 +450,25 @@ describe("States named by the recording", () => {
     scheme(reviewed).provenance!.verified = true;
     expect(scheme(after(reviewed, await planImport(reviewed, writes, all(writes, "Max")))).companionTokens).toBeUndefined();
   });
+
+  it("keeps editing and deleting at one address apart, and uses discriminators that the model has", async () => {
+    const form = (path: string, body: string) => page("POST", path, { cookie: "max-1", status: 302, form: body });
+    const writes = [form("/issues/1", "_method=patch&title=a"), form("/issues/1", "_method=delete"), form("/issues/2", "_method=DELETE"), form("/issues", "title=b")];
+    const first = await planImport([], writes, { format: "har" });
+    const summary = (docs: WasmsDocument[]) => interactions(docs).map((i) => [i.name, i.safety, i.observations!.length]);
+    expect(summary(first.documents)).toEqual([
+      ["POST /issues/{issueId} (_method=patch)", "state-changing", 1],
+      ["POST /issues/{issueId} (_method=delete)", "destructive", 1],
+      ["POST /issues", "state-changing", 1],
+    ]);
+    expect(interactions(first.documents).every((i) => validateDocument(i).valid && i.protocol === "document")).toBe(true);
+    expect(lintGraph(new Graph(first.documents)).filter((r) => r.level === "error")).toEqual([]);
+    expect(await planImport(first.documents, writes, { format: "har" })).toMatchObject({ documents: [] });
+
+    const docs = structuredClone(first.documents);
+    const save = interactions(docs)[2]!;
+    Object.assign(save.representation, { path: "/index.php", discriminator: { in: "query", nameOrPath: "action", value: "save" } });
+    const next = await planImport(docs, [form("/index.php?action=save", "title=c"), form("/index.php?action=other", "title=c")], { format: "har" });
+    expect(interactions(next.documents).map((i) => [i.id === save.id, i.name])).toEqual([[true, save.name], [false, "POST /index.php"]]);
+  });
 });

@@ -1,6 +1,7 @@
 // Interaction signatures (docs/protocols.md#interaction-identity): the canonical
 // key that decides whether two requests are the same Interaction.
 import type {
+  Discriminator,
   DocumentRepresentation,
   GraphqlRepresentation,
   Interaction,
@@ -29,6 +30,8 @@ export function normalizePathTemplate(path: string): string {
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
 
+const discriminatorPart = (d: Discriminator | undefined) => (d ? [`${d.in}:${d.nameOrPath}=${d.value}`] : []);
+
 function restSignature(rep: RestRepresentation): string {
   // A request has a body when a body parameter is modelled, or when a content type
   // is recorded for a method that can carry one (a draft imported before its body
@@ -37,8 +40,7 @@ function restSignature(rep: RestRepresentation): string {
     (rep.parameters ?? []).some((p) => p.in === "body") || (!!rep.requestContentType && !BODYLESS_METHODS.has(rep.method.toUpperCase()));
   const parts = ["rest", rep.method.toUpperCase(), normalizePathTemplate(rep.path)];
   if (hasBody) parts.push(normalizeContentType(rep.requestContentType) ?? "");
-  if (rep.discriminator) parts.push(`${rep.discriminator.in}:${rep.discriminator.nameOrPath}=${rep.discriminator.value}`);
-  return parts.join(" ");
+  return [...parts, ...discriminatorPart(rep.discriminator)].join(" ");
 }
 
 export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation">): string {
@@ -48,7 +50,7 @@ export function interactionSignature(interaction: Pick<Interaction, "protocol" |
       return restSignature(rep as RestRepresentation);
     case "document": {
       const d = rep as DocumentRepresentation;
-      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind].join(" ");
+      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind, ...discriminatorPart(d.discriminator)].join(" ");
     }
     case "graphql": {
       const g = rep as GraphqlRepresentation;
