@@ -340,6 +340,11 @@ describe("what an answer must not leave out", () => {
     expect(write).toContain('- X-Requested-With (header): "XMLHttpRequest", which the application requires against CSRF');
     scheme.csrf.exemptInteractionRefs = app.graph.interactions.map((i) => i.id);
     expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).not.toMatch(/X-XSRF|X-Requested-With/);
+    // A token without a purpose counts as one against CSRF, as in WASMS-A016.
+    delete scheme.companionTokens![0]!.purpose;
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).not.toContain("X-XSRF");
+    scheme.csrf.exemptInteractionRefs = [];
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).toContain("- X-XSRF (header): the anti-CSRF token");
     expect(renderRequest(app, { interaction: "Get order", state: "Customer B" })).not.toContain("NOT signed in");
     expect(renderRequest(app, { interaction: "Home page", state: "Anonymous" })).not.toContain("Authentication");
   });

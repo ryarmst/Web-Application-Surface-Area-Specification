@@ -266,6 +266,13 @@ describe("analysis rules", () => {
     expect(withCsrf({ defenses: ["origin-check"] })).toEqual([]);
     expect(withCsrf({ defenses: ["same-site-cookie"] })).toHaveLength(3);
     expect(withCsrf({ defenses: ["none"] }, token)[0]!.message).toContain("no defence");
+    // A token that anyone can bring along prevents nothing, unless only a header takes it.
+    const loose = [{ ...token[0]!, boundTo: "none" as const }];
+    expect(withCsrf(undefined, loose)).toHaveLength(3);
+    expect(withCsrf({ defenses: ["synchronizer-token"] }, loose)[0]!.message).toContain("issued to someone else");
+    expect(withCsrf({ defenses: ["synchronizer-token", "origin-check"] }, loose)).toEqual([]);
+    expect(withCsrf(undefined, [{ ...loose[0]!, sendAs: { location: "header", name: "X-T" } }])).toEqual([]);
+    expect(withCsrf(undefined, [...loose, ...token])).toEqual([]);
     const exempt = withCsrf({ defenses: ["synchronizer-token"], rejection: { signature: [{ condition: "$statusCode == 422" }], endsSession: true }, exemptInteractionRefs: [CREATE_ORDER] }, token);
     expect(ids(exempt)).toEqual([CREATE_ORDER]);
     expect(exempt[0]!.message).toContain("accepts it without");

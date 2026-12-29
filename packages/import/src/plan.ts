@@ -112,6 +112,8 @@ interface Item {
   exchange: Exchange;
   /** Hashes of the session values the request carried. */
   sessionHashes: string[];
+  /** Hashes of the session values the response issued. */
+  issuedHashes: string[];
   /** Auth Schemes whose session identifiers the request carried. */
   schemes: Set<string>;
   actor: string;
@@ -172,7 +174,8 @@ function responseCookies(entry: HarEntry): IssuedCookie[] {
         .filter((h) => h.name.toLowerCase() === "set-cookie")
         .map((h) => {
           const [pair = "", ...attrs] = h.value.split(";").map((s) => s.trim());
-          const expires = attrs.find((a) => /^expires=/i.test(a))?.slice(8);
+          const ended = attrs.some((a) => /^max-age=(0|-\d+)$/i.test(a));
+          const expires = ended ? new Date(0).toISOString() : attrs.find((a) => /^expires=/i.test(a))?.slice(8);
           const eq = pair.indexOf("=");
           return {
             name: pair.slice(0, Math.max(eq, 0)).trim(), // no "=": a cookie without a name
@@ -351,7 +354,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       report.skipped.static++;
       continue;
     }
-    items.push({ index, raw, url, exchange: await toExchange(raw, { source }), sessionHashes: [], schemes: new Set(), actor: ANONYMOUS });
+    items.push({ index, raw, url, exchange: await toExchange(raw, { source }), sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
   const exchanges = new Map(items.map((i) => [i.exchange.hash, i.exchange]));
@@ -431,6 +434,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (!status) continue;
     // A server may rotate the session on any response, a refused one included.
     const issued = new Set(schemes.flatMap((s) => (s.sessionIdentifiers ?? []).flatMap((id) => issuedValues(item.raw, id))));
+    item.issuedHashes = await Promise.all([...issued].map((v) => hashText(v)));
     const user = status < 400 ? loginUser(item.raw) : undefined;
     if (user && actorNamed && (issued.size || (status >= 300 && status < 400))) {
       // The State signs in here for the first time, so what it sent before was sent without a session of its own.
@@ -438,7 +442,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         for (const earlier of items) {
           if (earlier.actor === actorNamed) {
             earlier.actor = ANONYMOUS;
-            for (const h of earlier.sessionHashes) if (known.get(h) === actorNamed) known.delete(h);
+            for (const h of [...earlier.sessionHashes, ...earlier.issuedHashes]) if (known.get(h) === actorNamed) known.delete(h);
           }
           if (earlier === item) break;
         }
@@ -446,13 +450,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       signedIn.add(actorNamed);
       signedInAs.set(actorNamed, user);
       loginEvidence.set(actorNamed, loginEvidence.get(actorNamed) ?? item.exchange.hash);
-      const hashes = issued.size ? await Promise.all([...issued].map((v) => hashText(v))) : item.sessionHashes;
+      const hashes = issued.size ? item.issuedHashes : item.sessionHashes;
       for (const h of hashes) remember(actorNamed, h, true);
     } else if (user && (issued.size || (status >= 300 && status < 400))) {
       // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
       const actor = `principal:${user}`;
       loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
-      const hashes = issued.size ? await Promise.all([...issued].map((v) => hashText(v))) : item.sessionHashes;
+      const hashes = issued.size ? item.issuedHashes : item.sessionHashes;
       // This sign-in shows that the session it was sent with was not signed in until now.
       const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
       for (const earlier of items) {
@@ -462,8 +466,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       for (const h of before) givenBeforeSignIn.delete(h);
       for (const h of hashes) remember(actor, h, true);
     } else {
-      for (const v of issued) {
-        const h = await hashText(v);
+      for (const h of item.issuedHashes) {
         remember(item.actor, h, !!actorNamed);
         if (item.actor === ANONYMOUS) givenBeforeSignIn.add(h);
       }
@@ -810,6 +813,8 @@ function cookieAttributes(items: Item[], name: string): Pick<Identifier, "cookie
   for (const { raw } of items) {
     for (const h of raw.response?.headers ?? []) {
       if (h.name.toLowerCase() !== "set-cookie" || !h.value.startsWith(`${name}=`)) continue;
+      // One that is cleared often lacks the attributes.
+      if (!responseCookies({ ...raw, response: { ...raw.response!, cookies: undefined, headers: [h] } } as HarEntry).length) continue;
       const attrs = h.value.split(";").slice(1).map((a) => a.trim().toLowerCase());
       const sameSite = attrs.find((a) => a.startsWith("samesite="))?.slice(9);
       return { cookie: { sameSite: sameSite === "strict" || sameSite === "lax" || sameSite === "none" ? sameSite : "unset", secure: attrs.includes("secure"), httpOnly: attrs.includes("httponly") } };

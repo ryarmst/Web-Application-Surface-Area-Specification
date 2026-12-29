@@ -107,7 +107,7 @@ An engine keeps the latest value it has seen for each session and, for `per-resp
 | `session` | to the same session |
 | `user` | to the same Principal, in any session |
 | `action` | for this request only, such as a token for each form |
-| `none` | to anyone, or not at all. An attacker can then use a token of their own. |
+| `none` | to anyone, or not at all. An attacker can then use a token of their own, unless the server takes it from a header only. |
 
 - `appliesTo` is `state-changing` (default: only requests to Interactions whose `safety` is not `safe`) or `all`.
 

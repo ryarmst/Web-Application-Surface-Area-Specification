@@ -63,9 +63,12 @@ export function matchCapture(graph: Graph, request: Pick<ParsedRequest, "method"
   const basePath = parseUrl(targetScope?.baseUrl)?.pathname.replace(/\/$/, "") ?? "";
   if (basePath && path.startsWith(basePath)) path = path.slice(basePath.length) || "/";
   const interfaces = targetScope ? graph.interfaces.filter((i) => i.targetScopeRef === targetScope.id && HTTP_PROTOCOLS.has(i.protocol)) : [];
+  const full = { ...request, headers: request.headers ?? [] };
+  const override = methodOverride(full);
   const best = findInteraction(graph, interfaces, request.method, path, (i) => {
     const { discriminator: d } = i.representation as { discriminator?: Partial<Discriminator> };
-    return !d?.in || carriesDiscriminator({ ...request, headers: request.headers ?? [] }, d as Discriminator);
+    // As in the importer: a request that asks for another method is not the plain one at that address.
+    return d?.in ? carriesDiscriminator(full, d as Discriminator) : !override;
   });
   return { targetScope, path, interfaces, interaction: best?.interaction, pathValues: best?.values ?? {} };
 }

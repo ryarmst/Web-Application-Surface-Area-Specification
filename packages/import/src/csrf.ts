@@ -1,6 +1,6 @@
 // Anti-CSRF tokens that pages hand out in a hidden field or a meta element, found by their values:
 // a page holds one, and a later request sends it back.
-import type { AuthScheme, HarEntry } from "@wasms/core";
+import { multipartParts, type AuthScheme, type HarEntry } from "@wasms/core";
 
 type CompanionToken = NonNullable<AuthScheme["companionTokens"]>[number];
 type Place = CompanionToken["sendAs"];
@@ -44,7 +44,11 @@ function sent(entry: HarEntry): Array<{ place: Place; value: string }> {
   const text = entry.request.postData?.text ?? "";
   const type = entry.request.postData?.mimeType || entry.request.headers?.find((h) => h.name.toLowerCase() === "content-type")?.value || "";
   if (/x-www-form-urlencoded/i.test(type)) for (const [n, v] of new URLSearchParams(text)) take("body", n, v);
-  else if (/multipart\/form-data/i.test(type)) for (const [, n, v] of text.matchAll(/\bname="([^"\r\n]*)"\r?\n\r?\n([^\r\n]*)\r?\n/g)) take("body", n!, v);
+  else if (/multipart\/form-data/i.test(type)) {
+    // The header has the boundary when postData leaves it out.
+    const full = /boundary=/i.test(type) ? type : (entry.request.headers?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? type);
+    for (const part of multipartParts({ method: entry.request.method, url: entry.request.url, headers: [{ name: "Content-Type", value: full }], body: text }) ?? []) if (part.filename === undefined) take("body", part.name, part.value);
+  }
   else if (/json/i.test(type)) {
     try {
       const body = JSON.parse(text) as unknown;

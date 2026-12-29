@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Graph, interactionSignature, lintGraph, validateDocument, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
+import { Graph, hashText, interactionSignature, lintGraph, validateDocument, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
 import { loadEvidence, loadFolder } from "@wasms/core/node";
 import { SqliteStore, type Store } from "@wasms/store";
 import { EXTENSION, ImportError, MAX_DECODED_BODY, importIntoFolder, importIntoStore, mergeShapes, parseBurpXml, parseHar, planImport, rawToHarEntry, shapeOfValue, type ImportPlan } from "./index.js";
@@ -417,6 +417,33 @@ describe("States named by the recording", () => {
     expect((await planImport(docs, later, { format: "har" })).report.byState).toEqual({ Manager: 2 });
     expect((await planImport(docs, later, all(later, "manager"))).report.byState).toEqual({ Manager: 2 });
     expect((await planImport(docs, max, all(max, "Manager"))).report.observations).toMatchObject({ created: 0 });
+  });
+
+  it("does not give a State the sessions that were issued before it signed in", async () => {
+    // before-1 is replaced before anything sends it.
+    const entries = [page("GET", "/", { sets: "before-1" }), page("GET", "/login", { sets: "before-2" }), page("POST", "/login", { cookie: "before-2", sets: "max-1", status: 302, form: "username=max&password=pw" }), page("GET", "/my", { cookie: "max-1" })];
+    const plan = await planImport([], entries, all(entries, "Manager"));
+    const manager = states(plan.documents).find((s) => s.name === "Manager")!;
+    expect((manager.extensions!["x-wasms-import"] as { sessionHashes: string[] }).sessionHashes).toEqual([await hashText("max-1")]);
+  });
+
+  it("reads cookie attributes from a cookie that is set, not from one that is cleared", async () => {
+    for (const cleared of ["_app=; path=/", "_app=x; path=/; Max-Age=0", "_app=x; path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"]) {
+      const first = { ...page("GET", "/"), startedDateTime: "2026-12-29T09:00:00.000Z" };
+      first.response!.headers.push({ name: "Set-Cookie", value: cleared });
+      const scheme = (await planImport([], [first, ...max], all([first, ...max], "Max"))).documents.find((d) => d.id.startsWith("auth_")) as AuthScheme;
+      expect(scheme.sessionIdentifiers![0]!.cookie, cleared).toEqual({ sameSite: "lax", secure: false, httpOnly: true });
+    }
+  });
+
+  it("finds a token in a multipart field that has a type of its own", async () => {
+    const form = page("GET", "/new", { cookie: "max-1", html: '<input type="hidden" name="authenticity_token" value="token-in-the-page">' });
+    const upload = page("POST", "/files", { cookie: "max-1", status: 302 });
+    const body = ['--b', 'Content-Disposition: form-data; name="authenticity_token"', "Content-Type: text/plain; charset=UTF-8", "", "token-in-the-page", "--b--", ""].join("\r\n");
+    upload.request.postData = { mimeType: "multipart/form-data; boundary=b", text: body };
+    const entries = [...max, form, upload];
+    const scheme = (await planImport([], entries, all(entries, "Max"))).documents.find((d) => d.id.startsWith("auth_")) as AuthScheme;
+    expect(scheme.companionTokens).toMatchObject([{ sendAs: { location: "body", name: "authenticity_token" } }]);
   });
 
   it("uses the State that an earlier import named after the user", async () => {

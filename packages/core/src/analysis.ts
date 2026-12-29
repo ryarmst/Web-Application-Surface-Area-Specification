@@ -199,7 +199,12 @@ function csrfGap(scheme: AuthScheme, interactionId: string): string | undefined 
   const { defenses, exemptInteractionRefs } = scheme.csrf ?? {};
   if (defenses?.includes("none")) return "a cookie session with no defence against forged requests.";
   if (exemptInteractionRefs?.includes(interactionId)) return "which accepts it without the defence against forged requests.";
-  if (defenses?.some((d) => d !== "same-site-cookie") || (scheme.companionTokens ?? []).some((t) => !t.purpose || t.purpose === "csrf")) return undefined;
+  const tokens = (scheme.companionTokens ?? []).filter((t) => !t.purpose || t.purpose === "csrf");
+  // An attacker can send a token of their own when it is bound to nothing. In a header, another site cannot send any.
+  const open = tokens.length > 0 && tokens.every((t) => t.boundTo === "none" && [t.sendAs, ...(t.alsoAcceptedAs ?? [])].some((p) => p.location !== "header"));
+  const byToken = ["synchronizer-token", "double-submit-cookie"];
+  if (defenses?.some((d) => d !== "same-site-cookie" && !(open && byToken.includes(d))) || (tokens.length && !open)) return undefined;
+  if (open) return "a cookie session whose anti-CSRF token is accepted when it was issued to someone else.";
   if (defenses) return "a cookie session that only the SameSite attribute protects against forged requests.";
   return "a cookie session with no anti-CSRF companion token.";
 }
