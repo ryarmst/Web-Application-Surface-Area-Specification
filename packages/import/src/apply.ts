@@ -16,6 +16,33 @@ export async function readCapture(file: string, format: ImportFormat): Promise<H
   return format === "har" ? parseHar(text) : parseBurpXml(text);
 }
 
+/**
+ * The States that a recording tool noted for the entries of a HAR file, from the file beside it that ends in
+ * `.context.jsonl`: one JSON object per line with `entry`, the index of the entry, and `state`, the name of the State.
+ */
+export async function readContext(file: string): Promise<Array<string | undefined> | undefined> {
+  const path = `${file.replace(/\.har$/i, "")}.context.jsonl`;
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+  const states: Array<string | undefined> = [];
+  for (const [i, line] of text.split("\n").entries()) {
+    if (!line.trim()) continue;
+    try {
+      const { entry, state } = JSON.parse(line) as { entry?: unknown; state?: unknown };
+      if (!Number.isSafeInteger(entry) || (entry as number) < 0) throw new Error("entry is not an index");
+      if (typeof state === "string" && state.trim()) states[entry as number] = state;
+    } catch (err) {
+      throw new ImportError(`${path}, line ${i + 1}: ${(err as Error).message}`);
+    }
+  }
+  return states;
+}
+
 export interface ImportCommonOptions extends Omit<PlanOptions, "format" | "slug"> {
   /** Actor and message recorded on the changeset. */
   actor?: string;

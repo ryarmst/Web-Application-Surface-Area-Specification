@@ -112,6 +112,8 @@ export interface SessionPlan {
   expiresAfterSeconds?: number;
   identifiers: NonNullable<AuthScheme["sessionIdentifiers"]>;
   companionTokens: NonNullable<AuthScheme["companionTokens"]>;
+  /** How the application rejects forged requests, so a runner can tell such a refusal from a denial. */
+  csrf?: AuthScheme["csrf"];
   sessionCheck?: AuthScheme["sessionCheck"];
   unauthenticatedSignature?: AuthScheme["unauthenticatedSignature"];
   loggedOutSignature?: NonNullable<State["session"]>["loggedOutSignature"];
@@ -408,7 +410,7 @@ function isSessionInput(scheme: AuthScheme | undefined, location: string | undef
   const lower = name.toLowerCase();
   return (
     (scheme.sessionIdentifiers ?? []).some((s) => s.location === location && s.name.toLowerCase() === lower) ||
-    (scheme.companionTokens ?? []).some((t) => t.sendAs.location === location && t.sendAs.name.toLowerCase() === lower)
+    (scheme.companionTokens ?? []).some((t) => [t.sendAs, ...(t.alsoAcceptedAs ?? [])].some((p) => p.location === location && p.name.toLowerCase() === lower))
   );
 }
 
@@ -748,6 +750,7 @@ export function materialize(graph: Graph, options: MaterializeOptions): RequestT
         ...(state.session?.expiresAfterSeconds !== undefined ? { expiresAfterSeconds: state.session.expiresAfterSeconds } : {}),
         identifiers: scheme?.sessionIdentifiers ?? [],
         companionTokens: scheme?.companionTokens ?? [],
+        ...(scheme?.csrf ? { csrf: scheme.csrf } : {}),
         ...(scheme?.sessionCheck ? { sessionCheck: scheme.sessionCheck } : {}),
         ...(scheme?.unauthenticatedSignature ? { unauthenticatedSignature: scheme.unauthenticatedSignature } : {}),
         ...(state.session?.loggedOutSignature ? { loggedOutSignature: state.session.loggedOutSignature } : {}),

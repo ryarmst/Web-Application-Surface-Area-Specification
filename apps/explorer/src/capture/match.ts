@@ -2,13 +2,16 @@
 // scaffolding and classification live in @wasms/core (capture.ts), shared with
 // the HAR and Burp importers; this module adapts them to the explorer's documents.
 import {
+  carriesDiscriminator,
   classifyExchange,
   findInteraction,
   inferShape,
+  methodOverride,
   proposeResponseSignature,
   requestInputs,
   requestParameters,
   safetyForMethod,
+  type Discriminator,
   type Disposition,
   type Graph,
   type HarEntry,
@@ -50,7 +53,7 @@ const safeRegex = (pattern: string) => {
  * When several templates match, the one with the most literal text wins
  * (`/orders/mine` over `/orders/{orderId}`).
  */
-export function matchCapture(graph: Graph, request: Pick<ParsedRequest, "method" | "url">): CaptureMatch {
+export function matchCapture(graph: Graph, request: Pick<ParsedRequest, "method" | "url"> & Partial<ParsedRequest>): CaptureMatch {
   const url = new URL(request.url);
   const scopes = graph.all("targetScope") as TargetScope[];
   const matching = scopes.filter((s) => (s.urlRegex ? safeRegex(s.urlRegex)?.test(request.url) : false) || (s.baseUrl ? request.url.startsWith(s.baseUrl) : false));
@@ -60,7 +63,13 @@ export function matchCapture(graph: Graph, request: Pick<ParsedRequest, "method"
   const basePath = parseUrl(targetScope?.baseUrl)?.pathname.replace(/\/$/, "") ?? "";
   if (basePath && path.startsWith(basePath)) path = path.slice(basePath.length) || "/";
   const interfaces = targetScope ? graph.interfaces.filter((i) => i.targetScopeRef === targetScope.id && HTTP_PROTOCOLS.has(i.protocol)) : [];
-  const best = findInteraction(graph, interfaces, request.method, path);
+  const full = { ...request, headers: request.headers ?? [] };
+  const override = methodOverride(full);
+  const best = findInteraction(graph, interfaces, request.method, path, (i) => {
+    const { discriminator: d } = i.representation as { discriminator?: Partial<Discriminator> };
+    // As in the importer: a request that asks for another method is not the plain one at that address.
+    return d?.in ? carriesDiscriminator(full, d as Discriminator) : !override;
+  });
   return { targetScope, path, interfaces, interaction: best?.interaction, pathValues: best?.values ?? {} };
 }
 
@@ -78,12 +87,13 @@ export const safetyFor = safetyForMethod;
 export function scaffoldInteraction(graph: Graph, interfaceId: string, request: ParsedRequest, path: string, evidence?: string): Doc {
   const iface = graph.get(interfaceId) as Interface;
   const { template, parameters, requestContentType } = requestParameters(request, path);
+  const override = methodOverride(request);
   return newDocument(graph, "interaction", {
     interfaceRef: interfaceId,
-    name: `${request.method} ${template}`,
+    name: `${request.method} ${template}${override ? ` (${override.nameOrPath}=${override.value})` : ""}`,
     protocol: iface.protocol,
-    representation: { method: request.method, path: template, ...(parameters.length ? { parameters } : {}), ...(requestContentType ? { requestContentType } : {}) },
-    safety: safetyForMethod(request.method),
+    representation: { method: request.method, path: template, ...(parameters.length ? { parameters } : {}), ...(requestContentType ? { requestContentType } : {}), ...(override ? { discriminator: override } : {}) },
+    safety: safetyForMethod(override?.value ?? request.method),
     provenance: { origin: "observed", verified: false, confidence: 0.8, source: "wasms-explorer capture", ...(evidence ? { evidence: [evidence] } : {}) },
   });
 }

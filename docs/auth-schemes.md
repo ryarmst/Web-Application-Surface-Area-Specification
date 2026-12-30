@@ -7,8 +7,9 @@ An **Auth Scheme** describes *how* an application authenticates callers and *whe
 | Property | Purpose |
 | --- | --- |
 | `type` | Required. Term from [`registry/auth-scheme-types.json`](../registry/auth-scheme-types.json): `session-cookie`, `bearer-token`, `oauth2`, `oidc`, `api-key`, `basic`, `digest`, `saml`, `ntlm`, `mtls`, `ws-security`. |
-| `sessionIdentifiers` | Where the actor-identifying token or cookie appears on the wire: `{ location: header \| cookie \| query \| body, name, valuePrefix?, valuePattern?, rotation? }`. |
+| `sessionIdentifiers` | Where the actor-identifying token or cookie appears on the wire: `{ location: header \| cookie \| query \| body, name, valuePrefix?, valuePattern?, rotation?, cookie? }`. `cookie` holds the attributes that decide when browsers send a cookie: `sameSite`, `secure`, `httpOnly`, `domain`, `path`. |
 | `companionTokens` | Values that travel with the session and must be copied from a response into later requests, such as anti-CSRF tokens (below). |
+| `csrf` | How the application tells its own requests from forged ones: what it relies on, what a request without it gets, and which Interactions are exempt ([below](#csrf-defences-csrf)). |
 | `loginWorkflowRef` | Optional link to the standard login Workflow for this scheme. |
 | `sessionCheck` | A request that succeeds for any valid session, used to tell an expired session from an authorization denial (below). |
 | `unauthenticatedSignature` | Criteria that recognise the response to a request without a valid session, on any Interface using this scheme. |
@@ -97,7 +98,71 @@ An engine keeps the latest value it has seen for each session and, for `per-resp
 
 - `issuedIn` uses the same form as an [Output](observations.md#outputs-named-extractions) `from`: `location` (`body`, `header`, `cookie`, `status`, `url`) with `name`, `path` or `regex`.
 - `sendAs` gives the `location` (`header`, `cookie`, `query`, `body`) and `name` to send it under.
+- `alsoAcceptedAs` lists other places where the server accepts the same value. Many frameworks take a form field or a header.
+- `issuedByRefs` names Interactions whose responses hold the value, for a client that has none yet.
+- `boundTo` says what the server checks the value against:
+
+| `boundTo` | A value is accepted when it was issued |
+| --- | --- |
+| `session` | to the same session |
+| `user` | to the same Principal, in any session |
+| `action` | for this request only, such as a token for each form |
+| `none` | to anyone, or not at all. An attacker can then use a token of their own, unless the server takes it from a header only. |
+
 - `appliesTo` is `state-changing` (default: only requests to Interactions whose `safety` is not `safe`) or `all`.
+
+---
+
+## CSRF Defences (`csrf`)
+
+A browser adds a session cookie to a request that another site made it send. `csrf` records how the application notices, and `companionTokens` records the tokens themselves. Without `csrf`, the model does not say.
+
+This is a Rails application. Its pages hold the token in a `meta` element, forms send it as a field, and scripts as a header:
+
+```json
+"sessionIdentifiers": [
+  { "location": "cookie", "name": "_shop_session", "rotation": "per-response", "cookie": { "sameSite": "lax", "secure": true, "httpOnly": true } }
+],
+"companionTokens": [
+  {
+    "name": "authenticity_token",
+    "purpose": "csrf",
+    "issuedIn": { "location": "body", "regex": "name=\"csrf-token\" content=\"([^\"]+)\"" },
+    "sendAs": { "location": "body", "name": "authenticity_token" },
+    "alsoAcceptedAs": [{ "location": "header", "name": "X-CSRF-Token" }],
+    "boundTo": "session"
+  }
+],
+"csrf": {
+  "defenses": ["synchronizer-token", "same-site-cookie"],
+  "rejection": { "signature": [{ "condition": "$statusCode == 422" }], "endsSession": true },
+  "exemptInteractionRefs": ["int_01M8QEDC0T000000000000000T"],
+  "description": "The payment callback is exempt, since the provider has no token."
+}
+```
+
+| Property | Meaning |
+| --- | --- |
+| `defenses` | Required. What the server relies on, from the list below. |
+| `requiredHeaders` | Headers that state-changing requests must carry: `{ name, value? }`, e.g. `X-Requested-With: XMLHttpRequest`. |
+| `rejection.signature` | [Criteria](criteria.md) that recognise the response to a request without the defence. A scanner that forgets the token would otherwise take the refusal for an authorization denial. |
+| `rejection.endsSession` | The server also ends or resets the session, so the State has to sign in again. |
+| `exemptInteractionRefs` | State-changing Interactions that accept a request without the defence. |
+| `description` | Anything else, such as whether a double-submit cookie is signed. |
+
+| Defence | The server checks |
+| --- | --- |
+| `synchronizer-token` | a token that it keeps with the session or derives from it |
+| `double-submit-cookie` | that a cookie and a header or field hold the same value |
+| `custom-header` | a header that another site cannot add without a CORS permission |
+| `origin-check` | `Origin` or `Referer` |
+| `fetch-metadata` | `Sec-Fetch-Site` |
+| `same-site-cookie` | nothing. The session cookie's `SameSite` attribute keeps the browser from sending it. |
+| `none` | nothing, and a test confirmed it |
+
+**What a test showed** goes where every test result goes: an Observation of the Interaction whose request leaves the token out, and a [Finding](findings.md) with code `csrf-protection` when it was accepted. `WASMS-A016` ([Analysis Rules](analysis-rules.md)) lists the state-changing Interactions that the model leaves open.
+
+**From traffic**, `wasms import` infers the cookie attributes, and the token when a later request sends back a value that a page or a cookie held. `boundTo`, `defenses`, `rejection` and the exemptions need a test, so the importer leaves them out.
 
 ---
 

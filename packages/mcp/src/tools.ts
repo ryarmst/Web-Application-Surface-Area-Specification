@@ -640,9 +640,15 @@ function missingSession(graph: Graph, interaction: Interaction, sender: State | 
   }
   for (const t of scheme.companionTokens ?? []) {
     if ((t.appliesTo ?? "state-changing") === "state-changing" && !isStateChanging(interaction)) continue;
-    if (sent.has(last(t.sendAs.name))) continue;
+    const places = [t.sendAs, ...(t.alsoAcceptedAs ?? [])];
+    if (places.some((p) => sent.has(last(p.name)))) continue;
+    const csrf = !t.purpose || t.purpose === "csrf";
+    if (csrf && scheme.csrf?.exemptInteractionRefs?.includes(interaction.id)) continue;
     const from = t.issuedIn?.location ? ` from the ${t.issuedIn.location}${t.issuedIn.name ? ` ${t.issuedIn.name}` : ""} of the same session` : "";
-    out.push(`- ${t.sendAs.name} (${t.sendAs.location}): the ${t.purpose === "csrf" ? "anti-CSRF token" : `value ${t.name}`}${from}`);
+    out.push(`- ${t.sendAs.name} (${t.sendAs.location}): the ${csrf ? "anti-CSRF token" : `value ${t.name}`}${from}${places.length > 1 ? `, or as ${places.slice(1).map((p) => `${p.location} ${p.name}`).join(" or ")}` : ""}${t.issuedByRefs?.length ? `. ${label(graph, t.issuedByRefs[0]!)} issues it` : ""}`);
+  }
+  if (isStateChanging(interaction) && !scheme.csrf?.exemptInteractionRefs?.includes(interaction.id)) {
+    for (const h of scheme.csrf?.requiredHeaders ?? []) if (!sent.has(last(h.name))) out.push(`- ${h.name} (header)${h.value ? `: ${JSON.stringify(h.value)}` : ""}, which the application requires against CSRF`);
   }
   return out;
 }
