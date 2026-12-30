@@ -84,7 +84,7 @@ export function canonicalJson(value: unknown): string {
 export interface InferredSegment {
   /** Parameter name for a variable segment, e.g. userId. */
   name: string;
-  kind: "integer" | "uuid" | "ulid" | "hex" | "token" | "email";
+  kind: "integer" | "uuid" | "ulid" | "hex" | "token" | "email" | "word";
   value: string;
 }
 
@@ -140,17 +140,20 @@ function camel(word: string): string {
 /**
  * Infer a path template from a concrete path: /users/123/orders/9f3c… ->
  * /users/{userId}/orders/{orderId}. Names come from the preceding segment.
+ * `words` are the indexes of segments that are values although they look like words.
  */
-export function inferPathTemplate(path: string): { template: string; parameters: InferredSegment[] } {
+export function inferPathTemplate(path: string, words: Iterable<number> = []): { template: string; parameters: InferredSegment[] } {
   const segments = path.split("?")[0]!.split("/");
   const parameters: InferredSegment[] = [];
   const used = new Set<string>();
+  const values = new Set(words);
+  const kindAt = (i: number) => segmentKind(segments[i]!) ?? (values.has(i) ? "word" : undefined);
   const out = segments.map((seg, i) => {
     if (!seg) return seg;
-    const kind = segmentKind(seg);
+    const kind = kindAt(i);
     if (!kind) return seg;
     const prev = segments[i - 1];
-    let base = prev && !segmentKind(prev) ? `${camel(singular(prev))}Id` : "id";
+    let base = prev && !kindAt(i - 1) ? `${camel(singular(prev))}Id` : "id";
     let name = base;
     for (let n = 2; used.has(name); n++) name = `${base}${n}`;
     used.add(name);

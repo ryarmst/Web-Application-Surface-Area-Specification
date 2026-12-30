@@ -1,5 +1,5 @@
 import { gzipSync } from "node:zlib";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -267,6 +267,33 @@ describe("applying an import", () => {
     expect((await store.getApp("shopfront"))!.counts).toMatchObject({ interactions: 0, pending: 1 });
     await store.acceptChangeset(result.changeset!.id);
     expect((await store.getApp("shopfront"))!.counts.interactions).toBe(32);
+  });
+
+  it("deletes the Interactions that others replace, in a store and in a folder", async () => {
+    const entries = (project: string, pages: string[]): HarEntry[] =>
+      pages.map((p, i) => ({ startedDateTime: new Date(Date.UTC(2026, 11, 30, project.length, 0, i)).toISOString(), request: { method: "GET", url: `https://pm.test/projects/${project}${p}`, headers: [] }, response: { status: 200, headers: [], content: { mimeType: "text/html", text: project + p } } }));
+    const files = [[...entries("shop", ["/issues", "/wiki", "/news"]), ...entries("vault", ["/issues"])], entries("vault", ["/wiki", "/news"])];
+    for (const f of files) {
+      await importIntoStore(store, "pm", f, { format: "har" });
+      await importIntoFolder(join(dir, "pm"), f, { format: "har" });
+    }
+    const paths = (docs: WasmsDocument[]) => interactions(docs).map((i) => (i.representation as { path: string }).path).sort();
+    const expected = ["/projects/{projectId}/issues", "/projects/{projectId}/news", "/projects/{projectId}/wiki"];
+    // One without Observations goes away although no other document changes, also from a file with another name.
+    const [model] = interactions((await store.listDocuments("pm")).map((d) => d.document)).filter((i) => (i.representation as { path: string }).path === expected[0]);
+    const bare = JSON.parse(JSON.stringify({ ...model, id: newId("interaction"), name: "GET /projects/vault/issues", representation: { ...model!.representation, path: "/projects/vault/issues", parameters: undefined }, observations: undefined })) as Interaction;
+    await store.apply("pm", { put: [bare] }, { source: "import" });
+    const folder = join(dir, "pm", "interactions");
+    const mine = (await loadFolder(join(dir, "pm"))).graph.interactions[0]!.id;
+    await rename(join(folder, `${mine}.json`), join(folder, "mine.json"));
+    const own = (await loadFolder(join(dir, "pm"))).graph.interfaces[0]!.id;
+    await writeFile(join(folder, "bare.json"), JSON.stringify({ ...bare, interfaceRef: own }));
+    expect((await importIntoStore(store, "pm", files[1]!, { format: "har" })).report.deleted).toEqual({ interaction: 1 });
+    expect((await importIntoFolder(join(dir, "pm"), files[1]!, { format: "har" })).report.deleted).toEqual({ interaction: 1 });
+    expect((await readdir(folder)).filter((f) => !f.startsWith("int_"))).toEqual([]);
+    expect(paths((await store.listDocuments("pm")).map((d) => d.document))).toEqual(expected);
+    const { graph, problems } = await loadFolder(join(dir, "pm"));
+    expect([problems, paths(graph.all())]).toEqual([[], expected]);
   });
 
   it("writes and updates an application folder", async () => {
@@ -538,5 +565,159 @@ describe("States named by the recording", () => {
     Object.assign(save.representation, { path: "/index.php", discriminator: { in: "query", nameOrPath: "action", value: "save" } });
     const next = await planImport(docs, [form("/index.php?action=save", "title=c"), form("/index.php?action=other", "title=c")], { format: "har" });
     expect(interactions(next.documents).map((i) => [i.id === save.id, i.name])).toEqual([[true, save.name], [false, "POST /index.php"]]);
+  });
+});
+
+describe("words in paths that are values", () => {
+  let clock = 0;
+  const page = (path: string, state = 200, method = "GET"): HarEntry => ({
+    startedDateTime: new Date(Date.UTC(2026, 11, 30, 12, 0, clock++)).toISOString(),
+    request: { method, url: `https://pm.test${path}`, headers: [] },
+    response: { status: state, headers: [{ name: "Content-Type", value: "text/html" }], content: { mimeType: "text/html", text: `<p>${path}</p>` } },
+  });
+  const under = (project: string, pages = ["", "/issues", "/wiki", "/news", "/settings"]) => pages.map((p) => page(`/projects/${project}${p}`));
+  const run = async (docs: WasmsDocument[], entries: HarEntry[], state = "Ada") => {
+    const plan = await planImport(docs, entries, { format: "har", states: entries.map(() => state) });
+    return { plan, docs: after(docs, plan).filter((d) => !plan.deleted.includes(d.id)) };
+  };
+  const pathsOf = (docs: WasmsDocument[]) => interactions(docs).map((i) => `${(i.representation as { method: string }).method} ${(i.representation as { path: string }).path}`).sort();
+  const at = (docs: WasmsDocument[], path: string) => interactions(docs).find((i) => (i.representation as { path: string }).path === path)!;
+
+  it("become one parameter when their pages are the same, with Observations for each", async () => {
+    const { plan, docs } = await run([], [...under("shop"), ...under("vault"), page("/projects/new"), page("/projects/shop/issues/7"), page("/projects/vault/issues", 403)]);
+    expect(pathsOf(docs)).toEqual(["GET /projects/new", "GET /projects/{projectId}", "GET /projects/{projectId}/issues", "GET /projects/{projectId}/issues/{issueId}", "GET /projects/{projectId}/news", "GET /projects/{projectId}/settings", "GET /projects/{projectId}/wiki"]);
+    const issues = at(docs, "/projects/{projectId}/issues");
+    expect(issues.name).toBe("GET /projects/{projectId}/issues");
+    expect(issues.representation).toMatchObject({ parameters: [{ name: "projectId", in: "path", presence: "required", shape: { kind: "string" } }] });
+    expect(issues.observations!.map((o) => [o.name, o.disposition, o.inputs])).toEqual([
+      ["Ada, 200 (shop)", "allowed", [{ parameter: "projectId", literal: "shop" }]],
+      ["Ada, 200 (vault)", "allowed", [{ parameter: "projectId", literal: "vault" }]],
+      ["Ada, 403 (vault)", "denied", [{ parameter: "projectId", literal: "vault" }]],
+    ]);
+    expect(plan.report.notes.join()).toContain("read shop, vault as values of one parameter");
+    for (const d of docs) expect(validateDocument(d).errors ?? []).toEqual([]);
+    expect(lintGraph(new Graph(docs)).filter((f) => f.severity === "error")).toEqual([]);
+  });
+
+  it("stay apart when they are sections, versions, or have little in common", async () => {
+    const paths = [
+      ...["issues", "news", "users"].flatMap((c) => ["", "/new", "/1", "/1/edit", "/search", "/export"].map((p) => `/${c}${p}`)),
+      ...["v1", "v2"].flatMap((v) => ["/users", "/orders", "/carts", "/items", "/coupons", "/reports"].map((p) => `/rpc/${v}${p}`)),
+      ...["shop", "blog"].flatMap((c) => ["/posts", "/users", "/theme"].map((p) => `/admin/${c}${p}`)),
+      ...["me", "ada"].flatMap((c) => ["/orders", "/carts", "/items", "/news"].map((p) => `/accounts/${c}${p}`)),
+      "/projects/shop/issues", "/projects/shop/wiki", "/projects/vault/issues", "/projects/vault/wiki",
+    ];
+    const { plan, docs } = await run([], paths.map((p) => page(p)));
+    expect(pathsOf(docs).filter((p) => /\{(?!new|issue|user)/.test(p))).toEqual([]);
+    expect(plan.report.notes.join()).not.toContain("values of one parameter");
+  });
+
+  it("combine what earlier imports made, with everything that refers to it", async () => {
+    const first = await run([], [...under("shop"), page("/projects/vault", 403), page("/projects/vault/issues", 403)], "Rita");
+    expect(pathsOf(first.docs)).toContain("GET /projects/shop/issues");
+    const gone = at(first.docs, "/projects/vault/issues");
+    const observation = gone.observations![0]!.id;
+    const workflow = { $schema: "https://wasms.dev/schemas/0.6/core/workflow.json", id: newId("workflow"), applicationRef: first.docs.find((d) => d.id.startsWith("app_"))!.id, name: "Look", steps: [{ id: "look", interactionRef: gone.id }] } as unknown as WasmsDocument;
+    const second = await run([...first.docs, workflow], under("vault"));
+    expect(second.plan.deleted).toHaveLength(2);
+    expect(second.plan.deleted).toContain(gone.id);
+    expect(second.plan.report.deleted).toEqual({ interaction: 2 });
+    const issues = at(second.docs, "/projects/{projectId}/issues");
+    expect(issues.id).toBe(at(first.docs, "/projects/shop/issues").id);
+    expect(issues.observations!.map((o) => o.name)).toEqual(["Rita, 200 (shop)", "Rita, 403 (vault)", "Ada, 200 (vault)"]);
+    expect(issues.observations!.map((o) => o.id)).toContain(observation);
+    expect(second.docs.find((d) => d.id === workflow.id)).toMatchObject({ steps: [{ interactionRef: issues.id }] });
+    expect(new Graph(second.docs).problems).toEqual([]);
+    // Once known, a word needs no more evidence, and the same traffic changes nothing.
+    const again = await run(second.docs, under("vault"));
+    expect([again.plan.documents, again.plan.deleted]).toEqual([[], []]);
+    const third = await run(second.docs, [page("/projects/attic/issues"), page("/projects/overview")]);
+    expect(pathsOf(third.docs).filter((p) => !pathsOf(second.docs).includes(p))).toEqual(["GET /projects/overview"]);
+  });
+
+  it("keep references valid when two of them become one", async () => {
+    const first = await run([], [...under("shop"), page("/projects/vault", 403), page("/projects/vault/issues", 403), page("/login")], "Rita");
+    const [shop, vault, login] = ["/projects/shop/issues", "/projects/vault/issues", "/login"].map((p) => at(first.docs, p).id) as [string, string, string];
+    const control = {
+      $schema: "https://wasms.dev/schemas/0.6/core/control.json",
+      id: newId("control"),
+      applicationRef: first.docs.find((d) => d.id.startsWith("app_"))!.id,
+      name: "Limit",
+      description: `Seen on ${vault}.`,
+      type: "rate-limiter",
+      appliesTo: { interactionRefs: [vault, login, shop] },
+      provenance: { origin: "observed", verified: false, confidence: 0.5 },
+    } as unknown as WasmsDocument;
+    expect(validateDocument(control).errors ?? []).toEqual([]);
+    const second = await run([...first.docs, control], under("vault"));
+    const after = second.docs.find((d) => d.id === control.id)!;
+    expect(after).toMatchObject({ description: `Seen on ${shop}.`, appliesTo: { interactionRefs: [shop, login] } });
+    expect(validateDocument(after).errors ?? []).toEqual([]);
+  });
+
+  it("keep their Observations apart from those of ids and of unknown names", async () => {
+    const { docs } = await run([], [...under("shop"), ...under("vault"), page("/projects/vault/issues", 404)]);
+    const { docs: later } = await run(docs, [page("/projects/1/issues"), page("/projects/no-such/issues", 404)]);
+    const seen = (d: WasmsDocument[]) => at(d, "/projects/{projectId}/issues").observations!.map((o) => `${o.response!.status} ${o.inputs![0]!.literal}`);
+    expect(seen(later)).toEqual(["200 shop", "200 vault", "404 vault", "200 1", "404 no-such"]);
+    // In one capture as well, whatever comes first.
+    const one = await run([], [page("/projects/1/issues"), ...under("shop"), ...under("vault")]);
+    expect(seen(one.docs).sort()).toEqual(["200 1", "200 shop", "200 vault"]);
+    expect((await run(later, [page("/projects/1/issues"), page("/projects/no-such/issues", 404)])).docs.length).toBe(later.length);
+  });
+
+  it("do not change what somebody has verified, and are named once", async () => {
+    const first = await run([], [...under("shop"), ...under("vault")]);
+    const issues = at(first.docs, "/projects/{projectId}/issues");
+    issues.provenance = { ...issues.provenance!, verified: true };
+    const before = structuredClone(issues.representation);
+    // Two boards with the same pages show that their names are values too, one level further down.
+    const boards = ["general", "support"].flatMap((b) => ["/topics", "/members", "/feeds"].map((p) => page(`/projects/shop/boards/${b}${p}`)));
+    const second = await run(first.docs, boards.slice(0, 3));
+    const third = await run(second.docs, [...boards.slice(3), page("/projects/attic/issues?page=2")]);
+    expect(at(third.docs, "/projects/{projectId}/boards/{boardId}/topics").observations!.map((o) => o.name)).toEqual(["Ada, 200 (shop, general)", "Ada, 200 (shop, support)"]);
+    expect(at(second.docs, "/projects/{projectId}/issues").representation).toEqual(before);
+  });
+
+  it("join a verified Interaction without changing its parameters", async () => {
+    const first = await run([], [page("/projects/1/issues?page=2"), ...under("shop")]);
+    const issues = at(first.docs, "/projects/{projectId}/issues");
+    issues.provenance = { ...issues.provenance!, verified: true };
+    const before = structuredClone(issues.representation);
+    const second = await run(first.docs, under("vault"));
+    const after = at(second.docs, "/projects/{projectId}/issues");
+    expect(second.plan.deleted).toEqual([at(first.docs, "/projects/shop/issues").id]);
+    expect(after.observations!.map((o) => o.name)).toEqual(["Ada, 200", "Ada, 200 (shop)", "Ada, 200 (vault)"]);
+    expect(after.representation).toEqual(before);
+  });
+
+  it("combine an Interaction without Observations", async () => {
+    const first = await run([], [...under("shop"), ...under("vault")]);
+    const issues = at(first.docs, "/projects/{projectId}/issues");
+    const bare = { ...structuredClone(issues), id: newId("interaction"), name: "GET /projects/vault/issues", representation: { ...issues.representation, path: "/projects/vault/issues", parameters: undefined }, observations: undefined } as unknown as Interaction;
+    const next = await run([...first.docs, JSON.parse(JSON.stringify(bare)) as Interaction], [page("/login")]);
+    expect(next.plan.deleted).toEqual([bare.id]);
+    expect(at(next.docs, "/projects/{projectId}/issues")).toEqual(issues);
+  });
+
+  it("leave an Interaction alone that somebody has worked on", async () => {
+    const { docs } = await run([], under("shop"));
+    const mine = at(docs, "/projects/shop/issues") as Interaction & { name: string };
+    mine.name = "Issues of the shop";
+    const next = await run(docs, [...under("vault"), page("/projects/shop/issues")]);
+    expect(at(next.docs, "/projects/shop/issues")).toMatchObject({ id: mine.id, name: "Issues of the shop" });
+    expect(at(next.docs, "/projects/{projectId}/issues").observations!.map((o) => o.name)).toEqual(["Ada, 200 (vault)"]);
+    expect(next.plan.report.notes.join()).toContain("somebody has worked on it");
+  });
+
+  it("are no ids, unless the server knows no such thing", async () => {
+    const { docs } = await run([], [page("/issues/7"), page("/issues/gantt"), page("/issues/no-such", 404)]);
+    expect(pathsOf(docs)).toEqual(["GET /issues/gantt", "GET /issues/{issueId}"]);
+    const later = await run(docs, [page("/issues/calendar"), page("/issues/8")]);
+    expect(pathsOf(later.docs)).toEqual(["GET /issues/calendar", "GET /issues/gantt", "GET /issues/{issueId}"]);
+    // A template that somebody wrote takes any value.
+    const issue = at(docs, "/issues/{issueId}");
+    issue.provenance = { ...issue.provenance!, source: "wasms import openapi" };
+    expect(pathsOf((await run(docs, [page("/issues/calendar")])).docs)).toEqual(["GET /issues/gantt", "GET /issues/{issueId}"]);
   });
 });

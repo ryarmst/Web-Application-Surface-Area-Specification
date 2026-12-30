@@ -1,9 +1,9 @@
 // Applies an import plan: to a store as one `import` changeset, or to a plain
 // application folder when there is no store.
-import { readFile, stat } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { readFile, rm, stat } from "node:fs/promises";
+import { basename, join, relative, resolve } from "node:path";
 import { Graph, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
-import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
+import { exportPathFor, loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
 import { ImportError, parseHar } from "./har.js";
 import { parseBurpXml } from "./burp.js";
@@ -94,7 +94,7 @@ export async function importIntoStore(
     return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
   }
   for (const e of plan.exchanges) await store.putExchange(slug, e);
-  const result = plan.documents.length ? await store.apply(slug, { put: plan.documents }, meta, { pending: !!options.pending }) : { unchanged: 0 };
+  const result = plan.documents.length || plan.deleted.length ? await store.apply(slug, { put: plan.documents, ...(plan.deleted.length ? { delete: plan.deleted } : {}) }, meta, { pending: !!options.pending }) : { unchanged: 0 };
   return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
 }
 
@@ -112,18 +112,23 @@ export async function importIntoFolder(dir: string, entries: HarEntry[], options
   );
   let existing: WasmsDocument[] = [];
   let evidence = new Map<string, Exchange>();
+  const files = new Map<string, string>(); // where each document is, relative to the folder
   if (exists) {
     const { graph, problems } = await loadFolder(dir);
     evidence = await loadEvidence(dir, problems);
     const all = [...problems, ...graph.problems];
     if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
     existing = graph.all();
+    for (const [id, { source }] of graph.documents) if (source) files.set(id, source);
   }
   const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(resolve(dir)) });
-  if (!plan.documents.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
+  if (!plan.documents.length && !plan.deleted.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
-  const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
+  const deleted = new Set(plan.deleted);
+  const graph = new Graph([...existing.filter((d) => !changed.has(d.id) && !deleted.has(d.id)), ...plan.documents]);
   const written = await writeFolder(graph, dir, { exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
+  // Every document is now in the file named by its id. A file with another name would be a second copy of it.
+  for (const [id, file] of files) if (deleted.has(id) || relative(exportPathFor(id), file)) await rm(join(dir, file), { force: true });
   return { report: plan.report, written };
 }
 

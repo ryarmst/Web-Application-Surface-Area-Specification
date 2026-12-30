@@ -107,6 +107,7 @@ These entries were reconstructed from the git history in December 2026 and are a
 - `document` representations take a `discriminator`, as `rest` does, and it is part of their signature. The importer and the explorer's capture set it for requests that ask for another method (`_method=delete`), and match requests to Interactions by it ([docs/protocols.md](docs/protocols.md#5-document--browser-surface-protocol-document)).
 - `wasms import` finds anti-CSRF tokens that come from a page, and cookie attributes.
 - `wasms import har` takes the State of each entry from a `.context.jsonl` file beside the capture, and `--state <name>` names it for a whole file. A visitor's session no longer ends up under Unattributed when the recording says whose it was.
+- `wasms import` reads words in paths that name a thing, such as the project in `/projects/shop/issues`, as values of one parameter once their siblings show it, with an Observation for each. It combines the Interactions of earlier imports accordingly. It no longer takes a page such as `/issues/new` for an issue ([README](packages/import/README.md#what-an-import-produces)).
 
 ### Fixes from the agent mapping experiment
 - `Interface.defaultSignatures` accepts every disposition, including `unauthenticated`, which the docs and `WASMS-L202` already described. Its keys now reuse `primitives/disposition.json`.
