@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Graph, hashText, interactionSignature, lintGraph, validateDocument, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
+import { Graph, hashText, interactionSignature, lintGraph, newId, validateDocument, type AuthScheme, type HarEntry, type Interaction, type Interface, type State, type WasmsDocument } from "@wasms/core";
 import { loadEvidence, loadFolder } from "@wasms/core/node";
 import { SqliteStore, type Store } from "@wasms/store";
 import { EXTENSION, ImportError, MAX_DECODED_BODY, importIntoFolder, importIntoStore, mergeShapes, parseBurpXml, parseHar, planImport, rawToHarEntry, shapeOfValue, type ImportPlan } from "./index.js";
@@ -417,6 +417,42 @@ describe("States named by the recording", () => {
     expect((await planImport(docs, later, { format: "har" })).report.byState).toEqual({ Manager: 2 });
     expect((await planImport(docs, later, all(later, "manager"))).report.byState).toEqual({ Manager: 2 });
     expect((await planImport(docs, max, all(max, "Manager"))).report.observations).toMatchObject({ created: 0 });
+  });
+
+  it("takes a State's name as it is, whatever words are in it", async () => {
+    const entries = [page("GET", "/", { sets: "s-1" }), page("GET", "/my", { cookie: "s-1" })];
+    const by = async (name: string, docs: WasmsDocument[] = []) => (await planImport(docs, entries, all(entries, name))).report.byState;
+    for (const name of ["Manager", "Public API user", "GuestAdmin", "Logged out by admin"]) expect(await by(name)).toEqual({ [name]: 2 });
+    for (const name of ["Anonymous", "anonymous", "Logged out", "logged-out", "Unauthenticated", "Guest", "public"]) expect(await by(name), name).toEqual({ Anonymous: 2 });
+
+    // Requests without a session do not go to such a State either.
+    const first = await planImport([], entries, all(entries, "Public API user"));
+    const later = [page("GET", "/news")];
+    expect((await planImport(first.documents, later, { format: "har" })).report.byState).toEqual({ Anonymous: 1 });
+
+    // The model's own States come first: a visitor under another name, and an account called Guest.
+    const named = (name: string, principalRef?: string) =>
+      first.documents.map((d) => {
+        if (!d.id.startsWith("st_")) return d;
+        const { extensions: _e, authSchemeRef: _a, ...state } = structuredClone(d) as State & { authSchemeRef?: string };
+        return { ...state, name, ...(principalRef ? { principalRef } : {}) } as unknown as WasmsDocument;
+      });
+    expect(await by("Anonymous visitor", named("Anonymous visitor"))).toEqual({ "Anonymous visitor": 2 });
+    expect((await planImport(named("Anonymous visitor"), later, { format: "har" })).report.byState).toEqual({ "Anonymous visitor": 1 });
+    expect(await by("guest", named("Guest", newId("principal")))).toEqual({ Guest: 2 });
+  });
+
+  it.each([
+    ["spaces around the equals signs", '<meta name = "csrf-token" content = "token123456">'],
+    ["a value without quotes", '<input type="hidden" name="authenticity_token" value=token123456>'],
+    ["no quotes, and the value first", "<input value=token123456 name=authenticity_token type=hidden>"],
+    ["single quotes over lines", "<input type='hidden'\n  value = 'token123456'\n  name = 'authenticity_token'/>"],
+    ["capitals", '<META NAME="CSRF-Token" CONTENT="token123456">'],
+    ["another token before it", '<input name="csrf_token_id" value="something-else"><input name="csrf_token" value="token123456">'],
+  ])("writes a pattern that finds the token again: %s", async (_, html) => {
+    const entries = [...max, page("GET", "/new", { cookie: "max-1", html }), page("POST", "/posts", { cookie: "max-1", token: "token123456" })].map((e, i) => ({ ...e, startedDateTime: new Date(Date.UTC(2026, 11, 30, 10, 0, i)).toISOString() }));
+    const scheme = (await planImport([], entries, all(entries, "Max"))).documents.find((d) => d.id.startsWith("auth_")) as AuthScheme;
+    expect(new RegExp(scheme.companionTokens![0]!.issuedIn!.regex!).exec(html)?.[1]).toBe("token123456");
   });
 
   it("does not give a State the sessions that were issued before it signed in", async () => {

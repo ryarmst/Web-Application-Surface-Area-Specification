@@ -93,7 +93,10 @@ interface StateExtension {
 }
 
 const ANONYMOUS = "anonymous";
-const ANONYMOUS_NAME = /anonymous|unauthenticated|logged[- ]?out|guest|public/i;
+/** Names that say that nobody is signed in. `Public API user` and `GuestAdmin` are accounts, so the whole name counts. */
+const ANONYMOUS_NAME = /^(anonymous|unauthenticated|logged[- ]?out|guest|public)$/i;
+/** Words that say so inside the name of a State that the model describes without an account. */
+const ANONYMOUS_WORD = /\b(anonymous|unauthenticated|logged[- ]?out)\b/i;
 const NAMED = "named:";
 const UNATTRIBUTED = "unattributed";
 const STATIC_PATH = /\.(css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|m4a|flac|mov|avi)$/i;
@@ -391,6 +394,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
 
   // ----- 4. attribute each request to an actor through the session values it carries -----
+  const accountless = graph.states.filter((s) => !s.principalRef && !(s.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes?.length);
+  const anonymousState = accountless.find((s) => s.name.toLowerCase() === "anonymous") ?? accountless.find((s) => ANONYMOUS_NAME.test(s.name)) ?? accountless.find((s) => ANONYMOUS_WORD.test(s.name));
+  /** Whether a name given for the recording means nobody. A State of that name in the model decides, before the words do. */
+  const meansNobody = (name: string) => {
+    const state = graph.states.find((s) => s.name.toLowerCase() === name.toLowerCase());
+    return state ? state === anonymousState : ANONYMOUS_NAME.test(name);
+  };
   const known = new Map<string, string>(); // session value hash -> actor
   for (const state of graph.states) for (const h of ((state.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes ?? [])) known.set(h, `state:${state.id}`);
   // Only signed-in actors own session values. One given to a request without a session may be signed in
@@ -415,7 +425,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     }
     item.sessionHashes = await Promise.all([...new Set(carried)].map((v) => hashText(v)));
     const name = options.states?.[item.index]?.trim();
-    const actorNamed = name && !ANONYMOUS_NAME.test(name) ? `${NAMED}${name}` : undefined;
+    const actorNamed = name && !meansNobody(name) ? `${NAMED}${name}` : undefined;
     if (actorNamed) {
       item.actor = actorNamed;
       const owners = item.sessionHashes.map((h) => known.get(h)).filter((a) => a?.startsWith("state:"));
@@ -494,7 +504,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (actor.startsWith("state:")) state = graph.get(actor.slice(6)) as State | undefined;
     else if (actor === ANONYMOUS) {
       state =
-        graph.states.find((s) => !s.principalRef && ANONYMOUS_NAME.test(s.name)) ??
+        anonymousState ??
         add<State>({
           $schema: schemaUrl("core/state.json"),
           id: newId("state"),

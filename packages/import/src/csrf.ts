@@ -26,10 +26,11 @@ function issued(html: string): Map<string, string> {
     const meta = kind!.toLowerCase() === "meta";
     const value = attribute(tag, meta ? "content" : "value");
     if (!name || !value || value.length < 8 || !TOKEN_NAME.test(name)) continue;
-    const from = tag.search(/\sname\s*=/i);
-    const nameFirst = from < tag.search(meta ? /\scontent\s*=/i : /\svalue\s*=/i);
-    const [n, v] = [`name=["']?${escapeRegex(name)}(?=["'\\s/>])`, `${meta ? "content" : "value"}=["']([^"']+)`];
-    out.set(value, nameFirst ? `${n}[^>]*\\s${v}` : `${v}["'][^>]*\\s${n}`);
+    // As the page writes them, since the pattern tells capitals apart.
+    const [n0, v0] = [/\s(name)\s*=/i.exec(tag)!, (meta ? /\s(content)\s*=/i : /\s(value)\s*=/i).exec(tag)!];
+    const n = `${n0[1]}\\s*=\\s*["']?${escapeRegex(name)}(?=["'\\s/>])`;
+    const v = `${v0[1]}\\s*=\\s*["']?([^"'\\s>]+)`;
+    out.set(value, n0.index < v0.index ? `${n}[^>]*?\\s${v}` : `${v}["']?[^>]*?\\s${n}`);
   }
   return out;
 }

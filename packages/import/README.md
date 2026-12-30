@@ -60,6 +60,7 @@ A `POST` that asks for another method, in a field or query parameter `_method` o
 
 - the request belongs to the State of that name, which is created when the model has none;
 - requests before the State's first recognised sign-in still count as Anonymous, and the user who signs in becomes its Principal;
+- `Anonymous`, `Unauthenticated`, `Logged out`, `Guest` and `Public` mean that nobody was signed in, unless the model has a State of that name with an account. Only the whole name counts, so `Public API user` is a State of its own;
 - `Anonymous` covers requests with a session of a visitor. If a sign-in was seen with that session, it belongs to that user.
 
 The hashes attributed to a State are kept on it, under `extensions["x-wasms-import"].sessionHashes`, so a later capture without the sign-in (a Burp history of the same session, say) is still attributed. A hash is kept on one State: when another user signs in with the same session, it moves to theirs.
