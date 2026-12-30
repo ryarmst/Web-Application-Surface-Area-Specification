@@ -1,9 +1,9 @@
 // Applies an import plan: to a store as one `import` changeset, or to a plain
 // application folder when there is no store.
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { Graph, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
-import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
+import { exportPathFor, loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
 import { ImportError, parseHar } from "./har.js";
 import { parseBurpXml } from "./burp.js";
@@ -94,7 +94,7 @@ export async function importIntoStore(
     return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
   }
   for (const e of plan.exchanges) await store.putExchange(slug, e);
-  const result = plan.documents.length ? await store.apply(slug, { put: plan.documents }, meta, { pending: !!options.pending }) : { unchanged: 0 };
+  const result = plan.documents.length ? await store.apply(slug, { put: plan.documents, ...(plan.deleted.length ? { delete: plan.deleted } : {}) }, meta, { pending: !!options.pending }) : { unchanged: 0 };
   return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
 }
 
@@ -122,7 +122,9 @@ export async function importIntoFolder(dir: string, entries: HarEntry[], options
   const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(resolve(dir)) });
   if (!plan.documents.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
-  const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
+  const deleted = new Set(plan.deleted);
+  const graph = new Graph([...existing.filter((d) => !changed.has(d.id) && !deleted.has(d.id)), ...plan.documents]);
+  for (const id of deleted) await rm(join(dir, exportPathFor(id)), { force: true });
   const written = await writeFolder(graph, dir, { exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
   return { report: plan.report, written };
 }

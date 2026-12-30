@@ -249,6 +249,8 @@ When turning raw URLs into templates, `inferPathTemplate()` turns a path segment
   →  /users/{userId}/orders/{orderId}
 ```
 
+One path cannot show that a word names a thing, as in `/projects/shop/issues`. A caller that knows passes the indexes of such segments. `@wasms/import` finds them by comparing the paths of a Target Scope ([README](../packages/import/README.md#what-an-import-produces)).
+
 ---
 
 **Next:** [Observations](observations.md) — recording how an Interaction behaves for different States and inputs.

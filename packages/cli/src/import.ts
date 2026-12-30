@@ -48,6 +48,7 @@ function printReport(report: ImportReport, log: (s: string) => void): void {
   log(`read ${plural(report.entries, "entry")}: ${report.imported} imported, ${report.skipped.static} static skipped, ${report.skipped.other} other skipped; ${plural(report.exchanges, "exchange")}`);
   log(`created: ${list(report.created)}`);
   log(`updated: ${list(report.updated)}`);
+  if (Object.keys(report.deleted).length) log(`deleted: ${list(report.deleted)}`);
   log(`observations: ${report.observations.created} created, ${report.observations.updated} given new evidence, ${report.observations.unchanged} unchanged`);
   log(`requests by state: ${list(report.byState)}`);
   if (report.unattributed) log(`${plural(report.unattributed, "request")} carried a session no State is known for; see the Unattributed State`);

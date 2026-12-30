@@ -195,15 +195,16 @@ const pointerFor = (key: string) => `/${key.replace(/~/g, "~0").replace(/\//g, "
  * The path template (from `inferPathTemplate`) and parameters of a request, with
  * inline Shapes, for the path, query string, non-standard headers and top-level
  * JSON or form body members. `path` is relative to the Target Scope's base URL.
+ * `words` are the indexes of its segments that are values although they look like words.
  */
 export function requestParameters(
   request: CapturedRequest,
   path: string,
-  options: { ignoreHeaders?: Iterable<string> } = {},
+  options: { ignoreHeaders?: Iterable<string>; words?: Iterable<number> } = {},
 ): { template: string; parameters: HttpParameter[]; requestContentType?: string } {
   const url = new URL(request.url);
   const ignored = new Set([...(options.ignoreHeaders ?? [])].map((h) => h.toLowerCase()));
-  const { template, parameters: segments } = inferPathTemplate(path);
+  const { template, parameters: segments } = inferPathTemplate(path, options.words);
   const parameters: HttpParameter[] = [];
   for (const s of segments) parameters.push({ name: s.name, in: "path", presence: "required", shape: inferShape(s.value) });
   for (const name of new Set(url.searchParams.keys())) parameters.push({ name, in: "query", shape: inferShape(url.searchParams.get(name)) });
