@@ -179,7 +179,7 @@ describe("analysis rules", () => {
   it("A011: a companion token an Observation sends through a declared parameter", () => {
     const token = { name: "csrf", purpose: "csrf", issuedIn: { location: "body", name: "csrf" }, sendAs: { location: "header", name: "X-XSRF-TOKEN" } };
     const unsent = variant((docs) => (docs.get(BEARER).companionTokens = [token]));
-    expect(run(unsent, "WASMS-A011")).toHaveLength(3);
+    expect(run(unsent, "WASMS-A011")).toHaveLength(2); // Customer B has only safe observations.
     const sent = variant((docs) => {
       docs.get(BEARER).companionTokens = [token];
       const update = docs.get(UPDATE_PROFILE);
@@ -187,7 +187,32 @@ describe("analysis rules", () => {
       // The Input names the parameter and inherits its header location.
       obs(docs, UPDATE_PROFILE, 0).inputs = [...(obs(docs, UPDATE_PROFILE, 0).inputs ?? []), { parameter: "X-XSRF-TOKEN", expression: "$session.csrf" }];
     });
-    expect(run(sent, "WASMS-A011")).toHaveLength(2);
+    expect(run(sent, "WASMS-A011")).toHaveLength(1);
+  });
+
+  it.each([undefined, "state-changing", "all"])("A011: companion-token applicability %s follows recorded safety", (appliesTo) => {
+    const token = { name: "csrf", purpose: "csrf", issuedIn: { location: "body", name: "csrf" }, sendAs: { location: "header", name: "X-CSRF" }, ...(appliesTo && { appliesTo }) };
+    const fixture = (safety: string | undefined, observed = true, sentOnRead = false) => variant((docs) => {
+      docs.get(BEARER).companionTokens = [token];
+      for (const doc of docs.values()) {
+        if (!doc.id.startsWith("int_")) continue;
+        doc.observations = [];
+      }
+      const read = docs.get(PROFILE);
+      read.observations = [{ id: "read", stateRef: ADMIN, disposition: "allowed", inputs: sentOnRead ? [{ location: "header", name: "X-CSRF", expression: "$session.csrf" }] : [] }];
+      if (observed) {
+        const operation = docs.get(UPDATE_PROFILE);
+        // Even a GET must follow its recorded safety, rather than a method heuristic.
+        operation.representation.method = "GET";
+        operation.safety = safety;
+        operation.observations = [{ id: "operation", stateRef: ADMIN, disposition: "allowed" }];
+      } else read.observations = [];
+    });
+    const adminGap = (graph: Graph) => run(graph, "WASMS-A011").filter((r) => r.id === ADMIN);
+    expect(adminGap(fixture("safe"))).toHaveLength(appliesTo === "all" ? 1 : 0);
+    for (const safety of ["state-changing", "destructive", undefined]) expect(adminGap(fixture(safety))).toHaveLength(1);
+    expect(adminGap(fixture("safe", false))).toHaveLength(1); // No observations prove nothing.
+    expect(adminGap(fixture("state-changing", true, true))).toHaveLength(appliesTo === "all" ? 0 : 1);
   });
 
   it("A012: a literal path a parameterised one matches, and Shapes with the same structure", () => {
