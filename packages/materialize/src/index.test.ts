@@ -113,6 +113,49 @@ describe("form bodies", () => {
   });
 });
 
+describe("discriminators", () => {
+  const FORM = "application/x-www-form-urlencoded";
+  const template = (representation: object, values?: Record<string, string>) => {
+    const ref = (type: string) => `${type}_01KC0000000000000000000002`;
+    const schema = (name: string) => `https://wasms.dev/schemas/0.6/core/${name}.json`;
+    const provenance = { origin: "manual" };
+    const docs = [
+      { $schema: schema("target-scope"), id: ref("tgt"), applicationRef: ref("app"), baseUrl: "https://p.test", provenance },
+      { $schema: schema("interface"), id: ref("ifc"), applicationRef: ref("app"), targetScopeRef: ref("tgt"), name: "Pages", provenance },
+      { $schema: schema("interaction"), id: ref("int"), interfaceRef: ref("ifc"), name: "Delete", protocol: "rest", safety: "destructive", representation: { method: "POST", path: "/issues", ...representation }, provenance },
+    ];
+    return materialize(new Graph(docs as unknown as WasmsDocument[]), { interactionId: ref("int"), ...(values ? { values } : {}) });
+  };
+  const method = { in: "body", nameOrPath: "_method", value: "delete" };
+
+  it("fill the parameter they name, unless it has a value", () => {
+    const rep = { requestContentType: FORM, discriminator: method, parameters: [{ name: "_method", in: "body", bodyPath: "_method" }, { name: "reason", in: "body", bodyPath: "reason" }] };
+    const t = template(rep);
+    expect(t.request.body).toEqual({ contentType: FORM, text: "_method=delete" });
+    expect(t.slots.map((s) => [s.id, s.value])).toEqual([["_method", { kind: "literal", value: "delete" }], ["reason", { kind: "missing" }]]);
+    expect(template(rep, { _method: "patch" }).request.body!.text).toBe("_method=patch");
+  });
+
+  it("are sent when no parameter names them", () => {
+    expect(template({ requestContentType: FORM, discriminator: method }).request.body!.text).toBe("_method=delete");
+    expect(template({ requestContentType: "multipart/form-data", discriminator: method }).request.body!.text).toContain('name="_method"\r\n\r\ndelete');
+    const json = template({ requestContentType: "application/json", discriminator: { in: "body", nameOrPath: "op", value: "drop" }, parameters: [{ name: "id", in: "body", bodyPath: "/id", presence: "required" }] });
+    expect(JSON.parse(json.request.body!.text)).toEqual({ id: "${id}", op: "drop" });
+    expect(slot(json, "op").locator).toEqual([{ in: "body" }, { decode: "json", pointer: "/op" }]);
+    expect(template({ discriminator: { in: "query", nameOrPath: "action", value: "save" } }).request.url).toBe("https://p.test/issues?action=save");
+    const header = { in: "header", nameOrPath: "X-HTTP-Method", value: "PUT" };
+    expect(template({ discriminator: header }).request.headers).toEqual([{ name: "X-HTTP-Method", value: "PUT" }]);
+    expect(template({ discriminator: header, parameters: [{ name: "x-http-method", in: "header" }] }).request.headers).toEqual([{ name: "x-http-method", value: "PUT" }]);
+  });
+
+  it("are reported when the body is one value, and ignored while incomplete", () => {
+    const xml = template({ requestContentType: "text/plain", discriminator: method, parameters: [{ name: "text", in: "body", presence: "required" }] });
+    expect(xml.diagnostics).toContainEqual(expect.objectContaining({ code: "discriminator-not-applied", target: "_method" }));
+    expect(xml.request.body!.text).toBe("${text}");
+    expect(template({ discriminator: { in: "body" } })).toMatchObject({ slots: [], diagnostics: [] });
+  });
+});
+
 describe("graphql", () => {
   it("locates variables in the POST body and inline arguments in the document", () => {
     const graph = new Graph([

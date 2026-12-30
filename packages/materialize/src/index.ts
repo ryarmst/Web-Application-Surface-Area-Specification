@@ -8,9 +8,11 @@
 // insertion point. It never sends traffic and never resolves secrets.
 import {
   canonicalJson,
+  isCompleteDiscriminator,
   renderTemplate,
   type AuthScheme,
   type ComputedValue,
+  type Discriminator,
   type DocumentRepresentation,
   type Graph,
   type GraphqlRepresentation,
@@ -126,6 +128,7 @@ export interface Diagnostic {
     | "unsupported-protocol"
     | "unsupported-content-type"
     | "unknown-parameter"
+    | "discriminator-not-applied"
     | "unknown-xml-prefix"
     | "graphql-argument-not-applied"
     | "persisted-query-without-hash"
@@ -423,6 +426,33 @@ interface HttpPart {
   bodyPath?: string;
 }
 
+/**
+ * Gives the request the value that tells its Interaction apart from others at the
+ * same address: in the slot of its parameter, or in a slot of its own when the
+ * Interaction has no such parameter. A value that is known already stays.
+ */
+function applyDiscriminator(ctx: Context, parts: HttpPart[], d: Partial<Discriminator> | undefined, encoding: ReturnType<typeof bodyEncodingFor>) {
+  if (!isCompleteDiscriminator(d)) return;
+  const inJson = d.in === "body" && encoding === "json";
+  // In a JSON body, a plain name is that of a top-level member.
+  const place = inJson && !d.nameOrPath.startsWith("/") ? `/${pointerToken(d.nameOrPath)}` : d.nameOrPath;
+  const same = (p: HttpPart) => (d.in === "header" ? p.name.toLowerCase() === place.toLowerCase() : (d.in === "body" ? (p.bodyPath ?? p.name) : p.name) === place);
+  const part = parts.find((p) => p.location === d.in && same(p));
+  if (part) {
+    if (part.slot.value.kind === "missing") part.slot.value = { kind: "literal", value: d.value };
+    return;
+  }
+  const whole = d.in === "body" && (encoding === "raw" || (inJson && parts.some((p) => p.location === "body" && (!p.bodyPath || p.bodyPath === "/"))));
+  if (whole) {
+    ctx.diagnostics.push({ code: "discriminator-not-applied", message: `The body is one value. Check that it holds ${d.nameOrPath} with the value ${JSON.stringify(d.value)}.`, target: d.nameOrPath });
+    return;
+  }
+  const locator: LocatorStep[] = d.in !== "body" ? [{ in: d.in, name: place }] : [{ in: "body" }, inJson ? { decode: "json", pointer: place } : { decode: encoding, name: place }];
+  const supplied = ctx.options.values?.[d.nameOrPath];
+  const slot = pushSlot(ctx, d.nameOrPath, "parameter", locator, supplied !== undefined ? { kind: "supplied", value: supplied } : { kind: "literal", value: d.value }, { presence: "required" });
+  parts.push({ slot, location: d.in, name: place, ...(d.in === "body" ? { bodyPath: place } : {}) });
+}
+
 function httpParts(
   ctx: Context,
   parameters: HttpParameter[],
@@ -530,6 +560,7 @@ class RequestBuilder {
 function materializeHttp(ctx: Context, rep: RestRepresentation | DocumentRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
   const encoding = bodyEncodingFor(rep.requestContentType);
   const parts = httpParts(ctx, rep.parameters ?? [], scheme, encoding);
+  applyDiscriminator(ctx, parts, rep.discriminator, encoding);
   const b = new RequestBuilder(rep.path ?? "/");
   const body: Array<{ part: HttpPart; value: JsonValue | string }> = [];
   for (const part of parts) {

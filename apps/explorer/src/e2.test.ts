@@ -199,6 +199,17 @@ describe("quick capture", () => {
     expect(matchCapture(only, parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw 'note=x'")).interaction?.id).toBe(plain.id);
   });
 
+  it("matches a draft whose discriminator is not filled in yet as if it had none", () => {
+    const note = parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw 'note=x'");
+    const base = scaffoldInteraction(graph, matchCapture(graph, note).interfaces[0]!.id, note, "/orders/42");
+    for (const discriminator of [{ in: "body" }, { in: "header", nameOrPath: "X-Action" }, { nameOrPath: "a", value: "b" }]) {
+      const draft = { ...structuredClone(base), representation: { method: "POST", path: "/orders/{orderId}", discriminator } };
+      const drafts = new Graph([...graph.all(), draft as unknown as WasmsDocument]);
+      expect(matchCapture(drafts, note).interaction?.id).toBe(base.id);
+      expect(matchCapture(drafts, parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw '_method=delete'")).interaction).toBeUndefined();
+    }
+  });
+
   it("scaffolds an Interaction with path, query and body parameters", () => {
     const req = parseCurl(`curl 'https://api.acme-store.test/carts/42/items?expand=prices' -H 'Content-Type: application/json' --data-raw '{"productId":"p-1","quantity":2}'`);
     const m = matchCapture(graph, req);

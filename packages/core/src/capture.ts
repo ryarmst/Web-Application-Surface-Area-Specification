@@ -146,8 +146,12 @@ function discriminatorValue(request: CapturedRequest, d: Pick<Discriminator, "in
   return value === undefined || typeof value === "object" ? undefined : String(value);
 }
 
+/** Whether a discriminator says what to look for. One in a draft may not yet. */
+export const isCompleteDiscriminator = (d: Partial<Discriminator> | undefined): d is Discriminator => !!d?.in && !!d.nameOrPath && !!d.value;
+
 /** Whether a request carries what a discriminator names. The names of HTTP methods may differ in case. */
-export function carriesDiscriminator(request: CapturedRequest, d: Discriminator): boolean {
+export function carriesDiscriminator(request: CapturedRequest, d: Partial<Discriminator>): boolean {
+  if (!isCompleteDiscriminator(d)) return false;
   const value = discriminatorValue(request, d);
   return value === d.value || (OVERRIDDEN.test(d.value) && value?.toLowerCase() === d.value.toLowerCase());
 }
