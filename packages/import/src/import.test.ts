@@ -679,6 +679,18 @@ describe("words in paths that are values", () => {
     expect(at(second.docs, "/projects/{projectId}/issues").representation).toEqual(before);
   });
 
+  it("join a verified Interaction without changing its parameters", async () => {
+    const first = await run([], [page("/projects/1/issues?page=2"), ...under("shop")]);
+    const issues = at(first.docs, "/projects/{projectId}/issues");
+    issues.provenance = { ...issues.provenance!, verified: true };
+    const before = structuredClone(issues.representation);
+    const second = await run(first.docs, under("vault"));
+    const after = at(second.docs, "/projects/{projectId}/issues");
+    expect(second.plan.deleted).toEqual([at(first.docs, "/projects/shop/issues").id]);
+    expect(after.observations!.map((o) => o.name)).toEqual(["Ada, 200", "Ada, 200 (shop)", "Ada, 200 (vault)"]);
+    expect(after.representation).toEqual(before);
+  });
+
   it("combine an Interaction without Observations", async () => {
     const first = await run([], [...under("shop"), ...under("vault")]);
     const issues = at(first.docs, "/projects/{projectId}/issues");
