@@ -15,7 +15,7 @@ Each protocol defines a canonical **signature**:
 - REST: method + path template (parameter names erased) + request content type normalised to lowercase `type/subtype`, omitted for bodyless requests, plus an optional **`discriminator`** (`{in, nameOrPath, value}`) for RPC-over-HTTP endpoints.
 - GraphQL: path + operation type + operation name, or the document hash when unnamed.
 - SOAP: path + SOAPAction + `{namespace}operation`.
-- document: method + path + navigation kind.
+- document: method + path + navigation kind (+ discriminator, added 2026-12-29 for forms that send `_method`).
 - WebSocket: path + direction + message name (+ discriminator).
 
 Two Interactions on one Interface with the same signature are an error (`WASMS-L005`). Path-template inference rules (numeric, UUID, ULID, hex, email and token segments, named from the preceding segment) are part of the spec.

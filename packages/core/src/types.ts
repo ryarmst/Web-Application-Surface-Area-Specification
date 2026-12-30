@@ -246,6 +246,7 @@ export interface DocumentRepresentation {
   parameters?: HttpParameter[];
   requestContentType?: string;
   responseContentType?: string;
+  discriminator?: Discriminator;
   route?: string;
 }
 
@@ -547,6 +548,11 @@ export interface Detection {
   detectedAt?: string;
 }
 
+export interface TokenPlace {
+  location: "header" | "cookie" | "query" | "body";
+  name: string;
+}
+
 export interface AuthScheme extends DocumentBase {
   applicationRef: string;
   type: string;
@@ -556,15 +562,26 @@ export interface AuthScheme extends DocumentBase {
     valuePrefix?: string;
     valuePattern?: string;
     rotation?: Rotation;
+    cookie?: { sameSite?: "strict" | "lax" | "none" | "unset"; secure?: boolean; httpOnly?: boolean; domain?: string; path?: string };
   }>;
   companionTokens?: Array<{
     name: string;
     purpose?: "csrf" | "nonce" | "other";
     issuedIn: Output["from"];
-    sendAs: { location: "header" | "cookie" | "query" | "body"; name: string };
+    issuedByRefs?: string[];
+    sendAs: TokenPlace;
+    alsoAcceptedAs?: TokenPlace[];
+    boundTo?: "session" | "user" | "action" | "none";
     appliesTo?: "state-changing" | "all";
     rotation?: Rotation;
   }>;
+  csrf?: {
+    defenses: Array<"synchronizer-token" | "double-submit-cookie" | "custom-header" | "origin-check" | "fetch-metadata" | "same-site-cookie" | "none">;
+    requiredHeaders?: Array<{ name: string; value?: string }>;
+    rejection?: { signature?: Criterion[]; endsSession?: boolean };
+    exemptInteractionRefs?: string[];
+    description?: string;
+  };
   loginWorkflowRef?: string;
   sessionCheck?: { interactionRef: string; observationRef?: string; successCriteria: Criterion[]; description?: string };
   unauthenticatedSignature?: Criterion[];

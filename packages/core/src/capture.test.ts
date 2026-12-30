@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dispositionForStatus, inferShape, matchPathTemplate, requestInputs, requestParameters, safetyForMethod } from "./index.js";
+import { carriesDiscriminator, dispositionForStatus, inferShape, matchPathTemplate, methodOverride, requestInputs, requestParameters, safetyForMethod, type HarHeader } from "./index.js";
 
 describe("capture helpers", () => {
   it("match a concrete path to a template", () => {
@@ -48,6 +48,18 @@ describe("capture helpers", () => {
       { name: "avatar", in: "body", bodyPath: "avatar", shape: { kind: "binary", contentType: "image/svg+xml" } },
     ]);
     expect(requestInputs(parameters, "/me/avatar", request, "/me/avatar")).toEqual([{ parameter: "caption", literal: "me" }]);
+  });
+
+  it("read the method that a POST asks for, wherever it is", () => {
+    const post = (body: string, type = "application/x-www-form-urlencoded", url = "https://a.test/x", extra: HarHeader[] = []) => ({ method: "POST", url, headers: [{ name: "Content-Type", value: type }, ...extra], body });
+    expect(methodOverride(post("_method=delete&id=1"))).toEqual({ in: "body", nameOrPath: "_method", value: "delete" });
+    expect(methodOverride(post('--b\r\nContent-Disposition: form-data; name="_method"\r\n\r\npatch\r\n--b--\r\n', "multipart/form-data; boundary=b"))).toMatchObject({ value: "patch" });
+    expect(methodOverride(post('{"_method":"PUT"}', "application/json"))).toMatchObject({ in: "body", value: "PUT" });
+    expect(methodOverride(post("", "text/plain", "https://a.test/x?_method=DELETE"))).toMatchObject({ in: "query" });
+    expect(methodOverride(post("", "text/plain", undefined, [{ name: "x-http-method-override", value: "PATCH" }]))).toEqual({ in: "header", nameOrPath: "X-HTTP-Method-Override", value: "PATCH" });
+    expect([methodOverride(post("_method=post")), methodOverride(post("method=delete")), methodOverride({ method: "GET", url: "https://a.test/?_method=delete", headers: [] })]).toEqual([undefined, undefined, undefined]);
+    const carries = (value: string, body: string) => carriesDiscriminator(post(body), { in: "body", nameOrPath: value === "a" ? "action" : "_method", value });
+    expect([carries("delete", "_method=DELETE"), carries("delete", "_method=patch"), carries("a", "action=A"), carries("a", "action=a")]).toEqual([true, false, false, true]);
   });
 
   it("map status codes and methods", () => {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,6 +37,20 @@ it("imports HAR and Burp captures into a store, once", async () => {
   out = [];
   await storeCommand(["list", "--store", store], log);
   expect(out[0]).toMatch(/^shopfront .*32 interactions, 3 states, .*65 exchanges, 1 pending$/);
+});
+
+it("takes States from the context file beside a HAR, or from --state", async () => {
+  const har = join(dir, "001-alice.har");
+  await copyFile(join(FIXTURES, "shopfront-revisit.har"), har);
+  expect(await run("har", har, "--app", "a", "--store", join(dir, "s1"), "--state", "Buyer")).toBe(0);
+  expect(out.join("\n")).toMatch(/requests by state: .*Buyer/);
+  await writeFile(join(dir, "001-alice.context.jsonl"), Array.from({ length: 200 }, (_, entry) => JSON.stringify({ entry, state: "Alice", how: "crawl" })).join("\n"));
+  expect(await run("har", har, "--app", "a", "--store", join(dir, "s2"))).toBe(0);
+  expect(out[0]).toBe("States: from the context file beside the capture");
+  expect(out.join("\n")).toMatch(/requests by state: .*Alice/);
+  await writeFile(join(dir, "001-alice.context.jsonl"), '{"entry":0,"state":"A"}\n{"entry":"x"}');
+  expect(await run("har", har, "--app", "a", "--store", join(dir, "s3"))).toBe(1);
+  expect(out[0]).toMatch(/line 2: entry is not an index/);
 });
 
 it("writes a folder with --out and refuses bad usage", async () => {

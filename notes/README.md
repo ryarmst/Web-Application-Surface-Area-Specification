@@ -22,6 +22,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Packages that work outside this repository ([issue 29](https://github.com/ryarmst/The-Orchestrator/issues/29)) | `claude/milestone-0` | Claude | Done, not merged |
+| States from the recording tool, CSRF in Auth Schemes, and discriminators for `document` | `claude/importer-states` | Claude | Done, not merged |
 
 ## Files
 

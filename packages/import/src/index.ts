@@ -8,6 +8,7 @@ export {
   importOpenApiIntoFolder,
   importOpenApiIntoStore,
   readCapture,
+  readContext,
   type FolderImportResult,
   type ImportCommonOptions,
   type OpenApiImportOptions,
