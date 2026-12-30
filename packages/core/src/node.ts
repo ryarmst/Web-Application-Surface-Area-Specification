@@ -67,9 +67,12 @@ export async function loadFolder(root: string): Promise<LoadResult> {
 
 /**
  * Write a graph to an export folder. With `clean`, type folders are emptied
- * first so deleted documents disappear. Change history is never exported.
+ * first so deleted documents disappear. With `previous`, the graph that
+ * `loadFolder` read from this folder, the files it came from are removed unless
+ * they were written again: files with another name, which would be second copies,
+ * and those of deleted documents. Change history is never exported.
  */
-export async function writeFolder(graph: Graph, root: string, options: { clean?: boolean; exchanges?: Exchange[] } = {}): Promise<string[]> {
+export async function writeFolder(graph: Graph, root: string, options: { clean?: boolean; previous?: Graph; exchanges?: Exchange[] } = {}): Promise<string[]> {
   const written: string[] = [];
   if (options.clean) {
     for (const t of OBJECT_TYPES) if (t.exportPath && !t.exportPath.endsWith(".json")) await rm(join(root, t.exportPath), { recursive: true, force: true });
@@ -80,6 +83,16 @@ export async function writeFolder(graph: Graph, root: string, options: { clean?:
     await mkdir(join(file, ".."), { recursive: true });
     await writeFile(file, JSON.stringify(exportOrder(doc), null, 2) + "\n");
     written.push(rel);
+  }
+  if (options.previous) {
+    // By file and not by name: where case does not count, `INT_….json` may be the file just written.
+    const kept = new Set<string>();
+    const fileKey = async (rel: string) => stat(join(root, rel), { bigint: true }).then((s) => `${s.dev}:${s.ino}`, () => undefined);
+    for (const rel of written) kept.add((await fileKey(rel))!);
+    for (const { source } of options.previous.documents.values()) {
+      const key = source && (await fileKey(source));
+      if (key && !kept.has(key)) await rm(join(root, source));
+    }
   }
   for (const ex of options.exchanges ?? []) {
     const rel = evidencePathFor(ex);
