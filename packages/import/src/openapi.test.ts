@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import {
   OPENAPI_EXTENSION,
   OPENAPI_SOURCE,
   exportOpenApi,
+  importIntoFolder,
   importIntoStore,
   importOpenApiIntoFolder,
   importOpenApiIntoStore,
@@ -292,6 +293,40 @@ describe("in a store", () => {
     const queued = await importOpenApiIntoStore(store, "books2", await bookshop(), { pending: true });
     expect(queued.changeset?.status).toBe("pending");
     expect((await store.listDocuments("books2")).map((d) => d.document.id.slice(0, 3))).toEqual(["app"]);
+  });
+
+  it("keeps one file for each document of a folder whose files have other names", async () => {
+    const shop = join(dir, "shop");
+    const har = parseHar(await fixture("shopfront-session.har"));
+    await importIntoFolder(shop, har, { format: "har" });
+    const folder = join(shop, "interactions");
+    const [a, b, c, d] = await readdir(folder);
+    await mkdir(join(folder, "auth"));
+    await rename(join(folder, a!), join(folder, "auth", "login.json"));
+    // Each of the next three is in the file named after the following one.
+    const turn = async () => {
+      await rename(join(folder, b!), join(folder, "x"));
+      await rename(join(folder, d!), join(folder, b!));
+      await rename(join(folder, c!), join(folder, d!));
+      await rename(join(folder, "x"), join(folder, c!));
+    };
+    await turn();
+    const load = async () => {
+      const { graph, problems, files } = await loadFolder(shop);
+      expect([...problems, ...graph.problems]).toEqual([]);
+      expect(files).toHaveLength(graph.documents.size);
+      return [...graph.documents.keys()].sort();
+    };
+    const before = await load();
+    const { report } = await importOpenApiIntoFolder(shop, await shopfront());
+    const imported = await load();
+    expect(report.created).toEqual({ interaction: 1 });
+    expect(imported.filter((id) => !before.includes(id))).toHaveLength(1);
+    expect(imported).toEqual(expect.arrayContaining(before));
+    // The same for an import of traffic.
+    await turn();
+    await importIntoFolder(shop, parseHar(await fixture("shopfront-revisit.har")), { format: "har" });
+    expect(await load()).toEqual(expect.arrayContaining(imported));
   });
 });
 
