@@ -44,7 +44,7 @@ import {
   type WasmsDocument,
 } from "@wasms/core";
 import { pageToken } from "./csrf.js";
-import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, withReplaced } from "./combine.js";
+import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, withReplaced, wordValues } from "./combine.js";
 import { mergeShapes, shapeOfValue } from "./shapes.js";
 import { findPathWords, isWord, prefixOf, wordsIn, type PathWords } from "./words.js";
 
@@ -689,6 +689,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     status: number;
     /** Words in the path that are values, by parameter. Each has Observations of its own: a State may read one project and not another. */
     words: Array<[string, string]>;
+    known: PathWords;
     items: Array<{ item: Item; path: string }>;
     shape?: Shape;
   }
@@ -702,7 +703,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
     const request = capturedRequest(item.raw);
     const path = relativePath(item.url, scope.baseUrl ?? item.url.origin);
-    const words = wordsOf.get(scope.id) ?? new Map();
+    const words: PathWords = wordsOf.get(scope.id) ?? new Map();
     const status = item.raw.response?.status ?? 0;
     const scaffold = requestParameters(request, path, { ignoreHeaders, words: wordsIn(path, words).map(([i]) => i) });
     const navigationKind = request.method === "POST" ? "form-post" : "page";
@@ -773,7 +774,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const named = (interaction.representation as { path?: string }).path?.split("/") ?? [];
     const values = wordsIn(path, words).flatMap(([i, word]): Array<[string, string]> => (/^\{[^{}]+\}$/.test(named[i] ?? "") ? [[named[i]!.slice(1, -1), word]] : []));
     const key = JSON.stringify([interaction.id, item.stateId, disposition, status, values]);
-    const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, words: values, items: [] }).get(key)!;
+    const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, words: values, known: words, items: [] }).get(key)!;
     group.items.push({ item, path });
     if (/json/.test(responseMime(item.raw) ?? "")) {
       const body = jsonOf(responseText(item.raw));
@@ -801,7 +802,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const firstHash = hashes[0]!;
     const lastHash = hashes.at(-1)!;
     const observations = (interaction.observations ??= []);
-    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status && group.words.every(([name, word]) => o.inputs?.some((x) => x.parameter === name && x.literal === word)));
+    // One for a word is not the one for an id or for a name that the server does not know, and the other way round.
+    const template = (interaction.representation as { path?: string }).path ?? "";
+    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status && canonicalJson(wordValues(o, template, group.known)) === canonicalJson(group.words));
     if (existingObs) {
       // Only the newest exchange is linked (as latest); one already linked means this traffic was seen before.
       const linked = new Set((existingObs.evidence ?? []).map((e) => e.ref));
