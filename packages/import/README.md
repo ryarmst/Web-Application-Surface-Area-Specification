@@ -73,7 +73,8 @@ Not found: words with fewer pages in common (wiki pages, say), words directly be
 
 - the request belongs to the State of that name, which is created when the model has none. If its session belongs to a State that an earlier import named after its user, that State is used;
 - requests before the State's first recognised sign-in still count as Anonymous when they carried no session, or one that the recording shows being given to a visitor. One from before the recording may be signed in already, so its requests stay with the State;
-- the user who signs in becomes the State's Principal. If the State already belongs to another user, the requests after that sign-in go to the State of the user who signed in, and the report says so;
+- the user who signs in becomes the State's Principal. If the State already belongs to another user and the model knows the one who signs in, the requests after that sign-in go to the State of the user who signed in, and the report says so. Requests with a session that is known to be another user's go to that user as well;
+- a State keeps its requests when the sign-in is refused (the answer redirects back to the sign-in page), and when the model does not know the name, which may be another name of the same user. The report lists these sign-ins;
 - `Anonymous`, `Unauthenticated`, `Logged out`, `Guest` and `Public` mean that nobody was signed in, unless the model has a State of that name with an account. Only the whole name counts, so `Public API user` is a State of its own;
 - `Anonymous` covers requests with a session of a visitor. If a sign-in was seen with that session, it belongs to that user.
 
