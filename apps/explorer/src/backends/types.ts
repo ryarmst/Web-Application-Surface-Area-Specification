@@ -77,8 +77,9 @@ export interface ChangeDetail {
   path?: string;
   /** For a pending change, the document at its base revision; for an applied one, what it replaced. Null: absent. */
   before: WasmsDocument | null;
-  /** A pending change whose document has moved past `baseRevision` conflicts. */
   currentRevision: number;
+  /** A pending change to something that has changed since: accepting it would overwrite that. */
+  conflict?: boolean;
 }
 
 /** One version of a document from its history, newest first. */
@@ -110,6 +111,16 @@ export interface ChangesetResult {
   changeset?: ChangesetInfo;
   conflicts: ConflictInfo[];
 }
+
+/** What a save writes, and the versions its edits started from (null: absent), so that newer ones are not overwritten. */
+export interface SaveChange {
+  put: WasmsDocument[];
+  delete: string[];
+  base?: Record<string, WasmsDocument | null>;
+}
+
+/** A save was refused because documents changed since they were loaded. Nothing was written. */
+export class StaleSaveError extends Error {}
 
 /**
  * Storage for applications (plan F3). Every backend can list, load and read
@@ -152,9 +163,9 @@ export interface WorkspaceBackend {
   /** Reads the given files again, for reloading only what changed. */
   readFiles?(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }>;
 
+  /** Writes and deletes documents in one step, refusing to overwrite newer versions. Preferred over saveDocuments and deleteDocuments where present. A store records it as one changeset with the message. */
+  saveChanges?(slug: string, change: SaveChange, message?: string): Promise<void>;
   // A store records every write (M5 S2). These exist only on the store backend.
-  /** Writes and deletes documents as one changeset. Preferred over saveDocuments and deleteDocuments where present. */
-  saveChanges?(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string): Promise<void>;
   /** A document's applied revisions, newest first. */
   history?(slug: string, id: string): Promise<RevisionInfo[]>;
   listChangesets?(slug: string, status?: ChangesetStatus): Promise<ChangesetInfo[]>;

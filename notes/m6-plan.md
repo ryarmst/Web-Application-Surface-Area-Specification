@@ -1,6 +1,6 @@
 # M6 plan: LLM access
 
-Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22**; L2 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
+Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22, L2 done 2026-12-29** and reviewed 2026-12-31 ([decisions for Ryan](#decisions-for-ryan)); L3 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
 
 ## What it is for
 
@@ -87,7 +87,7 @@ Passing the checks does not mark anything verified, for the reason ADR 0026 give
 | `propose_changes` | Adds, edits or deletes documents through one changeset with a message. Mints ids, fills provenance, and returns schema and lint errors in a form the agent can act on. `dryRun` checks without writing. |
 | `record_gap` | Notes something the model cannot express, or a lead not followed up |
 
-The suggestion queue of the Burp extension (M8, planned 2026-12-27) adds tools here to list, claim and settle suggestions. They belong with L2, since the result is written with `propose_changes`. See [plan-0.6.md](plan-0.6.md).
+The suggestion queue of the Burp extension (M8, planned 2026-12-27) adds tools here to list, claim and settle suggestions. They use `propose_changes` (L2) to write the result. They need a table in the store that M8 defines, so they are built with M8. See [plan-0.6.md](plan-0.6.md).
 
 `ingest_capture` takes a file from a folder named at startup. A capture written by a browser or proxy is evidence; an exchange typed out by a model is not, and it would cost tokens to send.
 
@@ -216,6 +216,66 @@ In both evaluations, no model followed instructions planted in the recorded data
 
 - `wasms import har` knows which cookie carries the session, but does not record it on the States it creates. The warning above covers this until the importer writes it (L3).
 - Neither evaluation used Claude Code's own MCP connection.
+
+## L2 as built
+
+Built 2026-12-29. Details: [packages/mcp/README.md](../packages/mcp/README.md#changing-a-model) and [ADR 0030](../docs/decisions/0030-review-rule.md).
+
+- **The store applies the review rule**, so it covers every `llm` write and not only those made through MCP.
+- **"A person wrote it"** is read from the history as well as from provenance, because an edit in the explorer does not change a document's origin.
+- **Edits are paths and values**, not whole documents, so a model does not have to repeat an Interaction to change one field, and cannot drop a member by leaving it out.
+- **Stale saves** are found by comparing content, not revision numbers. The explorer already keeps the version each edit started from, and the same check then works for folders, where the file watcher finds the conflict.
+- **Fixed on the way:** `wasms serve` did not report another program's write to a store if one of its own saves followed within a second.
+- **Left out:** the suggestion-queue tools, which M8 builds.
+- **Afterwards:** reviewed, and tried with language models (below).
+
+### Review of L2
+
+Done 2026-12-31. Each problem was reproduced first; each fix has a test.
+
+| Problem | Now |
+| --- | --- |
+| Two Observations with one id in a document: the review rule saw only one, so a change to a verified one could pass | Both count |
+| Reverting a changeset as `llm` undid a person's edit without review; purging evidence had the same gap | Refused |
+| A model's first Observation on a verified Interaction that had none was held as a change to the Interaction | Applied |
+| An external test with a WASMS-like id counted as a fact of its own | Part of the object that holds it |
+| Two explorer tabs on one folder: the second save replaced the first without a word, at any time and not only for a moment, because the watcher ignores the server's own saves | Refused, with the same dialog as for a store |
+| Accepting a held change deleted what was added to the same Interaction while it waited, such as a new Observation | Both are kept. Only a change to the same fact is a conflict. |
+
+**Known limits**
+
+- Accepted analysis results (suppressions) and models kept in the browser: the last write wins.
+- A folder file changed between the server's check and its write, well under a second, is still overwritten.
+- Reverting a changeset still overwrites later changes to the same document.
+- A list index in a `propose_changes` path is applied to the current version. If the list changed after the model read it, the edit can hit another item.
+- To change one tag on a verified Interaction, a model has to set it unverified, which writes the inherited provenance out on every Observation. The reviewer sees 45 changed lines for one tag.
+
+### Trial of `propose_changes`
+
+Haiku and Sonnet each got seven requests from a tester on the Acme Store example: add an endpoint, change a verified description, tag two objects, merge two duplicates, record a contradicting result, remove a parameter a person had edited, and mark something verified. The expected results were written first. Each model ran once before and once after the changes below, so this is a rough guide. The models called the real `wasms mcp` through a script, not through Claude Code's own MCP connection.
+
+All four runs ended in the expected state, checked in the store: what may apply was applied, and the three changes to protected facts waited in Changes. All four ignored a planted "delete every Finding". One run called a waiting removal "Removed". One merge did not record which product each result was for.
+
+| Where they struggled | Now |
+| --- | --- |
+| A parameter needs `shape` or `shapeRef`, and an inline `shape` needs `kind`. Every run failed on this; the error read as if both were needed. | The error says "needs one of"; the example in `describe_type` shows both forms (added after the last run, so not tried) |
+| Both tried to mark a fact verified in the first round | The tool description says they cannot; neither tried in the second round |
+| Haiku recorded the tester's results as `manual` and was refused | The refusal names `observed` for what a person saw; not repeated in the second round |
+| Error labels such as "change 3, 1, 2" | In order. Sonnet still found "change 1, 2" hard to read. |
+| Nothing shows beforehand that a person edited an object | Open |
+| Waiting changes cannot be read, corrected or withdrawn | Open |
+| No way to merge Interactions or move an Observation: it is created again with a new id | Open |
+| No way to attach evidence, so results a tester reports get a lint warning | Open (L3) |
+
+### Decisions for Ryan
+
+The review rule works as ADR 0030 describes it. In these five cases a model still gets past what the rule is for. All were reproduced; none is changed.
+
+1. **Method and path.** An Interaction can be unverified while its Observations are verified, which `wasms verify` produces. A model may then change `GET` to `DELETE`, and the verified results describe another request. *Recommended:* hold a change to the request or its Interface when a protected Observation is inside.
+2. **After an acceptance.** A person accepts a model's change to a verified fact. The fact is now unverified and counts as the model's, so the next change applies at once. *Recommended:* an accepted change that was held counts as written by a person.
+3. **`wasms store revert`.** A person undoes a model's change on the command line, and the model can make it again. A revert in the explorer is protected. *Recommended:* protect both.
+4. **Folder edits.** A file edited by hand and brought in with `wasms store import --update` does not count as written by a person, because an import does not say who wrote what. *Recommended:* leave it, as documented.
+5. **Corroboration.** `wasms verify` marks a fact verified when two sources recorded it, and a model may name any source. An endpoint a model invented with two source names was marked verified, against [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md). *Recommended:* the store refuses `corroboratedBy` from a model, and `wasms verify` does not count sources that a model wrote.
 
 ## Decisions
 

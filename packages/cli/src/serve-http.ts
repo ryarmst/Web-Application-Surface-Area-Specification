@@ -1,5 +1,6 @@
 // HTTP helpers shared by `wasms serve`'s folder and store APIs.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { WasmsDocument } from "@wasms/core";
 
 export class HttpError extends Error {
   constructor(
@@ -27,6 +28,23 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new HttpError(400, "The request body is not JSON.");
   }
+}
+
+/** A save, as the explorer sends it to a folder or a store. The documents are not checked yet. */
+export interface SavedChange {
+  put: WasmsDocument[];
+  delete: string[];
+  /** The versions the edits started from, by id (null: absent). */
+  base?: Record<string, WasmsDocument | null>;
+  message?: string;
+}
+
+export function readChange(body: unknown): SavedChange {
+  const { put = [], delete: del = [], base, message } = (body ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(put)) throw new HttpError(400, "Expected a list of documents.");
+  if (!Array.isArray(del) || del.some((id) => typeof id !== "string")) throw new HttpError(400, "Expected a list of ids.");
+  if (base !== undefined && (typeof base !== "object" || !base || Array.isArray(base))) throw new HttpError(400, "Expected the base versions by id.");
+  return { put, delete: del, ...(base !== undefined && { base: base as SavedChange["base"] }), ...(typeof message === "string" && { message }) };
 }
 
 export function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {

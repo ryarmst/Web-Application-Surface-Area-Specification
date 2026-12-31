@@ -1,10 +1,10 @@
 // Where the server reads models from: a store, application folders, or both.
-// Everything here is read-only.
+// Only applications in a store can be changed, and only when the store source allows it.
 import { readFile, readdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { Graph, parseSuppressions, type Exchange, type Suppression } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
-import type { Store } from "@wasms/store";
+import type { ApplyOptions, ApplyResult, ChangeInput, ChangeMeta, Store } from "@wasms/store";
 
 export interface LoadedApp {
   slug: string;
@@ -24,10 +24,24 @@ export interface ModelSource {
   evidence(slug: string): Promise<string[]>;
   exchange(slug: string, hash: string): Promise<Exchange | undefined>;
   suppressions(slug: string): Promise<Suppression[]>;
+  /** Writes one changeset. Absent when nothing this source serves can be changed. */
+  write?(slug: string, change: ChangeInput, meta: ChangeMeta, options?: ApplyOptions): Promise<ApplyResult>;
+  writable?(slug: string): Promise<boolean>;
+  /** The changesets waiting for review, and the documents each would change. */
+  waiting?(slug: string): Promise<Array<{ id: string; documents: string[] }>>;
+  /** Every write waits for a person. */
+  readonly reviewAll?: boolean;
+}
+
+export interface StoreSourceOptions {
+  /** Allow changes (propose_changes). Default false. */
+  write?: boolean;
+  /** Queue every change, not only those the review rule holds (ADR 0030). */
+  reviewAll?: boolean;
 }
 
 /** Applications in a store, optionally only the named ones. */
-export function storeSource(store: Store, only?: string[]): ModelSource {
+export function storeSource(store: Store, only?: string[], options: StoreSourceOptions = {}): ModelSource {
   const allowed = (slug: string) => !only?.length || only.includes(slug);
   // A graph is kept until the application changes, so a conversation does not parse every document per question.
   const cache = new Map<string, { signature: string; app: LoadedApp }>();
@@ -50,6 +64,19 @@ export function storeSource(store: Store, only?: string[]): ModelSource {
     evidence: async (slug) => (allowed(slug) ? store.listEvidence(slug) : []),
     exchange: async (slug, hash) => (allowed(slug) ? store.getExchange(slug, hash) : undefined),
     suppressions: async (slug) => (allowed(slug) ? store.getSuppressions(slug) : []),
+    ...(options.write && {
+      reviewAll: !!options.reviewAll,
+      writable: async (slug: string) => allowed(slug) && !!(await store.getApp(slug)),
+      waiting: async (slug: string) => {
+        if (!allowed(slug)) return [];
+        const pending = await store.listChangesets(slug, { status: "pending", limit: 50 });
+        return Promise.all(pending.map(async ({ id }) => ({ id, documents: ((await store.getChangeset(id))?.changes ?? []).map((c) => c.id) })));
+      },
+      write: async (slug: string, change: ChangeInput, meta: ChangeMeta, given: ApplyOptions = {}) => {
+        if (!allowed(slug)) throw new Error(`There is no application ${slug}.`);
+        return store.apply(slug, change, meta, { ...given, ...(options.reviewAll && { pending: true }) });
+      },
+    }),
   };
 }
 
@@ -141,5 +168,15 @@ export async function combineSources(sources: ModelSource[]): Promise<ModelSourc
     evidence: async (slug) => (await (await owner(slug))?.evidence(slug)) ?? [],
     exchange: async (slug, hash) => (await owner(slug))?.exchange(slug, hash),
     suppressions: async (slug) => (await (await owner(slug))?.suppressions(slug)) ?? [],
+    ...(sources.some((s) => s.write) && {
+      reviewAll: sources.some((s) => s.reviewAll),
+      writable: async (slug: string) => (await (await owner(slug))?.writable?.(slug)) ?? false,
+      waiting: async (slug: string) => (await (await owner(slug))?.waiting?.(slug)) ?? [],
+      write: async (slug: string, change: ChangeInput, meta: ChangeMeta, options?: ApplyOptions) => {
+        const source = await owner(slug);
+        if (!source?.write) throw new Error(`${slug} is served read-only.`);
+        return source.write(slug, change, meta, options);
+      },
+    }),
   };
 }

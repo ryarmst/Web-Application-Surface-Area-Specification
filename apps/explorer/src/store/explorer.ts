@@ -2,7 +2,7 @@ import { ANALYSIS_RULES, analyzeGraph, exportPathFor, Graph, typeOfId, validateD
 import { notify } from "../actions/notice";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { classifyFiles, type AppSummary, type WorkspaceBackend } from "../backends/types";
+import { StaleSaveError, classifyFiles, type AppSummary, type WorkspaceBackend } from "../backends/types";
 import { defaultWorkspace, type Workspace } from "../backends/workspace";
 import { ValidationClient } from "../validation/client";
 import type { FromWorker } from "../validation/protocol";
@@ -83,6 +83,11 @@ export interface ExplorerState {
   baseline: Map<string, WasmsDocument | null>;
   /** Ids of stored documents that differ from the last save. */
   unsaved: Set<string>;
+  /**
+   * Unsaved documents that another program changed since the edit began. Their baseline is
+   * the other program's version. Saving is refused until the user chooses (save, keepTheirs).
+   */
+  conflicts: Set<string>;
   /** Schema errors of changed documents, checked at once on the main thread (plan F2). */
   schemaErrors: Map<string, SchemaError[]>;
   history: { undo: EditEntry[]; redo: EditEntry[] };
@@ -109,8 +114,13 @@ export interface ExplorerState {
   applyRemote(event: ChangeEvent): void;
   undo(): void;
   redo(): void;
-  /** Writes every unsaved document to the backend. Resolves false when nothing could be saved. */
-  save(): Promise<boolean>;
+  /**
+   * Writes every unsaved document to the backend. Resolves false when nothing could be saved,
+   * which includes `conflicts` unless `overwrite` says to replace the other versions.
+   */
+  save(options?: { overwrite?: boolean }): Promise<boolean>;
+  /** Drops the edits to conflicting documents in favour of the other versions (undoable). */
+  keepTheirs(): void;
   /** Returns every changed document to its saved state (undoable). */
   discard(): void;
   /** Stores exchanges at once (they are content-addressed, so storing is safe before the model is saved). */
@@ -125,7 +135,7 @@ export interface ExplorerState {
   deleteApp(slug: string): Promise<void>;
   /**
    * Reloads documents changed on disk by other programs (plan E3). Unsaved edits are
-   * kept; a document changed both here and on disk keeps the edit, and saving overwrites the file.
+   * kept; a document changed both here and on disk keeps the edit and becomes a conflict.
    */
   reloadFromDisk(paths?: string[]): Promise<void>;
   /** Loads every stored exchange and runs the evidence rules. */
@@ -177,9 +187,17 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
   const listeners = new Set<(event: ChangeEvent) => void>();
   const emit = (event: ChangeEvent) => listeners.forEach((l) => l(event));
   const same = (a: WasmsDocument | null | undefined, b: WasmsDocument | null | undefined) => (a ?? null) === (b ?? null) || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  const fresh = () => ({ baseline: new Map<string, WasmsDocument | null>(), unsaved: new Set<string>(), schemaErrors: new Map<string, SchemaError[]>(), history: { undo: [], redo: [] }, saveStatus: "idle" as const, saveError: undefined });
+  const fresh = () => ({ baseline: new Map<string, WasmsDocument | null>(), unsaved: new Set<string>(), conflicts: new Set<string>(), schemaErrors: new Map<string, SchemaError[]>(), history: { undo: [], redo: [] }, saveStatus: "idle" as const, saveError: undefined });
 
   return createStore<ExplorerState>()((set, get) => {
+    /** The state that follows from a new baseline. A document that is no longer unsaved is no longer in conflict. */
+    const unsavedState = (baseline: Map<string, WasmsDocument | null>, conflicts: Iterable<string> = get().conflicts) => ({
+      baseline,
+      unsaved: new Set(baseline.keys()),
+      conflicts: new Set([...conflicts].filter((id) => baseline.has(id))),
+      // With nothing left to save, an earlier refusal no longer matters.
+      ...(!baseline.size && get().saveStatus === "error" && { saveStatus: "idle" as const, saveError: undefined }),
+    });
     const onResult = (result: FromWorker) => {
       if (result.type === "failed") set({ validation: { ...get().validation, status: "failed", message: result.message } });
       else set({ validation: { status: "done", findings: result.findings, analysis: result.analysis, ...summarise(result.findings), ms: result.ms } });
@@ -223,7 +241,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         if (errors.length) schemaErrors.set(id, errors);
         else schemaErrors.delete(id);
       }
-      set({ app: { ...app, graph, problems: graph.problems }, baseline, unsaved: new Set(baseline.keys()), schemaErrors, validation: { ...get().validation, status: "running" } });
+      set({ app: { ...app, graph, problems: graph.problems }, ...unsavedState(baseline), schemaErrors, validation: { ...get().validation, status: "running" } });
       validation().change(upsert, remove);
       return { label, before, after };
     };
@@ -355,7 +373,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           const baseline = new Map(get().baseline);
           for (const d of event.upsert) if (same(get().app!.graph.get(d.id) as WasmsDocument | undefined, d)) baseline.delete(d.id);
           for (const id of event.remove) if (!get().app!.graph.get(id)) baseline.delete(id);
-          set({ baseline, unsaved: new Set(baseline.keys()) });
+          set(unsavedState(baseline));
           return;
         }
         const entry = apply(event.upsert, event.remove, event.label);
@@ -384,8 +402,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         notify(`Redid ${entry.label}`);
       },
 
-      async save() {
-        const { app, baseline, schemaErrors } = get();
+      async save({ overwrite = false } = {}) {
+        const { app, baseline, schemaErrors, conflicts } = get();
         if (!app || !baseline.size) return true;
         const backend = app.backend;
         if (backend.readOnly || !backend.saveDocuments || !backend.deleteDocuments) {
@@ -398,6 +416,12 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           set({ saveStatus: "error", saveError: `${invalid.length} changed ${invalid.length === 1 ? "document does" : "documents do"} not match the schema. Fix ${invalid.length === 1 ? "it" : "them"} before saving.` });
           return false;
         }
+        const stale = () => {
+          const n = get().conflicts.size;
+          set({ saveStatus: "error", saveError: `${n === 1 ? "A document you edited was" : `${n || "Some"} documents you edited were`} changed by another program. Nothing was saved.` });
+          return false;
+        };
+        if (conflicts.size && !overwrite) return stale();
         const upsert: WasmsDocument[] = [];
         const remove: string[] = [];
         for (const id of baseline.keys()) {
@@ -412,12 +436,17 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
             const touched = new Set(baseline.keys());
             const labels = [...new Set(get().history.undo.filter((e) => [...e.after.keys()].some((id) => touched.has(id))).map((e) => e.label))];
             const message = labels.length > 4 ? `${labels.slice(-4).join("; ")} and ${labels.length - 4} more` : labels.join("; ");
-            await backend.saveChanges(app.summary.slug, { put: upsert, delete: remove }, message || undefined);
+            await backend.saveChanges(app.summary.slug, { put: upsert, delete: remove, base: Object.fromEntries(baseline) }, message || undefined);
           } else {
             if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
             if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
           }
         } catch (err) {
+          if (err instanceof StaleSaveError) {
+            // Written elsewhere a moment ago, before the server could report it. Reading it finds the conflicts.
+            await get().reloadFromDisk();
+            return stale();
+          }
           set({ saveStatus: "error", saveError: err instanceof Error ? err.message : String(err) });
           return false;
         }
@@ -428,12 +457,19 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         else next.set(d.id, d);
         for (const id of remove) if (!current.get(id)) next.delete(id);
         else next.set(id, null);
-        set({ baseline: next, unsaved: new Set(next.keys()), saveStatus: "idle" });
+        // What was in conflict is now overwritten; a conflict found while saving is not.
+        set({ ...unsavedState(next, [...get().conflicts].filter((id) => !conflicts.has(id))), saveStatus: "idle" });
         if (backend.history) get().bumpChanges();
         emit({ kind: "saved", label: "Save", upsert, remove });
         notify(`Saved ${upsert.length + remove.length} ${upsert.length + remove.length === 1 ? "document" : "documents"}`);
         void get().refreshApps();
         return true;
+      },
+
+      keepTheirs() {
+        const { baseline, conflicts } = get();
+        const { upsert, remove } = toChanges(new Map([...conflicts].map((id) => [id, baseline.get(id) ?? null])));
+        get().edit("Use the other version", { upsert, removed: remove });
       },
 
       discard() {
@@ -565,7 +601,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           baseline.set(appId, { ...saved, name } as WasmsDocument);
           if (same(baseline.get(appId), renamed)) baseline.delete(appId);
         }
-        set({ app: { ...app, summary, graph, problems: graph.problems }, baseline, unsaved: new Set(baseline.keys()) });
+        set({ app: { ...app, summary, graph, problems: graph.problems }, ...unsavedState(baseline) });
         validation().change([renamed], []);
       },
 
@@ -676,8 +712,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
           set({
             apps,
             app: { ...current, summary: read.summary, graph, problems: graph.problems, fileProblems: read.fileProblems, evidence: read.evidence },
-            baseline,
-            unsaved: new Set(baseline.keys()),
+            ...unsavedState(baseline, [...get().conflicts, ...conflicts]),
             history: { undo: undo.filter(keep), redo: redo.filter(keep) },
             validation: { ...get().validation, status: "running" },
           });
@@ -690,7 +725,7 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
             notify(`${newlyUnreadable.map((p) => p.source).join(", ")} ${newlyUnreadable.length === 1 ? "is" : "are"} not valid JSON; showing the last version that could be read`);
           } else if (conflicts.length) {
             const names = conflicts.map((id) => (graph.get(id) as { name?: string } | undefined)?.name ?? id);
-            notify(`${names.join(", ")} changed ${where} while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will overwrite ${current.backend.kind === "store" ? "it" : "the file"}.`);
+            notify(`${names.join(", ")} changed ${where} while you were editing ${conflicts.length === 1 ? "it" : "them"}. Your version is kept; saving will ask which to use.`);
           } else if (n) notify(`Reloaded ${n} ${n === 1 ? "document" : "documents"} changed ${where}`);
         };
 

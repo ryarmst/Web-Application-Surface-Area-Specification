@@ -14,6 +14,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import {
   OBJECT_TYPES,
+  canonicalJson,
   exportOrder,
   exportPathFor,
   hashEntry,
@@ -29,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { checkWriteRules } from "./rules.js";
+import { changedFacts, checkWriteRules, mergeChange, reviewOf, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -489,18 +490,81 @@ export class SqliteStore implements Store {
     const app = this.requireApp(slug);
     const at = this.now().toISOString();
     return this.transaction(() => {
-      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source);
+      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source, options.expected);
+      const held = meta.source === "llm" ? this.review(slug, app.application_id, planned, !!options.pending) : [];
       const given = (change.put?.length ?? 0) + (change.delete?.length ?? 0);
-      const changeset = this.record(slug, planned, meta, at, options.pending ? "pending" : "applied");
-      return { ...(changeset && { changeset }), unchanged: given - planned.length };
+      const changeset = options.dryRun ? undefined : this.record(slug, planned, meta, at, options.pending || held.length ? "pending" : "applied");
+      return { ...(changeset && { changeset }), unchanged: given - planned.length, ...(held.length && { held }) };
     });
+  }
+
+  /** Refuses a write over documents that changed since the writer saw them. Inside a transaction. */
+  private checkExpected(slug: string, planned: Array<{ id: string }>, expected: NonNullable<ApplyOptions["expected"]>): void {
+    const stale = planned
+      .filter((p) => Object.hasOwn(expected, p.id))
+      .filter((p) => {
+        const row = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(slug, p.id) as { body: string | null } | undefined;
+        const now = row?.body ? canonicalJson(JSON.parse(row.body) as WasmsDocument) : null;
+        const seen = expected[p.id];
+        return now !== (seen ? canonicalJson(seen) : null);
+      })
+      .map((p) => p.id);
+    if (stale.length) throw new StoreError("conflict", `${stale.length === 1 ? "A document has" : `${stale.length} documents have`} changed since you read ${stale.length === 1 ? "it" : "them"}: ${stale.join(", ")}.`, stale);
+  }
+
+  /** The facts of a language-model write that wait for a person. Refuses to mix them with others unless all of it is to wait. */
+  private review(slug: string, applicationId: string, planned: Planned[], pending: boolean): HeldFact[] {
+    const held: HeldFact[] = [];
+    const free: string[] = [];
+    for (const p of planned) {
+      const row = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(slug, p.id) as { body: string | null } | undefined;
+      if (!row?.body) {
+        free.push(p.id);
+        continue;
+      }
+      let edited: Set<string> | undefined;
+      const result = reviewOf(JSON.parse(row.body) as WasmsDocument, p.body === null ? undefined : (JSON.parse(p.body) as WasmsDocument), (id) => (edited ??= this.editedByPerson(slug, applicationId, p.id)).has(id));
+      held.push(...result.held);
+      free.push(...result.free);
+    }
+    if (held.length && free.length && !pending)
+      throw new StoreError("review", "This write changes facts that need a person's agreement together with facts that do not. Write them separately, or send all of it to review.", { held, free });
+    return held;
+  }
+
+  /** For writes that cannot wait in the queue (reverts, purges): a language model may not make one that changes facts needing review. */
+  private refuseHeld(slug: string, applicationId: string, planned: Planned[], meta: ChangeMeta): void {
+    const held = meta.source === "llm" ? this.review(slug, applicationId, planned, true) : [];
+    if (held.length) throw new StoreError("review", "This changes facts that need a person's agreement, so a person has to do it.", { held, free: [] });
+  }
+
+  /**
+   * Facts of a document that a person added or changed, from its history. The changeset that
+   * created the application does not count: copying a model into the store is not writing it.
+   */
+  private editedByPerson(slug: string, applicationId: string, id: string): Set<string> {
+    const created = (this.sql("SELECT changeset FROM changes WHERE app = ? AND doc_id = ? AND revision = 1").get(slug, applicationId) as { changeset: string } | undefined)?.changeset;
+    const rows = this.sql(
+      "SELECT c.changeset, c.body, s.source FROM changes c JOIN changesets s ON s.id = c.changeset WHERE c.app = ? AND c.doc_id = ? AND c.revision IS NOT NULL ORDER BY c.revision",
+    ).all(slug, id) as Array<{ changeset: string; body: string | null; source: string }>;
+    const out = new Set<string>();
+    let previous: string | null = null;
+    for (const r of rows) {
+      if ((r.source === "explorer" || r.source === "manual") && r.changeset !== created) {
+        const parse = (body: string | null) => (body === null ? null : (JSON.parse(body) as WasmsDocument));
+        for (const fact of changedFacts(parse(previous), parse(r.body))) out.add(fact);
+      }
+      previous = r.body;
+    }
+    return out;
   }
 
   /**
    * Validates the input and works out what actually changes. Throws StoreError("invalid") with every problem.
-   * With a source, the provenance write rules (rules.ts) apply too.
+   * With a source, the provenance write rules (rules.ts) apply too. With `expected`, stale documents
+   * are reported before those rules, which a write made from an old version can break by accident.
    */
-  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource): Planned[] {
+  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource, expected?: ApplyOptions["expected"]): Planned[] {
     const invalid: DocumentErrors[] = [];
     const refused: DocumentErrors[] = [];
     const seen = new Set<string>();
@@ -560,6 +624,7 @@ export class SqliteStore implements Store {
       if (!row?.body) continue; // already gone
       planned.push({ id, type: row.type, body: null, path: row.path, base: row.revision });
     }
+    if (expected && !invalid.length) this.checkExpected(slug, [...planned, ...refused], expected);
     if (refused.length && !invalid.length) throw rulesError(source!, refused);
     if (invalid.length) {
       invalid.push(...refused);
@@ -646,8 +711,24 @@ export class SqliteStore implements Store {
       const row = this.changesetRow(id);
       if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
       const rows = this.changeRows(id);
-      const conflicts = rows.map((c) => ({ id: c.doc_id, expected: c.base_revision, current: this.currentRevision(row.app, c.doc_id) })).filter((c) => c.expected !== c.current);
+      const conflicts: Conflict[] = [];
+      const parse = (body: string | null | undefined) => (body ? (JSON.parse(body) as WasmsDocument) : null);
+      for (const c of rows) {
+        const current = this.sql("SELECT revision, body FROM documents WHERE app = ? AND id = ?").get(row.app, c.doc_id) as { revision: number; body: string | null } | undefined;
+        if ((current?.revision ?? 0) === c.base_revision) continue;
+        // Changed since, but not in the same facts: both changes are kept, forced or not.
+        const base = this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision = ?").get(row.app, c.doc_id, c.base_revision) as { body: string | null } | undefined;
+        const merged = mergeChange(parse(base?.body), parse(c.body), parse(current?.body));
+        if (merged === undefined) {
+          conflicts.push({ id: c.doc_id, expected: c.base_revision, current: current?.revision ?? 0 });
+          continue;
+        }
+        c.body = merged && documentText(merged);
+        c.base_revision = current?.revision ?? 0;
+      }
       if (conflicts.length && !options.force) return { conflicts };
+      // The history shows what was written.
+      for (const c of rows) this.sql("UPDATE changes SET body = ?, base_revision = ? WHERE changeset = ? AND doc_id = ?").run(c.body, c.base_revision, id, c.doc_id);
       const planned = rows.map((c) => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: c.body, path: c.path!, base: c.base_revision }));
       this.makeCurrent(row.app, id, planned, at);
       this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
@@ -694,6 +775,7 @@ export class SqliteStore implements Store {
         planned.push({ id: c.doc_id, type: typeOfId(c.doc_id)!, body, path: before?.path ?? current.path, base: this.currentRevision(row.app, c.doc_id) });
       }
       if (refused.length) throw rulesError(meta.source, refused);
+      this.refuseHeld(row.app, applicationId, planned, meta);
       const changeset = this.record(row.app, planned, { ...meta, message: meta.message ?? `Revert ${id}` }, at, "applied", id);
       this.sql("UPDATE changesets SET status = 'reverted', reverted_by = ? WHERE id = ?").run(changeset?.id ?? null, id);
       return { ...(changeset && { changeset }), conflicts };
@@ -963,7 +1045,8 @@ export class SqliteStore implements Store {
     return this.transaction(() => {
       const conflicts = plan.rewrites.map((r) => ({ id: r.id, expected: r.revision, current: this.currentRevision(slug, r.id) })).filter((c) => c.expected !== c.current);
       if (conflicts.length) throw new StoreError("conflict", `Documents changed while the purge was planned (${conflicts.map((c) => c.id).join(", ")}). Run it again.`, conflicts);
-      const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), []);
+      const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), [], meta.source);
+      this.refuseHeld(slug, app.application_id, planned, meta);
       const changeset = this.record(slug, planned, meta, at, "applied");
       // A write since the plan (another process, or while files were read) may have pinned or referenced one of these: it stays.
       const deleted = (table: "exchanges" | "wires", unused: string, hashes: string[]) =>

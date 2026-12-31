@@ -1,5 +1,5 @@
 import type { Exchange, GraphProblem, Sourced, Suppression, WasmsDocument } from "@wasms/core";
-import type { AppDocuments, AppImport, AppSummary, FileRead, WorkspaceBackend } from "./types";
+import { StaleSaveError, type AppDocuments, type AppImport, type AppSummary, type FileRead, type SaveChange, type WorkspaceBackend } from "./types";
 
 /** What `wasms serve` reports about itself once signed in. */
 export interface ServerSession {
@@ -78,6 +78,16 @@ function launch(url: string) {
   setTimeout(() => (leaving = false), 1000);
 }
 
+/** Sends a save to an application at `app`; one refused because a document changed meanwhile rejects with StaleSaveError. */
+export async function postChange(app: string, change: SaveChange & { message?: string }): Promise<void> {
+  try {
+    await call("POST", `${app}/changes`, change);
+  } catch (err) {
+    if (err instanceof ServerError && err.status === 409) throw new StaleSaveError(err.message);
+    throw err;
+  }
+}
+
 const path = (slug: string) => `apps/${encodeURIComponent(slug)}`;
 
 /** Applications in the folder `wasms serve` was started on (plan D1, F3). */
@@ -117,12 +127,16 @@ export class ServerBackend implements WorkspaceBackend {
     await call("DELETE", path(slug));
   }
 
-  async saveDocuments(slug: string, documents: WasmsDocument[]): Promise<void> {
-    await call("PUT", `${path(slug)}/documents`, { documents });
+  saveChanges(slug: string, change: SaveChange): Promise<void> {
+    return postChange(path(slug), change);
   }
 
-  async deleteDocuments(slug: string, ids: string[]): Promise<void> {
-    await call("DELETE", `${path(slug)}/documents`, { ids });
+  saveDocuments(slug: string, documents: WasmsDocument[]): Promise<void> {
+    return this.saveChanges(slug, { put: documents, delete: [] });
+  }
+
+  deleteDocuments(slug: string, ids: string[]): Promise<void> {
+    return this.saveChanges(slug, { put: [], delete: ids });
   }
 
   listEvidence(slug: string): Promise<string[]> {

@@ -142,11 +142,11 @@ describe("wasms serve: applications", () => {
     const file = join(root, "ws", "simple-spa", "interactions", `${LOGIN}.json`);
     const before = await readFile(file, "utf8");
     const doc = JSON.parse(before) as Record<string, unknown>;
-    const bad = await call("/api/apps/simple-spa/documents", { method: "PUT", body: { documents: [{ ...doc, safety: "sometimes" }] } });
+    const bad = await call("/api/apps/simple-spa/changes", { method: "POST", body: { put: [{ ...doc, safety: "sometimes" }] } });
     expect(bad.status).toBe(422);
     expect((bad.json() as { error: string }).error).toMatch(/safety/);
     expect(await readFile(file, "utf8")).toBe(before);
-    const good = await call("/api/apps/simple-spa/documents", { method: "PUT", body: { documents: [{ name: "Sign in", ...doc, safety: "safe" }] } });
+    const good = await call("/api/apps/simple-spa/changes", { method: "POST", body: { put: [{ name: "Sign in", ...doc, safety: "safe" }] } });
     expect(good.status).toBe(200);
     const after = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
     expect(after).toMatchObject({ safety: "safe" });
@@ -156,9 +156,40 @@ describe("wasms serve: applications", () => {
 
   it("deletes documents but never the Application", async () => {
     const finding = (await readdir(join(root, "ws", "simple-spa", "findings")))[0]!.replace(/\.json$/, "");
-    expect((await call("/api/apps/simple-spa/documents", { method: "DELETE", body: { ids: [finding] } })).status).toBe(200);
+    expect((await call("/api/apps/simple-spa/changes", { method: "POST", body: { delete: [finding] } })).status).toBe(200);
     await expect(stat(join(root, "ws", "simple-spa", "findings", `${finding}.json`))).rejects.toThrow();
-    expect((await call("/api/apps/simple-spa/documents", { method: "DELETE", body: { ids: ["app_01M8QEDC1N000000000000001N"] } })).status).toBe(422);
+    expect((await call("/api/apps/simple-spa/changes", { method: "POST", body: { delete: ["app_01M8QEDC1N000000000000001N"] } })).status).toBe(422);
+  });
+
+  it("refuses a save over a file that changed since the edit began, and then writes none of it", async () => {
+    const dir = join(root, "ws", "simple-spa");
+    const read = async (file: string) => JSON.parse(await readFile(join(dir, file), "utf8")) as Record<string, unknown> & { id: string };
+    const file = `interactions/${LOGIN}.json`;
+    const role = `roles/${(await readdir(join(dir, "roles")))[0]!}`;
+    const [base, otherBase] = [await read(file), await read(role)];
+    const save = (change: object) => call("/api/apps/simple-spa/changes", { method: "POST", body: change });
+    // This server's own write, from another tab: the watcher reports it to nobody.
+    expect((await save({ put: [{ ...base, description: "Theirs" }], base: { [LOGIN]: base } })).status).toBe(200);
+    const mine = { put: [{ ...otherBase, description: "Mine" }, { ...base, description: "Mine" }], base: { [LOGIN]: base, [otherBase.id]: otherBase } };
+    const stale = await save(mine);
+    expect(stale.status).toBe(409);
+    expect((stale.json() as { details: string[] }).details).toEqual([LOGIN]);
+    expect(await read(role)).toEqual(otherBase);
+    expect((await save({ delete: [LOGIN], base: { [LOGIN]: base } })).status).toBe(409);
+    expect((await read(file)).description).toBe("Theirs");
+    // Deleted meanwhile, or half written by an editor.
+    await rename(join(dir, file), join(root, "aside.json"));
+    expect((await save(mine)).status).toBe(409);
+    await writeFile(join(dir, file), "{ half");
+    const broken = await save(mine);
+    expect(broken.status).toBe(422);
+    expect((broken.json() as { error: string }).error).toContain("not valid JSON");
+    await rename(join(root, "aside.json"), join(dir, file));
+    // Over the version that is there, it is written. A new document has no version yet.
+    expect((await save({ ...mine, base: { ...mine.base, [LOGIN]: { ...base, description: "Theirs" } } })).status).toBe(200);
+    expect((await read(file)).description).toBe("Mine");
+    expect((await save({ put: [base, otherBase], base: [base] })).status).toBe(400);
+    expect((await save({ put: [base, otherBase] })).status).toBe(200);
   });
 
   it("stores exchanges only when their hash matches their entry", async () => {
@@ -199,7 +230,7 @@ describe("wasms serve: applications", () => {
     const app = (await call("/api/apps/graphql-api")).json() as { documents: Array<{ doc: { id: string } }> };
     const finding = JSON.parse(await readFile(join(root, "findings-moved", (await readdir(join(root, "findings-moved")))[0]!), "utf8")) as { id: string };
     expect(app.documents.length).toBeGreaterThan(0);
-    const put = await call("/api/apps/graphql-api/documents", { method: "PUT", body: { documents: [{ ...finding, id: finding.id.replace(/.$/, "Z") }] } });
+    const put = await call("/api/apps/graphql-api/changes", { method: "POST", body: { put: [{ ...finding, id: finding.id.replace(/.$/, "Z") }] } });
     expect(put.status).toBe(400);
     expect(await readdir(outside)).toEqual([]);
   });
@@ -268,7 +299,7 @@ describe("wasms serve: outside changes", () => {
     await until(() => events.join("").includes(": watching")).catch(() => { throw new Error(`no stream: ${JSON.stringify(events)}`); });
     const file = join(root, "ws", "simple-spa", "interactions", `${LOGIN}.json`);
     const doc = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
-    await call("/api/apps/simple-spa/documents", { method: "PUT", body: { documents: [{ ...doc, name: "Own write" }] } });
+    await call("/api/apps/simple-spa/changes", { method: "POST", body: { put: [{ ...doc, name: "Own write" }] } });
     await new Promise((r) => setTimeout(r, 700));
     expect(events.join("")).not.toContain("event: change");
     await writeFile(file, JSON.stringify({ ...doc, name: "Edited in an IDE" }, null, 2));

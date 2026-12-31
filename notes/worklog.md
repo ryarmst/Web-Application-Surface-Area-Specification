@@ -4,12 +4,14 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-31 | Review of M6 phase L2: ways around the review rule closed, folder saves refuse stale changes, accepting a waiting change keeps later ones. `propose_changes` tried with two language models ([m6-plan.md](m6-plan.md#review-of-l2)). | (this commit) |
 | 2026-12-31 | `@wasms/rest-transformer` removed: nothing used it since the Composer builds its requests with `@wasms/materialize`. | (this commit) |
 | 2026-12-31 | Composer: REST and document requests are built by `@wasms/materialize`, as GraphQL and SOAP already were, so discriminators are sent. `materialize` gained what only `rest-transformer` did: repeated parameters, inputs whose value is not found, partly known expressions. | (this commit) |
 | 2026-12-31 | Discriminators: a draft whose discriminator is incomplete or malformed counts as one without, comes after finished Interactions in matching and leaks nothing into signatures and summaries. A `document` body without a type is written as a form. | (this commit) |
 | 2026-12-31 | Importer: refused sign-ins, sign-outs and other users' sessions told apart ([PR 10](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/10)). | `77e21c4` |
 | 2026-12-30 | Seven fixes from the review of the importer: whose requests a named recording holds when it signs in again or as another user, the State of a known session, cookie `Domain` and `Path`, body types beside the headers, discriminators in request templates, and drafts in quick capture. | (this commit) |
 | 2026-12-29 | Importer: States from a context file beside a HAR or `--state`, anti-CSRF tokens from pages, cookie attributes. Auth Schemes: `csrf` and more on companion tokens. `document` takes a `discriminator`, set for forms that send `_method`. Checked on four captures of Redmine 6.1.7: of 177 anonymous requests, 176 had been Unattributed and none is now. | (this commit) |
+| 2026-12-29 | M6 phase L2: `propose_changes` in `wasms mcp`, the review rule for language-model writes (ADR 0030), and the explorer refuses stale saves ([m6-plan.md](m6-plan.md#l2-as-built)). | (this commit) |
 | 2026-12-28 | The `@wasms` packages contain their compiled code and nothing else, and name exact versions of each other. `npm run check:packages` tests them in an empty project. Orchestrator work is tracked on its issues board. | (this commit) |
 | 2026-12-28 | Engagements replace review status (ADR 0027), computation steps in Workflows (ADR 0028) and Technologies as objects (ADR 0029). Explorer: Workflow editor, Edit Mode and the other changes from the design review, and graph lines that avoid objects. | `f69c4be` |
 | 2026-12-27 | M8 plan: testers suggest what selected traffic shows, and a queue holds the suggestions for processing. Replaces live sync ([plan-0.6.md](plan-0.6.md)). | (this commit) |

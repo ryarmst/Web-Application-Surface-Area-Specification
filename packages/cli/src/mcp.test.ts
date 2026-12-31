@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { SqliteStore } from "@wasms/store";
 import { mcpCommand } from "./mcp.js";
 import { storeCommand } from "./store.js";
 
@@ -42,6 +43,25 @@ it("serves folders and a store over standard input and output", async () => {
   expect((await ask([], "list_apps", {}, { WASMS_STORE: store })).text).toContain("simple-spa");
 });
 
+it("changes a store, holds what a person has to agree to, and leaves the tool out with --read-only", async () => {
+  const store = join(dir, "store");
+  await storeCommand(["import", join(EXAMPLES, "simple-spa"), "--store", store], () => {});
+  const add = { message: "Add a role", changes: [{ action: "create", type: "role", document: { name: "Auditor" } }] };
+  const added = await ask(["--store", store], "propose_changes", add);
+  expect(added.text).toMatch(/^Applied as chg_/);
+  expect(added.stderr).toContain("changes to the store are allowed");
+  const rename = { message: "Rename", changes: [{ action: "edit", id: "int_01M8QEDC0S000000000000000S", set: [{ path: "/name", value: "Sign in" }] }] };
+  expect((await ask(["--store", store], "propose_changes", rename)).text).toMatch(/^Waiting for review as chg_/);
+  expect((await ask(["--store", store, "--review", "all"], "propose_changes", { ...add, dryRun: true })).text).toMatch(/^Dry run: this would wait for review/);
+  await expect(ask(["--store", store, "--read-only"], "propose_changes", add)).rejects.toThrow(/propose_changes/);
+
+  const db = await SqliteStore.open(store);
+  const [waiting, applied] = await db.listChangesets("simple-spa");
+  await db.close();
+  expect(waiting).toMatchObject({ status: "pending", source: "llm", tool: "wasms mcp", actor: "test 1", message: "Rename" });
+  expect(applied).toMatchObject({ status: "applied", source: "llm", actor: "test 1", message: "Add a role" });
+});
+
 it("refuses what it cannot serve, on standard error", async () => {
   const out: string[] = [];
   const run = (...args: string[]) => mcpCommand(args, (s) => out.push(s));
@@ -49,6 +69,8 @@ it("refuses what it cannot serve, on standard error", async () => {
   expect(out.at(-1)).toContain("Unknown option --nope");
   expect(await run("--store")).toBe(2);
   expect(out.at(-1)).toContain("--store needs a value");
+  expect(await run("--review", "some")).toBe(2);
+  expect(out.at(-1)).toContain('--review takes "all"');
   expect(await run(dir)).toBe(2);
   expect(out.at(-1)).toContain("is not an application folder");
   expect(await run("--store", join(dir, "none"))).toBe(2);

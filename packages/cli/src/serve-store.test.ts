@@ -162,7 +162,7 @@ describe("wasms serve --store", () => {
 
     // The role changes in between: accepting reports the conflict until forced.
     await call("/api/store/apps/oauth-flow/changes", { method: "POST", body: { put: [{ ...role, name: "Edited meanwhile" }] } });
-    expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}`)).json().changes[0].currentRevision).toBe(2);
+    expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}`)).json().changes[0]).toMatchObject({ currentRevision: 2, conflict: true });
     expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}/accept`, { method: "POST", body: {} })).json()).toEqual({ conflicts: [{ id: role.id, expected: 1, current: 2 }] });
     const accepted = (await call(`/api/store/apps/oauth-flow/changesets/${first.id}/accept`, { method: "POST", body: { force: true } })).json();
     expect(accepted.changeset.status).toBe("applied");
@@ -190,6 +190,14 @@ describe("wasms serve --store", () => {
     await other.apply("oauth-flow", { put: [{ ...role, name: "From the CLI" }] }, { source: "cli" }, { pending: true });
     await other.close();
     await until(() => events.join("").includes("event: change"));
+
+    // Written by another program just before one of our own: still reported.
+    events.length = 0;
+    const again = await SqliteStore.open(storeDir);
+    await again.apply("oauth-flow", { put: [{ ...role, name: "Just before" }] }, { source: "cli" });
+    await call("/api/store/apps/oauth-flow/changes", { method: "POST", body: { put: [{ ...ofType(await documents("oauth-flow"), "principal"), name: "Own write" }] } });
+    await again.close();
+    await until(() => events.join("").includes("event: change"));
     req.destroy();
   });
 
@@ -199,6 +207,23 @@ describe("wasms serve --store", () => {
     expect((await call("/api/settings/explorer-layout")).json()).toEqual({ theme: "dark" });
     const other = await SqliteStore.open(storeDir);
     expect(await other.getSetting("explorer-layout")).toEqual({ theme: "dark" });
+    await other.close();
+  });
+
+  it("refuses a save that would overwrite a newer version", async () => {
+    const other = await SqliteStore.open(storeDir);
+    await importFolder(other, join(EXAMPLES, "soap-service"));
+    const state = ofType(await documents("soap-service"), "state");
+    const theirs = { ...state, description: "Theirs" };
+    await other.apply("soap-service", { put: [theirs as WasmsDocument] }, { source: "cli" });
+    const save = (base: unknown) => call("/api/store/apps/soap-service/changes", { method: "POST", body: { put: [{ ...state, description: "Mine" }], base } });
+    const stale = await save({ [state.id]: state });
+    expect(stale.status).toBe(409);
+    expect(stale.json().details).toEqual([state.id]);
+    expect(ofType(await documents("soap-service"), "state")).toEqual(theirs);
+    expect((await save([state])).status).toBe(400);
+    expect((await save({ [state.id]: theirs })).status).toBe(200);
+    await other.deleteApp("soap-service");
     await other.close();
   });
 

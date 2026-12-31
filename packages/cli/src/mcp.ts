@@ -1,4 +1,4 @@
-// `wasms mcp`: lets a language model query models through the Model Context
+// `wasms mcp`: lets a language model query and change models through the Model Context
 // Protocol (notes/m6-plan.md). Standard output is the protocol channel, so every
 // message for a person goes to standard error.
 import { stat } from "node:fs/promises";
@@ -6,9 +6,12 @@ import { join, resolve } from "node:path";
 import { SqliteStore, type Store } from "@wasms/store";
 
 export const MCP_USAGE = `  wasms mcp [<folder>...] [options]       Serve models to a language model over MCP (standard input and output).
-                                          Read-only, and sends no requests to the applications
+                                          It sends no requests to the applications. Only applications in a store can be changed
       --store <dir>                       A store ($WASMS_STORE, then .wasms/store, when no folder is given)
-      --app <slug>                        Only this application of the store (repeatable)`;
+      --app <slug>                        Only this application of the store (repeatable)
+      --read-only                         Leave out the tool that changes models
+      --review all                        Every change waits for review (default: only changes to facts that
+                                          are verified or that a person wrote)`;
 
 const isFile = async (path: string) => (await stat(path).catch(() => undefined))?.isFile() ?? false;
 
@@ -16,9 +19,15 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
   const folders: string[] = [];
   const apps: string[] = [];
   let storeDir: string | undefined;
+  let readOnly = false;
+  let reviewAll = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    const match = /^--(store|app)(?:=(.*))?$/.exec(arg);
+    if (arg === "--read-only") {
+      readOnly = true;
+      continue;
+    }
+    const match = /^--(store|app|review)(?:=(.*))?$/.exec(arg);
     if (!match && arg.startsWith("--")) {
       log(`Unknown option ${arg}.\nUsage:\n${MCP_USAGE}`);
       return 2;
@@ -32,7 +41,13 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
       log(`--${match[1]} needs a value.\nUsage:\n${MCP_USAGE}`);
       return 2;
     }
-    if (match[1] === "app") apps.push(value);
+    if (match[1] === "review") {
+      if (value !== "all") {
+        log(`--review takes "all".\nUsage:\n${MCP_USAGE}`);
+        return 2;
+      }
+      reviewAll = true;
+    } else if (match[1] === "app") apps.push(value);
     else storeDir = value;
   }
   // Folders alone serve folders; a store is added only when asked for, as in wasms serve.
@@ -64,11 +79,11 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
         log(`The store in ${resolve(storeDir)} has no application ${missing.join(", ")}.`);
         return 2;
       }
-      sources.push(storeSource(store, apps));
+      sources.push(storeSource(store, apps, { write: !readOnly, reviewAll }));
     }
     if (folders.length) sources.push(folderSource(folders));
     const source = await combineSources(sources);
-    log(`wasms mcp: serving ${(await source.list()).map((a) => a.slug).join(", ") || "no applications yet"}`);
+    log(`wasms mcp: serving ${(await source.list()).map((a) => a.slug).join(", ") || "no applications yet"}${source.write ? (reviewAll ? "; every change waits for review" : "; changes to the store are allowed") : "; read-only"}`);
     await serve(source, (err) => log(`wasms mcp: ${err.message}`));
     return 0;
   } catch (err) {

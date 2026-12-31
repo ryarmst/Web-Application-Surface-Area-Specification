@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toExchange, typeOfId, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
-import { SqliteStore, dispositionChanges, importFolder, selectSamples, type Sample, type Store } from "./index.js";
+import { SqliteStore, StoreError, dispositionChanges, importFolder, selectSamples, type Sample, type Store } from "./index.js";
 
 const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
 const CLI = { source: "cli" as const, actor: "test" };
@@ -229,6 +229,17 @@ describe("evidence purge", () => {
       { hash: a6, reasons: ["latest"] },
     ]);
     expect(o.dropped.map((d) => d.hash)).toEqual([a2, a3, a5]);
+  });
+
+  it("by a language model does not take exchanges from a verified Observation (ADR 0030)", async () => {
+    const a = await Promise.all([1, 2, 3].map((d) => exchange(d, "{}")));
+    for (const x of a) await store.putExchange("app", x);
+    await sample(a.map((x) => x.hash));
+    const before = await doc<Interaction>(INTERACTION);
+    // Whichever rule comes first: it leaves a changed fact verified, and the change needs a person.
+    await expect(store.purgeEvidence({ meta: { source: "llm" } })).rejects.toBeInstanceOf(StoreError);
+    expect(await doc<Interaction>(INTERACTION)).toEqual(before);
+    expect(await store.listEvidence("app")).toEqual(expect.arrayContaining(a.map((x) => x.hash)));
   });
 
   it("does not drop exchanges a pending changeset refers to", async () => {

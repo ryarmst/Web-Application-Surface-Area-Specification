@@ -1,6 +1,6 @@
 import type { Exchange, Sourced, Suppression, WasmsDocument } from "@wasms/core";
-import { call, ServerError, serverSession, watchEvents } from "./server";
-import type { AppDocuments, AppImport, AppSummary, ChangeDetail, ChangesetInfo, ChangesetResult, ChangesetStatus, RevisionInfo, WorkspaceBackend } from "./types";
+import { call, postChange, ServerError, serverSession, watchEvents } from "./server";
+import type { AppDocuments, AppImport, AppSummary, ChangeDetail, ChangesetInfo, ChangesetResult, ChangesetStatus, RevisionInfo, SaveChange, WorkspaceBackend } from "./types";
 
 const path = (slug: string) => `store/apps/${encodeURIComponent(slug)}`;
 
@@ -43,8 +43,8 @@ export class StoreBackend implements WorkspaceBackend {
     await call("DELETE", path(slug));
   }
 
-  async saveChanges(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string): Promise<void> {
-    await call("POST", `${path(slug)}/changes`, { ...change, ...(message && { message }) });
+  saveChanges(slug: string, change: SaveChange, message?: string): Promise<void> {
+    return postChange(path(slug), { ...change, ...(message && { message }) });
   }
 
   saveDocuments(slug: string, documents: WasmsDocument[]): Promise<void> {

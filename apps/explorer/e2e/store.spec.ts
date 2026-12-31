@@ -31,6 +31,12 @@ interface StoreModule {
   importFolder(store: StoreLike, dir: string): Promise<unknown>;
 }
 
+interface McpClient {
+  connect(transport: object): Promise<void>;
+  callTool(call: object): Promise<{ content: Array<{ text: string }> }>;
+  close(): Promise<void>;
+}
+
 let storeDir: string;
 let server: Running;
 let context: BrowserContext;
@@ -159,8 +165,14 @@ test("the review queue lists pending changesets with diffs, and rejects one", as
   await expect(detail).toContainText("Scan write-back");
   await expect(detail).toContainText("http-engine");
   await expect(detail.locator(".diff-line.diff-add")).toContainText("Seen by the scanner");
-  // The login Interaction was saved and reverted since this was queued.
-  await expect(detail.locator(".tag", { hasText: "conflict" })).toBeVisible();
+  // The login Interaction was saved and reverted since this was queued, so accepting overwrites nothing.
+  const conflict = detail.locator(".tag", { hasText: "conflict" });
+  await expect(conflict).toHaveCount(0);
+  await withStore(async (s) => {
+    const login = (await s.getDocument("simple-spa", LOGIN))!.document;
+    await s.apply("simple-spa", { put: [{ ...login, description: "Signs in by hand" }] }, { source: "manual", actor: "someone", message: "Reword the description" });
+  });
+  await expect(conflict).toBeVisible();
   await detail.getByRole("button", { name: "Reject" }).click();
   await expect(view.locator("tbody tr")).toHaveCount(1);
   await expect(changes.locator(".tab-count")).toHaveText("1");
@@ -175,7 +187,7 @@ test("accepting a changeset over later changes shows the conflict and can be for
   await detail.getByRole("button", { name: "Accept", exact: true }).click();
   const note = detail.getByRole("alert");
   await expect(note).toContainText("changed since this changeset was made");
-  await expect(note).toContainText("revision 1 → 3");
+  await expect(note).toContainText("revision 1 → 4");
   await note.getByRole("button", { name: "Accept anyway" }).click();
   await expect(page.locator(".statusbar")).toContainText(`Accepted ${llm}`);
   await expect(view.getByText("Nothing is waiting for review.")).toBeVisible();
@@ -217,4 +229,52 @@ test("a write by another program reloads the application and the queue", async (
   await expect(view.locator("tbody tr")).toHaveCount(1);
   await expect(view.locator("tbody tr")).toContainText("From the CLI");
   await expect(page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: /Changes/ }).locator(".tab-count")).toHaveText("1");
+});
+
+test("an edit made through wasms mcp appears at once, and one to a verified fact waits in Changes (M6 L2)", async () => {
+  await page.goto(at("#/app/simple-spa/surface"));
+  await expect(page.locator(".statusbar")).toContainText("Store");
+  const { Client } = (await import(join(REPO, "node_modules/@modelcontextprotocol/client/dist/index.mjs"))) as { Client: new (info: object) => McpClient };
+  const { StdioClientTransport } = (await import(join(REPO, "node_modules/@modelcontextprotocol/client/dist/stdio.mjs"))) as { StdioClientTransport: new (options: object) => object };
+  const client = new Client({ name: "chat", version: "1" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(REPO, "packages/cli/dist/cli.js"), "mcp", "--store", storeDir], stderr: "ignore" }));
+  const propose = async (message: string, changes: object[]) =>
+    (await client.callTool({ name: "propose_changes", arguments: { app: "simple-spa", message, changes } })).content[0]!.text;
+  try {
+    const representation = { method: "GET", path: "/orders/export" };
+    expect(await propose("Add the export", [{ action: "create", type: "interaction", document: { interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Export orders", protocol: "rest", representation } }])).toMatch(/^Applied/);
+    await expect(page.getByRole("row", { name: /orders\/export/ })).toBeVisible();
+
+    // "Get order" is verified.
+    expect(await propose("Say what it returns", [{ action: "edit", id: "int_01M8QEDC0W000000000000000W", set: [{ path: "/description", value: "Suggested in chat" }] }])).toMatch(/^Waiting for review/);
+    await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: /Changes/ }).click();
+    const view = page.getByRole("region", { name: "Changes" });
+    await expect(view.locator("tbody tr").first()).toContainText("Say what it returns");
+    await expect(view.locator("tbody tr").first()).toContainText("llm");
+    await view.locator("tbody tr").first().click();
+    await expect(view.locator(".changeset-detail")).toContainText("Suggested in chat");
+  } finally {
+    await client.close();
+  }
+});
+
+test("a save over another program's change asks first, and can take the other version", async () => {
+  await page.goto(at("#/app/simple-spa/surface"));
+  await page.getByRole("row", { name: /auth\/login/ }).click();
+  await pane("inspector").getByLabel("Safety").selectOption("safe");
+  await expect(saveButton()).toHaveText("Save 1");
+  const theirs = await withStore(async (s) => {
+    const login = { ...(await s.getDocument("simple-spa", LOGIN))!.document, description: "Written meanwhile" };
+    await s.apply("simple-spa", { put: [login] }, { source: "cli" });
+    return login;
+  });
+  expect(theirs.safety).not.toBe("safe");
+  await page.keyboard.press("Control+s");
+  const dialog = page.getByRole("dialog", { name: "Changed by another program" });
+  await expect(dialog).toContainText("Written meanwhile");
+  await dialog.getByRole("button", { name: "Use the other version" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(saveButton()).toHaveText("Saved");
+  await expect(pane("inspector")).toContainText("Written meanwhile");
+  expect(await withStore(async (s) => (await s.getDocument("simple-spa", LOGIN))!.document)).toEqual(theirs);
 });

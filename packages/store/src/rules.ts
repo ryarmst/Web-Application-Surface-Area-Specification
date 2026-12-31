@@ -12,10 +12,15 @@
 // |                     | never facts it creates in the same write                  |
 // | llm                 | never: every fact it creates or changes is unverified     |
 //
-// A fact is a document or an object with a WASMS id inside one (an Observation). Its
-// verified flag is its own provenance's, or else the one it inherits. Ids in free-form
-// values and in links to other systems (externalTests) belong to the fact that holds them.
-import { canonicalJson, isId, type Provenance, type WasmsDocument } from "@wasms/core";
+// A language model also cannot record a fact as entered by a person (origin manual).
+//
+// Changing or deleting a fact that is verified or that a person wrote waits for review
+// when a language model does it (reviewOf; ADR 0030).
+//
+// A fact is a document or an Observation inside one. Its verified flag is its own
+// provenance's, or else the one it inherits. Any other id in a document (in an example, an
+// extension or a link to another system) is part of the fact that holds it.
+import { canonicalJson, type Interaction, type Provenance, type WasmsDocument } from "@wasms/core";
 import type { ChangeSource } from "./types.js";
 
 export interface RuleViolation {
@@ -30,48 +35,31 @@ interface Fact {
   path: string;
   /** Own or inherited. */
   verified: boolean;
+  /** Own or inherited. */
+  origin?: string;
   /** The fact's content without the facts nested in it. */
   content: string;
 }
 
-/** Members that hold free-form values: an id inside one is data, not a fact's. */
-const FREE_FORM = new Set(["provenance", "extensions", "examples", "literal"]);
-
-/** Facts in a document by id: the document itself and every object with a WASMS id inside it. */
+/** Facts in a document by id: the document itself and its Observations. */
 function factsOf(doc: WasmsDocument): Map<string, Fact> {
   const out = new Map<string, Fact>();
-  const visit = (value: unknown, path: string, inherited: boolean, isFact: boolean) => {
-    if (Array.isArray(value)) {
-      value.forEach((v, i) => visit(v, `${path}/${i}`, inherited, false));
-      return;
-    }
-    if (!value || typeof value !== "object") return;
-    const obj = value as Record<string, unknown>;
-    const id = isId(obj.id) ? obj.id : undefined;
-    const own = obj.provenance as Provenance | undefined;
-    const verified = typeof own?.verified === "boolean" ? own.verified : inherited;
-    if (isFact || id) {
-      out.set(id ?? doc.id, { path, verified, content: canonicalJson(withoutNested(obj)) });
-    }
-    for (const [k, v] of Object.entries(obj)) {
-      if (FREE_FORM.has(k)) continue;
-      visit(v, `${path}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`, verified, false);
-    }
+  const { observations = [], ...rest } = doc as WasmsDocument & Pick<Interaction, "observations">;
+  const add = (id: string, path: string, value: { provenance?: Provenance }, inherited: Partial<Provenance>) => {
+    const own = value.provenance;
+    // The provenance that holds here. Evidence and notes belong to the fact that lists them. A fact
+    // that starts to spell out what it inherited has not changed.
+    const { evidence: _evidence, corroboratedBy: _corroboratedBy, notes: _notes, ...holds } = own ?? inherited;
+    const content = canonicalJson({ ...value, provenance: own ?? holds });
+    // The schema does not stop an id from being used twice. Both copies count, so that one cannot hide a change to the other.
+    const twin = out.get(id);
+    const origin = twin?.origin === "manual" ? twin.origin : holds.origin;
+    out.set(id, { path, verified: holds.verified === true || !!twin?.verified, ...(origin && { origin }), content: twin ? `${twin.content}\n${content}` : content });
+    return holds;
   };
-  visit(doc, "", false, true);
+  const inherited = add(doc.id, "", rest as { provenance?: Provenance }, {});
+  observations.forEach((o, i) => add(o.id, `/observations/${i}`, o, inherited));
   return out;
-}
-
-/** A copy without the facts nested in it. Free-form values stay whole. */
-function withoutNested(obj: Record<string, unknown>): unknown {
-  const nested = (v: unknown) => !!v && typeof v === "object" && isId((v as { id?: unknown }).id);
-  const strip = (v: unknown, top: boolean): unknown => {
-    if (Array.isArray(v)) return v.filter((x) => !nested(x)).map((x) => strip(x, false));
-    if (!v || typeof v !== "object") return v;
-    if (!top && nested(v)) return undefined;
-    return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, FREE_FORM.has(k) ? x : strip(x, false)]));
-  };
-  return strip(obj, true);
 }
 
 /**
@@ -83,13 +71,79 @@ export function checkWriteRules(source: ChangeSource, before: WasmsDocument | un
   const old = before ? factsOf(before) : new Map<string, Fact>();
   const out: RuleViolation[] = [];
   for (const [id, fact] of factsOf(after)) {
-    if (!fact.verified) continue;
     const prior = old.get(id);
+    if (source === "llm" && fact.origin === "manual" && prior?.origin !== "manual") {
+      out.push({ id, path: fact.path, message: "a language-model write records it as entered by a person; set provenance.origin to observed (what the person saw in testing), documented or inferred" });
+    }
+    if (!fact.verified) continue;
     if (source === "llm" && (!prior || prior.content !== fact.content || !prior.verified)) {
-      out.push({ id, path: fact.path, message: prior ? "a language-model write changes it and leaves it verified; set provenance.verified to false" : "a language-model write creates it as verified; set provenance.verified to false" });
+      out.push({ id, path: fact.path, message: prior && !prior.verified ? "a language model cannot verify a fact; a person can, in the explorer" : prior ? "a language-model write changes it and leaves it verified; set provenance.verified to false" : "a language-model write creates it as verified; set provenance.verified to false" });
     } else if (source === "scan" && !prior) {
       out.push({ id, path: fact.path, message: "a scan creates it as verified; a scan may verify only facts recorded before it" });
     }
   }
   return out;
+}
+
+/** Why a language model's change to a fact waits for a person. */
+export type ReviewReason = "verified" | "manual" | "edited";
+
+export interface HeldFact {
+  /** The fact: a document or an Observation. */
+  id: string;
+  /** The document it is in. */
+  doc: string;
+  /** `verified`: it is verified. `manual`: its origin is a person. `edited`: a person changed it in the explorer. */
+  reason: ReviewReason;
+}
+
+/**
+ * Sorts what a write does to one existing document. `held`: facts it changes or deletes that
+ * are verified or that a person wrote. `free`: every other fact it adds, changes or deletes.
+ * `editedByPerson` answers from the document's history. Deleting a document is one act, so
+ * a held fact in it holds the whole.
+ */
+export function reviewOf(before: WasmsDocument, after: WasmsDocument | undefined, editedByPerson: (id: string) => boolean): { held: HeldFact[]; free: string[] } {
+  const old = factsOf(before);
+  const next = after ? factsOf(after) : new Map<string, Fact>();
+  const held: HeldFact[] = [];
+  const free: string[] = [];
+  for (const [id, fact] of old) {
+    if (next.get(id)?.content === fact.content) continue;
+    const reason: ReviewReason | undefined = fact.verified ? "verified" : fact.origin === "manual" ? "manual" : editedByPerson(id) ? "edited" : undefined;
+    if (reason) held.push({ id, doc: before.id, reason });
+    else free.push(id);
+  }
+  for (const id of next.keys()) if (!old.has(id)) free.push(id);
+  return { held, free: after || !held.length ? free : [] };
+}
+
+/** Ids of the facts that differ between two versions of a document (null: it did not exist). */
+export function changedFacts(before: WasmsDocument | null, after: WasmsDocument | null): Set<string> {
+  const a = before ? factsOf(before) : new Map<string, Fact>();
+  const b = after ? factsOf(after) : new Map<string, Fact>();
+  return new Set([...a.keys(), ...b.keys()].filter((id) => a.get(id)?.content !== b.get(id)?.content));
+}
+
+/**
+ * A waiting change on top of a document that has changed since it was made, when the two changed
+ * different facts: `base` is the version the change was made from (null: absent), `after` what it
+ * makes of it, `now` the current one. Undefined when they conflict.
+ */
+export function mergeChange(base: WasmsDocument | null, after: WasmsDocument | null, now: WasmsDocument | null): WasmsDocument | null | undefined {
+  const theirs = changedFacts(base, now);
+  if (!theirs.size) return after;
+  if (!base || !after || !now) return undefined;
+  const mine = changedFacts(base, after);
+  if ([...mine].some((id) => theirs.has(id))) return undefined;
+  const list = (doc: WasmsDocument) => (doc as Pick<Interaction, "observations">).observations ?? [];
+  const [ours, current] = [new Map(list(after).map((o) => [o.id, o])), new Set(list(now).map((o) => o.id))];
+  const observations = [
+    ...list(now).filter((o) => theirs.has(o.id) || ours.has(o.id)).map((o) => (theirs.has(o.id) ? o : ours.get(o.id)!)),
+    ...list(after).filter((o) => mine.has(o.id) && !current.has(o.id)),
+  ];
+  const merged = { ...(theirs.has(base.id) ? now : after), ...((list(now).length || list(after).length) && { observations }) } as WasmsDocument;
+  // An Observation can inherit provenance that the other change replaced. Then the merge would change it too.
+  const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((id) => b.has(id));
+  return same(changedFacts(now, merged), mine) && same(changedFacts(after, merged), theirs) ? merged : undefined;
 }

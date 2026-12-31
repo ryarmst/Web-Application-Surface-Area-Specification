@@ -6,7 +6,7 @@ import { BrowserBackend } from "./backends/browser";
 import { BundledBackend } from "./backends/bundled";
 import { ServerBackend, signIn } from "./backends/server";
 import { StoreBackend } from "./backends/store";
-import type { ChangesetResult, ChangesetStatus, RevisionInfo, WorkspaceBackend } from "./backends/types";
+import { StaleSaveError, type ChangesetResult, type ChangesetStatus, type RevisionInfo, type SaveChange, type WorkspaceBackend } from "./backends/types";
 import { Workspace } from "./backends/workspace";
 import { diffLines, diffStat, documentLines, hunks } from "./model/diff";
 import { resolveChangeset } from "./store/changesets";
@@ -74,6 +74,11 @@ describe("store backend", () => {
     expect(fetch).toHaveBeenCalledWith("/api/store/apps/shop/changes", expect.objectContaining({ method: "POST", body: JSON.stringify({ put: [{ id: "x" }], delete: ["y"], message: "Rename" }) }));
   });
 
+  it("tells a stale save from other refusals", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => reply({ error: "A document has changed since you read it: x." }, 409)));
+    await expect(new StoreBackend().saveChanges("shop", { put: [], delete: ["x"], base: { x: null } })).rejects.toBeInstanceOf(StaleSaveError);
+  });
+
   it("reads history and changesets, and accepts, rejects and reverts", async () => {
     const fetch = vi.fn(async () => reply({ conflicts: [] }));
     vi.stubGlobal("fetch", fetch);
@@ -118,7 +123,10 @@ class ChangesetBackend extends BrowserBackend {
     return { changeset: { id, app: slug, at: "", source: "llm", status: "rejected", counts: { put: 1, deleted: 0 } }, conflicts: [] };
   }
 
-  async saveChanges(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string) {
+  async saveChanges(slug: string, change: SaveChange, message?: string) {
+    // As the server does: a document that is no longer what the edit started from is not overwritten.
+    const now = new Map((await this.loadApp(slug)).documents.map((d) => [d.doc.id, d.doc]));
+    for (const [id, base] of Object.entries(change.base ?? {})) if (JSON.stringify(now.get(id) ?? null) !== JSON.stringify(base)) throw new StaleSaveError(id);
     this.saves.push({ put: change.put.map((d) => d.id), delete: change.delete, ...(message && { message }) });
     if (change.delete.length) await this.deleteDocuments(slug, change.delete);
     if (change.put.length) await this.saveDocuments(slug, change.put);
@@ -158,6 +166,26 @@ describe("saving to a store and resolving changesets", () => {
     expect(backend.saves).toEqual([{ put: [LOGIN], delete: [GET_ORDER], message: "Rename login; Delete order lookup" }]);
     expect(s().unsaved.size).toBe(0);
     expect(s().changesVersion).toBe(version + 1);
+  });
+
+  it("finds the conflict when the server refuses a stale save, although nothing had been reported yet", async () => {
+    const { backend, s, doc, slug } = await open();
+    const original = doc(LOGIN);
+    s().edit("Rename login", { upsert: [{ ...original, name: "Mine" }], removed: [] });
+    // Written by another program, and saved here before the server's next look.
+    await backend.saveDocuments(slug, [{ ...original, name: "Theirs" } as WasmsDocument]);
+    expect(await s().save()).toBe(false);
+    expect(backend.saves).toEqual([]);
+    expect([...s().conflicts]).toEqual([LOGIN]);
+    expect(doc(LOGIN).name).toBe("Mine");
+    expect(await s().save({ overwrite: true })).toBe(true);
+    // Saves in a row, a rename included, do not conflict with each other.
+    s().edit("Rename login", { upsert: [{ ...doc(LOGIN), name: "Mine again" }], removed: [] });
+    expect(await s().save()).toBe(true);
+    await s().renameApp(slug, "Renamed shop");
+    const application = s().app!.graph.application as unknown as WasmsDocument;
+    s().edit("Describe", { upsert: [{ ...application, description: "x" } as WasmsDocument], removed: [] });
+    expect(await s().save()).toBe(true);
   });
 
   it("reports conflicts without changing anything, and reloads once forced", async () => {

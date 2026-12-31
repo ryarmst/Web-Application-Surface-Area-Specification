@@ -131,7 +131,7 @@ function ChangesetDetail({ slug, id, version, onGone }: { slug: string; id: stri
   if (!detail) return <p className="muted changeset-detail">Loading {id}…</p>;
   const { changeset: c, changes } = detail;
   const pending = c.status === "pending";
-  const conflicts = pending ? changes.filter((ch) => ch.currentRevision !== ch.baseRevision) : [];
+  const conflicts = pending ? changes.filter((ch) => ch.conflict) : [];
   return (
     <article className="changeset-detail" aria-label={`Changeset ${c.id}`}>
       <header>
@@ -180,7 +180,7 @@ function ChangeItem({ change, pending, open }: { change: ChangeDetail; pending: 
   const type = typeOfId(change.id);
   const name = (change.document as { name?: string } | undefined)?.name ?? (change.before as { name?: string } | null)?.name;
   const kind = !change.document ? "deleted" : change.before ? "changed" : "added";
-  const conflict = pending && change.currentRevision !== change.baseRevision;
+  const conflict = pending && change.conflict;
   return (
     <li className="change-item" data-doc={change.id}>
       <details open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>

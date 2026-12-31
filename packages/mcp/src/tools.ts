@@ -38,6 +38,7 @@ import {
 } from "@wasms/core";
 import { hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type Slot } from "@wasms/materialize";
 import type { LoadedApp, ModelSource } from "./source.js";
+import { TEMPLATES } from "./templates.js";
 import { MAX_ANSWER, TYPES, capped, captured, count, fullPath, json, label, oneLine, summary } from "./text.js";
 
 /** A question that cannot be answered as asked. The message tells the model what to change. */
@@ -866,7 +867,7 @@ function terms(name: string): string {
   return `## Terms: ${name}\n${entries.map((e) => `${e.term ?? e.type}${e.description ? `: ${oneLine(e.description, 200)}` : ""}`).join("\n")}`;
 }
 
-export function describeType(name: string | undefined, app?: LoadedApp): string {
+export function describeType(name: string | undefined, app?: LoadedApp, writing = false): string {
   const all = schemaNames();
   const folder = (prefix: string) => all.filter((n) => n.startsWith(`${prefix}/`)).map((n) => n.slice(prefix.length + 1, -5));
   const protocols = folder("protocols").filter((p) => !["protocol", "http-parameter", "client"].includes(p));
@@ -907,6 +908,8 @@ export function describeType(name: string | undefined, app?: LoadedApp): string 
     const example = docs.map((d) => json(d)).sort((a, b) => a.length - b.length)[0];
     if (example) out.push(`## Example from ${app.slug}\n${example}`);
   }
+  const template = writing ? TEMPLATES[type ?? path.replace(/^protocols\/|\.json$/g, "")] : undefined;
+  if (template) out.push(`## A change that creates one, for propose_changes\n${json(template)}\nIds that start with new: stand for objects created in the same call; use the id of an object that exists already.`);
   return capped(out.join("\n\n"), "Ask for a referenced schema by its path.");
 }
 

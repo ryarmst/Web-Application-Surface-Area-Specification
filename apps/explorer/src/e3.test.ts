@@ -56,7 +56,7 @@ describe("reloading changes made on disk (plan E3)", () => {
     expect(s().history.undo).toHaveLength(0);
   });
 
-  it("keeps an unsaved edit when the same document changed on disk, and saving writes the edit", async () => {
+  it("keeps an unsaved edit when the same document changed on disk, and saves over that only when told to", async () => {
     const { s, doc, outside, backend, slug } = await watched();
     const original = doc(LOGIN);
     s().edit("Rename", { upsert: [{ ...original, name: "Mine" }], removed: [] });
@@ -66,9 +66,33 @@ describe("reloading changes made on disk (plan E3)", () => {
     // The saved state is now what is on disk, so the edit is still unsaved against it.
     expect(s().baseline.get(LOGIN)).toMatchObject({ name: "Theirs" });
     expect([...s().unsaved].sort()).toEqual([LOGIN, GET_ORDER].sort());
+    const stored = async (id: string) => (await backend.loadApp(slug)).documents.find((d) => d.doc.id === id)?.doc;
+    expect([...s().conflicts]).toEqual([LOGIN]);
+    expect(await s().save()).toBe(false);
+    expect(s().saveError).toContain("changed by another program");
+    expect(await stored(LOGIN)).toMatchObject({ name: "Theirs" });
+    expect(await s().save({ overwrite: true })).toBe(true);
+    expect(await stored(LOGIN)).toMatchObject({ name: "Mine" });
+    expect(await stored(GET_ORDER)).toMatchObject({ name: "Also mine" });
+    expect(s().conflicts.size).toBe(0);
+  });
+
+  it("can take the other version instead, and forgets a conflict once the edit is gone", async () => {
+    const { s, doc, outside } = await watched();
+    const original = doc(LOGIN);
+    s().edit("Rename", { upsert: [{ ...original, name: "Mine" }], removed: [] });
+    await outside([{ ...original, name: "Theirs" }]);
+    expect(await s().save()).toBe(false);
+    expect(s().saveStatus).toBe("error");
+    s().keepTheirs();
+    // Nothing is left to save, so nothing is wrong with saving either.
+    expect(s()).toMatchObject({ saveStatus: "idle", saveError: undefined });
+    expect(doc(LOGIN).name).toBe("Theirs");
+    expect(s().unsaved.size).toBe(0);
+    expect(s().conflicts.size).toBe(0);
+    // A later edit starts from their version, so nothing stands in its way.
+    s().edit("Rename again", { upsert: [{ ...doc(LOGIN), name: "Later" }], removed: [] });
     expect(await s().save()).toBe(true);
-    const stored = await backend.loadApp(slug);
-    expect(stored.documents.find((d) => d.doc.id === LOGIN)?.doc).toMatchObject({ name: "Mine" });
   });
 
   it("an edit that matches what is now on disk is no longer unsaved", async () => {
@@ -142,7 +166,7 @@ describe("server backend", () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ error: "1 document does not match the schema (x/safety: bad)." }), { status: 422 }));
     vi.stubGlobal("fetch", fetch);
     await expect(new ServerBackend().saveDocuments("app", [{ id: "x" } as unknown as WasmsDocument])).rejects.toThrow("does not match the schema");
-    expect(fetch).toHaveBeenCalledWith("/api/apps/app/documents", expect.objectContaining({ method: "PUT", body: JSON.stringify({ documents: [{ id: "x" }] }) }));
+    expect(fetch).toHaveBeenCalledWith("/api/apps/app/changes", expect.objectContaining({ method: "POST", body: JSON.stringify({ put: [{ id: "x" }], delete: [] }) }));
   });
 
   it("treats a missing exchange as absent", async () => {
