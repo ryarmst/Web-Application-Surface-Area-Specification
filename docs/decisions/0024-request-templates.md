@@ -1,7 +1,7 @@
 # ADR 0024: WASMS materialises engine-neutral request templates
 
 - Status: Accepted
-- Date: 2026-12-17
+- Date: 2026-12-17. Amended 2026-12-31: `@wasms/rest-transformer` is removed.
 - Extends: [ADR 0019](0019-testing-boundary.md)
 
 ## Context
@@ -20,4 +20,4 @@ ADR 0019 keeps testing and orchestration outside WASMS. A scanning engine still 
 
 - An orchestrator can build jobs for any engine from the same templates, and a change to the spec's value rules is made once.
 - The template format is a contract with other systems: a change that would break a reader needs a new format number.
-- `@wasms/rest-transformer` remains for producing a single human-readable request (for Burp or curl); it does not produce slots.
+- A single human-readable request (for Burp or curl) is written from a template with `toRawRequest` and `toCurl`. `@wasms/rest-transformer`, which did this for `rest` and `document` only, is removed, so that the value rules exist once.

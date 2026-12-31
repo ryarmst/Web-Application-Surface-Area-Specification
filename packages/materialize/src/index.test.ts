@@ -161,6 +161,20 @@ describe("values on the wire", () => {
     expect(t.slots[0]!.value).toEqual({ kind: "expression", expression: "{$session.a}-{$session.b}", needs: ["$session.b"] });
   });
 
+  it("sends known values as they are, whatever they look like", () => {
+    const parameters = [{ name: "id", in: "path" }, { name: "q", in: "query" }, { name: "sid", in: "cookie" }, { name: "prefs", in: "cookie" }, { name: "sku", in: "body", bodyPath: "/items/0/sku" }];
+    const t = build({ method: "POST", path: "/p/{id}", parameters }, [
+      { parameter: "id", literal: "${7*7}" },
+      { parameter: "q", literal: "{$session.a}" },
+      { parameter: "sid", expression: "$session.sid" },
+      { parameter: "prefs", literal: "dGhlbWU=" },
+      { parameter: "sku", literal: "{$session.a}" },
+    ], { scope: { session: { a: "no" } } });
+    expect(t.request.url).toBe("https://p.test/p/%24%7B7*7%7D?q=%7B%24session.a%7D");
+    expect(t.request.headers).toContainEqual({ name: "Cookie", value: "sid=$session.sid; prefs=dGhlbWU=" });
+    expect(t.request.body!.text).toBe('{"items":[{"sku":"{$session.a}"}]}');
+  });
+
   it("lets the caller write unknown values in another way", () => {
     const placeholder: MaterializeOptions["placeholder"] = (s) => (s.value.kind === "fuzz" ? `§${s.parameter}§` : undefined);
     expect(build(q(), [{ parameter: "q", fuzz: {} }], { placeholder }).request.url).toBe("https://p.test/a?q=§q§");
