@@ -848,7 +848,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const shapedByRefusals = new Set<string>();
   const bodyBesideHeaders = new Set(items.filter((i) => i.raw.request.postData?.mimeType && !headerValue(i.raw.request.headers, "content-type")).map((i) => i.exchange.hash));
   const operations = new Map<string, string>(); // exchange hash -> the Interaction of the operation that its request calls
-  for (const { item, baseUrl, protocol, operation } of placed) {
+  for (const { item, baseUrl, protocol, ...recognised } of placed) {
+    let operation = recognised.operation;
     const scope = scopeOf(item.url.toString()) ?? scopeOf(baseUrl);
     const iface = interfaceFor(scope, protocol, item.exchange.hash);
     for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
@@ -889,6 +890,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     };
     let interaction = operation ? findOperation(graph, iface, operation) : (findInteraction(graph, [iface], request.method, path, fits) ?? (typeBesideHeaders ? findInteraction(graph, [iface], request.method, path, (i) => before.has(i.id) && fitsWithType(i)) : undefined))?.interaction;
     if (operation) {
+      // Clients choose their own prefixes. Read the request again with those that the Interaction has.
+      const { namespaces } = (interaction?.representation ?? {}) as { namespaces?: Record<string, string> };
+      if (operation.protocol === "soap" && namespaces) operation = (await operationOf(request, path, { ignoreHeaders, persisted, namespaces })) ?? operation;
       const accepted = (item.raw.response?.status ?? 0) < 400;
       if (interaction) mergeOperation(interaction, operation, { own: createdInteractions.has(interaction.id), accepted, replace: accepted && shapedByRefusals.delete(interaction.id) });
       else {
@@ -932,7 +936,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
           if (p.in === "path") continue;
           params.push(p);
           changed = true;
-        } else if (createdInteractions.has(interaction.id) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
+          continue;
+        }
+        if (p.repeatable) have.repeatable ??= true;
+        if (createdInteractions.has(interaction.id) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
       }
       if (createdInteractions.has(interaction.id)) {
         // A parameter this request lacks is optional.

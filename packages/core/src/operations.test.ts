@@ -135,5 +135,8 @@ describe("results under status 200", () => {
     expect(isSoapFault(fault)).toBe(true);
     expect(says(2, fault)).toBe("error");
     expect(says(2, entry("<s:Body><r>a Fault</r></s:Body>"))).toBe("allowed");
+    // The status says more than that there is a Fault.
+    const text = fault.response!.content!.text!;
+    expect([400, 401, 403, 500].map((status) => says(2, entry(text, status)))).toEqual(["invalid", "unauthenticated", "denied", "error"]);
   });
 });

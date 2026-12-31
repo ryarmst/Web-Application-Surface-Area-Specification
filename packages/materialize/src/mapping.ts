@@ -85,8 +85,9 @@ interface Read {
   request: CapturedRequest;
   url: URL;
   graphql?: GraphqlCall;
-  /** Identifies a GraphQL operation without a name. */
+  /** Identify a GraphQL operation without a name: its hash, and its document whatever the values in it. */
   documentHash?: string;
+  document?: string;
 }
 
 interface Match {
@@ -119,6 +120,8 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
   const members = new Map<Interaction, Read[]>();
   const leftOut = new Set<string>();
   let notChecked = 0;
+  const documents = new Map<string, string>();
+  const normal = (document: string) => documents.get(document) ?? documents.set(document, normalizeGraphqlDocument(document)).get(document)!;
   for (const exchange of all.values()) {
     const request = capturedRequest(exchange.entry);
     const { hash } = exchange;
@@ -135,8 +138,9 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
     if (graphql) {
       const documentHash = graphql.persistedHash ?? (graphql.document ? await graphqlDocumentHash(graphql.document) : undefined);
       if (documentHash) read.documentHash = documentHash;
+      if (graphql.document && !graphql.operationName) read.document = normalizeGraphqlDocument(graphql.document);
     }
-    const matches = matchesOf(graph, read, linked.get(hash));
+    const matches = matchesOf(graph, read, linked.get(hash), normal);
     if (matches.length !== 1) {
       const what = `${request.method} ${read.url.pathname}${graphql ? ` (${graphql.operationType} ${graphql.operationName ?? "without a name"})` : ""}`;
       if (!matches.length) add("WASMS-M002", `${what} belongs to no Interaction`, [hash]);
@@ -198,7 +202,7 @@ function sessionNames(graph: Graph, location: "header" | "query"): Set<string> {
 type HttpRepresentation = { method?: string; path?: string; requestContentType?: string; discriminator?: Discriminator; parameters?: HttpParameter[] };
 
 /** The Interactions that a request fits equally well. */
-function matchesOf(graph: Graph, read: Read, linked: Set<string> | undefined): Match[] {
+function matchesOf(graph: Graph, read: Read, linked: Set<string> | undefined, normal: (document: string) => string): Match[] {
   const { request, url, graphql } = read;
   const found: Array<Match & { rank: number }> = [];
   const soap = readSoap(request);
@@ -215,7 +219,7 @@ function matchesOf(graph: Graph, read: Read, linked: Set<string> | undefined): M
         if (interaction.protocol === "graphql") {
           const rep = interaction.representation as GraphqlRepresentation;
           if (!graphql || normalizePathTemplate(rep.path) !== normalizePathTemplate(path)) continue;
-          const same = (!graphql.document && rep.documentHash === read.documentHash) || (graphql.operationName ? rep.operationName === graphql.operationName && (!graphql.document || rep.operationType === graphql.operationType) : !rep.operationName && rep.documentHash === read.documentHash);
+          const same = (!graphql.document && rep.documentHash === read.documentHash) || (graphql.operationName ? rep.operationName === graphql.operationName && (!graphql.document || rep.operationType === graphql.operationType) : !rep.operationName && (rep.documentHash === read.documentHash || (!!read.document && !!rep.document && normal(rep.document) === read.document)));
           if (same) found.push({ ...own, rank: Infinity });
         } else if (interaction.protocol === "soap") {
           const rep = interaction.representation as SoapRepresentation;
@@ -313,11 +317,11 @@ function notModelled(interaction: Interaction, read: Read, path: string, session
     if (!empty) missing.push(`the body (${normalizeContentType(headerValue(request.headers, "content-type")) ?? "without a type"})`);
     return missing;
   }
-  const json = sent.some((p) => p.bodyPath?.startsWith("/")) ? (JSON.parse(request.body) as Record<string, unknown>) : undefined;
+  const body = /json/i.test(headerValue(request.headers, "content-type") ?? "") ? (json(request.body) as Record<string, unknown>) : undefined;
   for (const p of sent) {
-    if (json) {
+    if (body) {
       const pointers = inBody.map((q) => (q.bodyPath!.startsWith("/") ? q.bodyPath! : `/${q.bodyPath}`));
-      missing.push(...uncovered(json[p.name], p.bodyPath!, pointers).map((at) => `body field ${at.slice(1)}`));
+      missing.push(...uncovered(body[p.name], p.bodyPath!, pointers).map((at) => `body field ${at.slice(1)}`));
       continue;
     }
     const have = inBody.find((q) => (q.bodyPath ?? q.name) === p.name);
@@ -407,6 +411,12 @@ function differences(graph: Graph, interaction: Interaction, read: Read, inputs:
   const unsent = new Set([...sessionNames(graph, "query")].filter((n) => ![...to.searchParams.keys()].some((k) => k.toLowerCase() === n)));
   const query = new URLSearchParams([...url.searchParams].filter(([k]) => !unsent.has(k.toLowerCase())));
 
+  for (const h of rebuilt.headers) {
+    const name = h.name.toLowerCase();
+    if (name === "content-type" || name === "cookie" || name === "soapaction") continue;
+    if (headerValue(request.headers, name) !== h.value) differs(`another value for the header ${h.name}`);
+  }
+
   if (interaction.protocol === "graphql" && graphql) {
     const other = readGraphql(again);
     if (!other) return [...out, { rule: "WASMS-M004", message: "Rebuilt from the model, the request holds no GraphQL operation" }];
@@ -422,11 +432,6 @@ function differences(graph: Graph, interaction: Interaction, read: Read, inputs:
   }
   if (request.method !== rebuilt.method.toUpperCase()) differs(`the method ${rebuilt.method}`);
   if (pairs(query) !== pairs(to.searchParams)) differs("another query string");
-  for (const h of rebuilt.headers) {
-    const name = h.name.toLowerCase();
-    if (name === "content-type" || name === "cookie" || name === "soapaction") continue;
-    if (headerValue(request.headers, name) !== h.value) differs(`another value for the header ${h.name}`);
-  }
 
   if (interaction.protocol === "soap") {
     const rep = interaction.representation as SoapRepresentation;

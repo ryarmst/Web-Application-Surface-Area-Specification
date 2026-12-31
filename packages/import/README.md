@@ -122,6 +122,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 
 - WebSocket messages are not read (HAR 1.2 has no place for them).
 - Several GraphQL operations in one request, GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions, and the mapping checks report the batches.
+- When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
 - Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.

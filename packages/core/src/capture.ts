@@ -364,7 +364,7 @@ function operationError(protocol: string, entry: HarEntry): { disposition: Dispo
     // A status such as 401 says more than an error without a known code.
     if (known || (entry.response?.status ?? 0) < 400) return { disposition: known ?? "error", reason: `from the GraphQL error ${error.code ?? "without a code"}` };
   }
-  if (protocol === "soap" && isSoapFault(entry)) return { disposition: "error", reason: "from the SOAP Fault" };
+  if (protocol === "soap" && (entry.response?.status ?? 0) < 400 && isSoapFault(entry)) return { disposition: "error", reason: "from the SOAP Fault" };
   return undefined;
 }
 

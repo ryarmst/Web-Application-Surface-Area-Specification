@@ -193,6 +193,49 @@ describe("a SOAP capture", () => {
   });
 });
 
+describe("names that clash across requests", () => {
+  it("leave what is sent as it is", async () => {
+    const header = soap("Move", "<id>7</id>");
+    const second = structuredClone(header);
+    second.request.headers.push({ name: "id", value: "h1" });
+    const plan = await importHar([header, second]);
+    expect(broken(plan.documents)).toEqual([]);
+    expect((named(plan.documents, "Move").representation as SoapRepresentation).parameters).toMatchObject([{ name: "id", in: "soap-body" }, { name: "id_2", in: "http-header", elementPath: "id" }]);
+    expect(plan.report.mapping).toMatchObject({ passed: 2, problems: [] });
+  });
+});
+
+describe("a SOAP element that is repeated only in a later import", () => {
+  it("is modelled when it is one parameter, and reported when its parts are", async () => {
+    const first = await importHar([soap("Move", `<tag>a</tag><lines>${line("100", 5)}</lines>`)]);
+    const tags = await importHar([soap("Move", `<tag>a</tag><tag>b</tag><lines>${line("100", 5)}</lines>`)], first.documents);
+    expect(tags.report.mapping).toMatchObject({ passed: 1, problems: [] });
+    const lines = await importHar([soap("Move", `<tag>a</tag><lines>${line("100", 5)}${line("200", 5)}</lines>`)], first.documents);
+    expect(broken(after(first.documents, lines))).toEqual([]);
+    expect(problems(lines.report.mapping)).toEqual(["WASMS-M003 Not modelled: element lines/line ×1"]);
+  });
+});
+
+describe("SOAP clients with different prefixes", () => {
+  const element = (prefix: string, uri: string, name: string) => `<${prefix}:${name} xmlns:${prefix}="${uri}">1</${prefix}:${name}>`;
+  const paths = (docs: WasmsDocument[]) => (named(docs, "Move").representation as SoapRepresentation).parameters!.map((p) => p.elementPath);
+  it("give one parameter for one element", async () => {
+    const plan = await importHar([soap("Move", element("c", "urn:common", "currency")), soap("Move", element("com", "urn:common", "currency"))]);
+    expect(paths(plan.documents)).toEqual(["c:currency"]);
+    expect(plan.report.mapping).toMatchObject({ passed: 2, problems: [] });
+  });
+  it("keep two namespaces apart that have the same prefix", async () => {
+    const [one, two] = [soap("Move", element("p", "urn:a", "foo")), soap("Move", element("p", "urn:b", "bar"))];
+    const plan = await importHar([one, two]);
+    expect(broken(plan.documents)).toEqual([]);
+    expect(Object.values((named(plan.documents, "Move").representation as SoapRepresentation).namespaces!).sort()).toEqual(["urn:a", "urn:b"]);
+    expect(plan.report.mapping).toMatchObject({ passed: 2, problems: [] });
+    // Across two imports as well.
+    const first = await importHar([one]);
+    expect((await importHar([two], first.documents)).report.mapping).toMatchObject({ passed: 1, problems: [] });
+  });
+});
+
 describe("a JSON-RPC capture", () => {
   const rpc = (method: string, params: unknown) => entry("POST", "https://rpc.test/rpc", JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), "application/json", { body: '{"jsonrpc":"2.0","id":1,"result":{}}' });
   it("becomes one Interaction for each method", async () => {
@@ -307,6 +350,37 @@ describe("the mapping checks", () => {
     const plan = await importHar(orders());
     expect(broken(plan.documents)).toEqual([]);
     expect(plan.report.mapping).toMatchObject({ exchanges: 3, passed: 3, problems: [] });
+  });
+
+  it("pass when a later request repeats a parameter that was sent once before", async () => {
+    const get = (query: string) => entry("GET", `https://shop.test/api/items?${query}`, undefined, undefined, { body: "[]" });
+    const form = (body: string) => entry("POST", "https://shop.test/api/items", body, "application/x-www-form-urlencoded", { body: "{}" });
+    const plan = await importHar([get("tag=a"), get("tag=a&tag=b"), form("id=1"), form("id=1&id=2")]);
+    expect(problems(plan.report.mapping)).toEqual([]);
+    // Also when the first request came in an earlier import, whose model nobody has worked on.
+    const first = await importHar([get("tag=a")]);
+    expect(problems((await importHar([get("tag=a&tag=b")], first.documents)).report.mapping)).toEqual([]);
+  });
+
+  it("read form fields whose names look like JSON pointers", async () => {
+    const plan = await importHar([entry("POST", "https://shop.test/api/form", "%2Faction=save&b=1", "application/x-www-form-urlencoded", { body: "{}" })]);
+    expect(plan.report.mapping).toMatchObject({ passed: 1, problems: [] });
+  });
+
+  it("know an operation without a name by its document when the model has another hash", async () => {
+    const other = `sha256:${"ef".repeat(32)}`;
+    expect(await changed(books(), "query { book }", (i) => (rep<GraphqlRepresentation>(i).documentHash = other))).toEqual([]);
+    const { documents } = await importHar(books());
+    rep<GraphqlRepresentation>(named(documents, "query { book }")).documentHash = other;
+    expect((await importHar(books(), documents)).report.created).toEqual({});
+  });
+
+  it("find a header and a variable that share one name, and so one Input", async () => {
+    const send = (headers: Headers) => gql({ query: "query A($tenant: ID) { a(t: $tenant) }", variables: { tenant: "7" } }, { data: { a: 1 } }, headers);
+    const model = await importHar([send({}), send({ tenant: "t1" })]);
+    const { variables, headers } = rep<GraphqlRepresentation>(named(model.documents, "query A"));
+    expect([variables![0]!.name, headers![0]!.name]).toEqual(["tenant", "tenant"]);
+    expect(problems(model.report.mapping)).toContain("WASMS-M004 Rebuilt from the model, the request has other variables ×1");
   });
 
   it("find an exchange without an Interaction, or with two", async () => {

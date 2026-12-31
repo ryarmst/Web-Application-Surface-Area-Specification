@@ -6,6 +6,7 @@ import {
   inferShape,
   interactionSignature,
   isSoapFault,
+  normalizeGraphqlDocument,
   readGraphql,
   readSoap,
   requestParameters,
@@ -45,8 +46,8 @@ export function persistedOperations(requests: CapturedRequest[]): PersistedOpera
   return known;
 }
 
-/** The operation a request calls, as the Interaction to create for it; undefined for any other request. `path` is relative to the Target Scope. */
-export async function operationOf(request: CapturedRequest, path: string, options: { ignoreHeaders: Iterable<string>; persisted: PersistedOperations }): Promise<Operation | undefined> {
+/** The operation a request calls, as the Interaction to create for it; undefined for any other request. `path` is relative to the Target Scope, and `namespaces` are the SOAP prefixes to use. */
+export async function operationOf(request: CapturedRequest, path: string, options: { ignoreHeaders: Iterable<string>; persisted: PersistedOperations; namespaces?: Record<string, string> }): Promise<Operation | undefined> {
   const headers = () => requestParameters({ ...request, body: undefined }, "/", { ignoreHeaders: options.ignoreHeaders }).parameters.filter((p) => p.in === "header");
   const sent = readGraphql(request);
   if (sent) {
@@ -79,7 +80,7 @@ export async function operationOf(request: CapturedRequest, path: string, option
       safety: call.operationType === "query" ? "safe" : "state-changing",
     };
   }
-  const call = readSoap(request);
+  const call = readSoap(request, options.namespaces);
   if (!call) return undefined;
   const taken = new Set<string>();
   const parameters = [
@@ -155,9 +156,16 @@ export function findOperation(graph: Graph, iface: Interface, operation: Operati
   const all = graph.interactionsOf(iface.id).filter((i) => i.protocol === operation.protocol);
   if (operation.protocol === "graphql") {
     // Without its document, the hash says more about an operation than its name and a guessed type.
-    const { document, documentHash, path } = operation.representation as GraphqlRepresentation;
-    const same = document || !documentHash ? undefined : all.find((i) => (i.representation as GraphqlRepresentation).documentHash === documentHash && i.representation.path === path);
-    if (same) return same;
+    const { document, documentHash, operationName, path } = operation.representation as GraphqlRepresentation;
+    const at = all.map((i) => [i, i.representation as GraphqlRepresentation] as const).filter(([, rep]) => rep.path === path);
+    const same = document || !documentHash ? undefined : at.find(([, rep]) => rep.documentHash === documentHash);
+    if (same) return same[0];
+    // The model can have another hash for an operation without a name, such as the client's own. Its document tells.
+    if (document && !operationName) {
+      const normal = normalizeGraphqlDocument(document);
+      const equal = at.find(([, rep]) => !rep.operationName && rep.document && normalizeGraphqlDocument(rep.document) === normal);
+      if (equal) return equal[0];
+    }
   }
   const signature = interactionSignature(operation);
   return all.find((i) => interactionSignature(i) === signature);
@@ -175,17 +183,17 @@ interface Parameter {
  * Shapes and presence may still change; `accepted` that the server accepted the request, so that its values say something.
  */
 export function mergeOperation(interaction: Interaction, operation: Operation, options: { own: boolean; accepted: boolean; replace: boolean }): void {
-  const merge = <T extends Parameter>(have: T[] | undefined, seen: T[] | undefined, key: (p: T) => string, others: () => Parameter[]): T[] | undefined => {
+  const merge = <T extends Parameter>(have: T[] | undefined, seen: T[] | undefined, key: (p: T) => string, others: () => Parameter[], rename: (p: T, name: string) => T): T[] | undefined => {
     const list = have ?? [];
     for (const p of seen ?? []) {
       const same = list.find((q) => key(q) === key(p));
       if (same) {
         if (options.own && options.accepted && same.shape && p.shape) same.shape = options.replace ? p.shape : mergeShapes(same.shape, p.shape);
-        if (options.own && p.repeatable) same.repeatable = true;
+        if (p.repeatable) same.repeatable ??= true;
         continue;
       }
-      const names = new Set(others().map((q) => q.name));
-      list.push({ ...p, name: free([p.name], names), ...(options.own || p.presence !== "required" ? { presence: "optional" } : {}) });
+      const name = free([p.name], new Set(others().map((q) => q.name)));
+      list.push({ ...(name === p.name ? p : rename(p, name)), ...(options.own || p.presence !== "required" ? { presence: "optional" } : {}) });
     }
     // A parameter that this request lacks is optional.
     if (options.own) for (const q of list) if (!(seen ?? []).some((p) => key(p) === key(q))) q.presence ??= "optional";
@@ -201,9 +209,9 @@ export function mergeOperation(interaction: Interaction, operation: Operation, o
       if (!rep.document && seen.document) rep.document = seen.document;
       if (!rep.documentHash && seen.documentHash) rep.documentHash = seen.documentHash;
     }
-    assign(rep, "variables", merge(rep.variables, seen.variables, (v) => v.name, all));
-    assign(rep, "arguments", merge(rep.arguments, seen.arguments, (a) => JSON.stringify([a.fieldPath, a.argument, a.valuePath || ""]), all));
-    assign(rep, "headers", merge(rep.headers, seen.headers, (h) => h.name.toLowerCase(), all));
+    assign(rep, "variables", merge(rep.variables, seen.variables, (v) => v.path ?? `/${v.name}`, all, (v, name) => ({ ...v, name, path: v.path ?? `/${v.name}` })));
+    assign(rep, "arguments", merge(rep.arguments, seen.arguments, (a) => JSON.stringify([a.fieldPath, a.argument, a.valuePath || ""]), all, (a, name) => ({ ...a, name })));
+    assign(rep, "headers", merge(rep.headers, seen.headers, (h) => h.name.toLowerCase(), all, (h) => h)); // a header has only the name that is sent
     return;
   }
   const rep = interaction.representation as SoapRepresentation;
@@ -211,11 +219,12 @@ export function mergeOperation(interaction: Interaction, operation: Operation, o
   const under = (p: SoapParameter, q: SoapParameter) => p.in === q.in && (p.elementPath ?? p.name).startsWith(`${q.elementPath ?? q.name}/`);
   // An element sent once in one request and several times in another is one repeated parameter, with its parts inside.
   const list = (rep.parameters ?? []).filter((p) => !options.own || !seen.some((q) => q.repeatable && under(p, q)));
-  seen = seen.filter((p) => !list.some((q) => (q.repeatable || q.shape?.kind === "xml-element") && under(p, q)));
+  // In an earlier model the parts stay, because its Observations name them, and the mapping checks report the element.
+  seen = seen.filter((p) => !list.some((q) => ((q.repeatable || q.shape?.kind === "xml-element") && under(p, q)) || (p.repeatable && under(q, p))));
   const namespaces = (operation.representation as SoapRepresentation).namespaces;
   if (namespaces) rep.namespaces = { ...namespaces, ...rep.namespaces };
-  const key = (p: SoapParameter) => (p.in === "http-header" ? `h ${p.name.toLowerCase()}` : `${p.in} ${p.elementPath ?? p.name}`);
-  assign(rep, "parameters", merge(list, seen, key, () => list));
+  const key = (p: SoapParameter) => (p.in === "http-header" ? `h ${(p.elementPath ?? p.name).toLowerCase()}` : `${p.in} ${p.elementPath ?? p.name}`);
+  assign(rep, "parameters", merge(list, seen, key, () => list, (p, name) => ({ ...p, name, elementPath: p.elementPath ?? p.name })));
 }
 
 /** Criteria that tell results apart which come with the same status, for all the exchanges of one Observation. */
