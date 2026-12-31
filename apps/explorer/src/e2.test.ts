@@ -207,6 +207,9 @@ describe("quick capture", () => {
       const drafts = new Graph([...graph.all(), draft as unknown as WasmsDocument]);
       expect(matchCapture(drafts, note).interaction?.id).toBe(base.id);
       expect(matchCapture(drafts, parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw '_method=delete'")).interaction).toBeUndefined();
+      // A finished Interaction at the same address wins, also when it comes later.
+      const plain = { ...structuredClone(base), id: newId("interaction"), representation: { method: "POST", path: "/orders/{orderId}" } };
+      for (const two of [[draft, plain], [plain, draft]]) expect(matchCapture(new Graph([...graph.all(), ...two] as unknown as WasmsDocument[]), note).interaction?.id).toBe(plain.id);
     }
   });
 

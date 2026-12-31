@@ -558,7 +558,9 @@ class RequestBuilder {
 }
 
 function materializeHttp(ctx: Context, rep: RestRepresentation | DocumentRepresentation, scheme: AuthScheme | undefined, baseUrl: string | undefined): RequestTemplate["request"] {
-  const encoding = bodyEncodingFor(rep.requestContentType);
+  // A browser sends a form this way unless the form says otherwise.
+  const contentType = rep.requestContentType ?? (ctx.interaction.protocol === "document" ? "application/x-www-form-urlencoded" : "application/json");
+  const encoding = bodyEncodingFor(contentType);
   const parts = httpParts(ctx, rep.parameters ?? [], scheme, encoding);
   applyDiscriminator(ctx, parts, rep.discriminator, encoding);
   const b = new RequestBuilder(rep.path ?? "/");
@@ -571,7 +573,6 @@ function materializeHttp(ctx: Context, rep: RestRepresentation | DocumentReprese
   }
   let bodyOut: RequestTemplate["request"]["body"];
   if (body.length) {
-    const contentType = rep.requestContentType ?? "application/json";
     let bodyText: string;
     if (encoding === "json") {
       const whole = body.find(({ part }) => !part.bodyPath || part.bodyPath === "/");

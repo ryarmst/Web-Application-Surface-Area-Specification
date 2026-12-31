@@ -4,7 +4,7 @@
 import { evaluateCriteria } from "./criteria.js";
 import { scopeFromExchange } from "./evidence.js";
 import type { Graph } from "./graph.js";
-import { inferPathTemplate, normalizeContentType, safeDecode } from "./signature.js";
+import { inferPathTemplate, isCompleteDiscriminator, normalizeContentType, safeDecode } from "./signature.js";
 import type { Criterion, Discriminator, Disposition, HarEntry, HarHeader, HttpParameter, Input, Interaction, Interface, JsonValue, Safety, Shape } from "./types.js";
 
 /** The parts of a request that matching and scaffolding read. */
@@ -50,7 +50,8 @@ export function matchPathTemplate(template: string, path: string): { values: Rec
 /**
  * The Interaction on the given Interfaces whose method and path template fit a
  * request. When several templates fit, the one with the most literal text wins
- * (`/orders/mine` over `/orders/{orderId}`), and then one with a discriminator over one without.
+ * (`/orders/mine` over `/orders/{orderId}`), and then one with a discriminator over one without. A draft whose
+ * discriminator is not filled in yet comes last.
  */
 export function findInteraction(
   graph: Graph,
@@ -66,7 +67,7 @@ export function findInteraction(
       if (!rep.path || (rep.method ?? "GET").toUpperCase() !== method.toUpperCase() || !accept(interaction)) continue;
       const m = matchPathTemplate(rep.path, path);
       if (!m) continue;
-      const literals = m.literals + (rep.discriminator ? 0.5 : 0);
+      const literals = m.literals + (!rep.discriminator ? 0 : isCompleteDiscriminator(rep.discriminator) ? 0.5 : -0.5);
       if (best && best.literals >= literals) continue;
       best = { interaction, values: m.values, literals };
     }
@@ -145,9 +146,6 @@ function discriminatorValue(request: CapturedRequest, d: Pick<Discriminator, "in
   const value = requestInputs([{ name: d.nameOrPath, in: d.in, bodyPath }], "", request, "")[0]?.literal;
   return value === undefined || typeof value === "object" ? undefined : String(value);
 }
-
-/** Whether a discriminator says what to look for. One in a draft may not yet. */
-export const isCompleteDiscriminator = (d: Partial<Discriminator> | undefined): d is Discriminator => !!d?.in && !!d.nameOrPath && !!d.value;
 
 /** Whether a request carries what a discriminator names. The names of HTTP methods may differ in case. */
 export function carriesDiscriminator(request: CapturedRequest, d: Partial<Discriminator>): boolean {
