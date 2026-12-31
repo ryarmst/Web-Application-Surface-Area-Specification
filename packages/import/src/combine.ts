@@ -13,7 +13,7 @@ const IMPORTED = new Set(["$schema", "id", "interfaceRef", "name", "protocol", "
 export const fromTraffic = (i: Interaction) => /^wasms import (har|burp)$/.test(i.provenance?.source ?? "");
 
 /** Whether it is still as an import made it, apart from its Observations. The name says so, because it has the path. */
-const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && Object.keys(i).every((k) => IMPORTED.has(k)) && nameHasPath(i);
+export const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && Object.keys(i).every((k) => IMPORTED.has(k)) && nameHasPath(i);
 const nameHasPath = (i: Interaction) => {
   const path = (i.representation as PathRepresentation).path ?? "";
   const named = (i.name ?? "").replace(/^\S+ /, "").replace(/ \([^()]*\)$/, "");

@@ -99,6 +99,7 @@ Regardless of protocol, every Interaction supports:
     }
   }
   ```
+- A JSON-RPC API sends every call to one address. Model each method as an Interaction with the discriminator `{ "in": "body", "nameOrPath": "/method", "value": "user.get" }`.
 
 ### 2. GraphQL (`protocol: "graphql"`)
 
@@ -133,6 +134,7 @@ Regardless of protocol, every Interaction supports:
   ```
   `fieldPath` is the dotted path of response field names (or aliases) from the operation root to the field that takes the argument, `argument` is the argument's name, and `valuePath` is a JSON Pointer into an input-object or list literal when the parameter is one member of it. Argument and variable names share one namespace on the Interaction.
 - Every operation needs either `operationName` or—for unnamed and persisted queries—`documentHash` (`sha256:<hex>`). Set `persistedQuery: true` for Automatic Persisted Queries (APQ).
+- `documentHash` is the hash that the client sends when it uses persisted queries. For any other unnamed operation it is the sha256 of the document after normalisation, so that the same operation with other values or another layout has the same hash: comments removed, one layout, and inline argument values blanked (`graphqlDocumentHash()` in `@wasms/core`).
 - `transport` defaults to `http` (or `websocket` for subscriptions).
 - Because GraphQL APIs frequently return errors inside HTTP `200` responses, denied signatures typically inspect the JSON body (see [`examples/graphql-api`](../examples/graphql-api)):
   ```json
@@ -165,6 +167,12 @@ Regardless of protocol, every Interaction supports:
 ```
 
 - SOAP parameters use `in`: `soap-body`, `soap-header`, or `http-header`, located by `elementPath` (slash-separated local element names under the operation or header block). An Input that names a SOAP parameter inherits its location; an Input that gives its own `location` writes an HTTP header as `header` and an envelope header as `soap-header`, as for every protocol.
+- Child elements are in the operation's `namespace`. Set `elementForm: "unqualified"` when the service expects them without a namespace, as a WSDL schema with `elementFormDefault="unqualified"` does. For elements in other namespaces, declare prefixes in `namespaces` and use them in `elementPath`: `"namespaces": { "o": "urn:other" }` with `"elementPath": "o:trace"`. The prefixes `wsse`, `wsu`, `ds` and `xsi` need no declaration.
+- An `elementPath` step that starts with `@` is an attribute: `line/@currency`.
+- An element that can occur more than once is one parameter with `repeatable: true`, and its value is a list. The value of an element with parts of its own is an object: attributes under `"@name"`, text under `"#text"`, and children under their names. `null` is an element with `xsi:nil="true"`.
+  ```json
+  { "parameter": "line", "literal": [{ "@currency": "EUR", "account": "100", "amount": "5" }] }
+  ```
 - Record the WSDL URL in `wsdl` when known. See [`examples/soap-service`](../examples/soap-service).
 
 ### 4. WebSocket (`protocol: "websocket"`)

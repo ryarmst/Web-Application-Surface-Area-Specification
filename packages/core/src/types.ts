@@ -307,6 +307,8 @@ export interface SoapRepresentation {
   soapAction?: string;
   operation: string;
   namespace: string;
+  elementForm?: "qualified" | "unqualified";
+  namespaces?: Record<string, string>;
   style?: "document" | "rpc";
   parameters?: SoapParameter[];
   wsdl?: string;

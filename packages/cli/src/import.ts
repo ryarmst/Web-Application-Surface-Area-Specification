@@ -14,6 +14,7 @@ import {
   type ImportReport,
   type OpenApiReport,
 } from "@wasms/import";
+import { describeMapping } from "@wasms/materialize";
 import { SqliteStore, StoreError } from "@wasms/store";
 import { defaultActor } from "./actor.js";
 
@@ -53,6 +54,7 @@ function printReport(report: ImportReport, log: (s: string) => void): void {
   log(`requests by state: ${list(report.byState)}`);
   if (report.unattributed) log(`${plural(report.unattributed, "request")} carried a session no State is known for; see the Unattributed State`);
   for (const note of report.notes) log(`note: ${note}`);
+  if (report.mapping.exchanges) for (const line of describeMapping(report.mapping, 10)) log(line);
 }
 
 export async function importCommand(args: string[], log: (s: string) => void = console.log): Promise<number> {

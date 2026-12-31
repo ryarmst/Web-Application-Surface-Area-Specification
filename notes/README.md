@@ -12,7 +12,7 @@ Last updated: 2026-12-31.
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
 | Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
-| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [three decisions](m6-plan.md#decisions-for-ryan) are open. L3 to L5 not started. |
+| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [three decisions](m6-plan.md#decisions-for-ryan) are open. Phase L3 (mapping traffic): design accepted, step 1 of 4 built ([l3-design.md](l3-design.md)). L4 and L5 not started. |
 | Burp extension (M8) | Not started. |
 
 ## Active work
@@ -21,7 +21,6 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Review rule and `wasms verify`: decisions 1, 2, 5 and 6 of the L2 review | `claude/m6-review-gaps` | Claude | Done, waiting for Ryan to merge |
 
 ## Files
 
@@ -30,6 +29,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | [plan-0.6.md](plan-0.6.md) | The 0.6 decision log and milestones M0–M8. Still active for M5, M6 and M8. |
 | [m5-plan.md](m5-plan.md) | The M5 plan. |
 | [m6-plan.md](m6-plan.md) | The M6 plan and the state of its phases. |
+| [l3-design.md](l3-design.md) | The design of M6 phase L3, with the decisions it needs. |
 | [worklog.md](worklog.md) | One entry per finished piece of work, with its commits. |
 | [archive/](archive/) | Finished plans and reviews whose outcomes are already in the plans, docs or code. Kept for history; do not plan from them. |
 

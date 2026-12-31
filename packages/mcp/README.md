@@ -47,7 +47,7 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `data_flow` | Where a Shape or Entity is sent, returned and changed, including inside other Shapes and as a session value |
 | `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in, where each value comes from, and how the State signs in. Covers `rest`, `document`, `graphql` and `soap`. |
 | `get_evidence` | A recorded request and response |
-| `check` | Lint and analysis results, including evidence that contradicts the model, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
+| `check` | Lint and analysis results, evidence that contradicts the model, and captured requests that the model does not explain, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
 | `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type. When changes are allowed, also a change that creates one. |
 | `propose_changes` | Creates, edits or deletes objects (see [Changing a model](#changing-a-model)) |
 

@@ -5,6 +5,7 @@
 import {
   Graph,
   canonicalJson,
+  capturedRequest,
   carriesDiscriminator,
   classifyExchange,
   findInteraction,
@@ -13,11 +14,13 @@ import {
   inferPathTemplate,
   interactionSignature,
   isStaticContentType,
+  jsonRpcMethod,
   methodOverride,
   newId,
   normalizeContentType,
   proposeResponseSignature,
-  requestInputs,
+  readGraphql,
+  readInputs,
   requestParameters,
   safetyForMethod,
   schemaUrl,
@@ -28,12 +31,14 @@ import {
   type Discriminator,
   type Disposition,
   type Exchange,
+  type GraphqlRepresentation,
   type HarEntry,
   type HarHeader,
   type HttpParameter,
   type Input,
   type Interaction,
   type Interface,
+  type JsonValue,
   type Observation,
   type Principal,
   type Protocol,
@@ -43,8 +48,10 @@ import {
   type TargetScope,
   type WasmsDocument,
 } from "@wasms/core";
+import { checkMapping, type MappingReport } from "@wasms/materialize";
 import { pageToken } from "./csrf.js";
-import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, withReplaced, wordValues } from "./combine.js";
+import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, untouched, withReplaced, wordValues } from "./combine.js";
+import { findOperation, mergeOperation, operationOf, persistedOperations, resultCriteria, sentFields, withoutSecrets, type Operation } from "./operations.js";
 import { mergeShapes, shapeOfValue } from "./shapes.js";
 import { findPathWords, isWord, prefixOf, wordsIn, type PathWords } from "./words.js";
 
@@ -73,7 +80,7 @@ export interface ImportReport {
   exchanges: number;
   created: Record<string, number>;
   updated: Record<string, number>;
-  /** Documents that others replace: Interactions that turned out to be one. */
+  /** Documents that others replace: Interactions that turned out to be one, or several. */
   deleted: Record<string, number>;
   observations: { created: number; updated: number; unchanged: number };
   /** Imported entries by State name. */
@@ -82,12 +89,14 @@ export interface ImportReport {
   unattributed: number;
   /** Notes for the person running the import, such as inferred Auth Schemes. */
   notes: string[];
+  /** Whether the model explains the requests of this capture. */
+  mapping: MappingReport;
 }
 
 export interface ImportPlan {
   /** Documents created or changed, in full. */
   documents: WasmsDocument[];
-  /** Ids of documents to delete, because one in `documents` replaces them. Nothing refers to them any more. */
+  /** Ids of documents to delete, because others in `documents` replace them. Nothing refers to them any more. */
   deleted: string[];
   exchanges: Exchange[];
   report: ImportReport;
@@ -138,14 +147,6 @@ interface Item {
   actor: string;
   stateId?: string;
 }
-
-const capturedRequest = (entry: HarEntry): CapturedRequest => ({
-  method: entry.request.method.toUpperCase(),
-  url: entry.request.url,
-  // Some exports give the type of the body beside it only.
-  headers: [...(entry.request.headers ?? []), ...(entry.request.postData?.mimeType && !headerValue(entry.request.headers, "content-type") ? [{ name: "Content-Type", value: entry.request.postData.mimeType }] : [])],
-  ...(entry.request.postData?.text !== undefined ? { body: entry.request.postData.text } : {}),
-});
 
 function responseText(entry: HarEntry): string | undefined {
   const content = entry.response?.content;
@@ -219,10 +220,10 @@ function bodyFields(entry: HarEntry): Record<string, unknown> | undefined {
   return undefined;
 }
 
-/** The user name a request signs in with: a user field and a password field in its body, or HTTP Basic credentials. */
+/** The user name a request signs in with: a user field and a password field that it sends, or HTTP Basic credentials. */
 function loginUser(entry: HarEntry): string | undefined {
-  const fields = bodyFields(entry);
-  if (fields) {
+  const fields = sentFields(capturedRequest(entry), bodyFields(entry));
+  if (Object.keys(fields).length) {
     const keys = Object.keys(fields);
     const user = keys.find((k) => USER_FIELD.test(k) && typeof fields[k] === "string" && fields[k]);
     if (user && keys.some((k) => PASSWORD_FIELD.test(k))) return String(fields[user]);
@@ -390,6 +391,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     byState: {},
     unattributed: 0,
     notes: [],
+    mapping: { exchanges: 0, passed: 0, notChecked: 0, leftOut: [], problems: [] },
   };
 
   // ----- 1. select entries, in time order, and make exchanges -----
@@ -740,7 +742,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
 
   // ----- 6. Target Scopes and Interfaces -----
-  const placed = items.map((item) => ({ item, ...placement(item.raw, item.url) }));
+  const ignoreHeaders = new Set<string>();
+  for (const s of schemes) {
+    for (const id of s.sessionIdentifiers ?? []) if (id.location === "header") ignoreHeaders.add(id.name.toLowerCase());
+    for (const t of s.companionTokens ?? []) for (const p of [t.sendAs, ...(t.alsoAcceptedAs ?? [])]) if (p.location === "header") ignoreHeaders.add(p.name.toLowerCase());
+  }
+  const placed = items.map((item) => ({ item, operation: undefined as Operation | undefined, ...placement(item.raw, item.url) }));
   const existingScopes = graph.targetScopes;
   for (const p of placed) {
     if (existingScopes.some((s) => scopeCovers(s, p.item.url.toString())) || graph.targetScopes.some((s) => s.baseUrl === p.baseUrl)) continue;
@@ -766,25 +773,37 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const found = graph.interfacesOn(scope.id).find((i) => i.protocol === protocol);
     if (found) return found;
     const where = scope.baseUrl ?? scope.name;
+    const [name, description] = {
+      document: [`Pages at ${scope.name}`, `Pages and navigations under ${where}, seen in imported traffic.`],
+      graphql: [`GraphQL API at ${scope.name}`, `GraphQL operations under ${where}, seen in imported traffic.`],
+      soap: [`SOAP service at ${scope.name}`, `SOAP operations under ${where}, seen in imported traffic.`],
+    }[protocol as string] ?? [`HTTP API at ${scope.name}`, `HTTP requests under ${where} that are not page navigations, seen in imported traffic.`];
     return add<Interface>({
       $schema: schemaUrl("core/interface.json"),
       id: newId("interface"),
       applicationRef: appId,
       targetScopeRef: scope.id,
-      name: protocol === "document" ? `Pages at ${scope.name}` : `HTTP API at ${scope.name}`,
-      description: protocol === "document" ? `Pages and navigations under ${where}, seen in imported traffic.` : `HTTP requests under ${where} that are not page navigations, seen in imported traffic.`,
+      name: name!,
+      description: description!,
       protocol,
       provenance: provenance(source, sourceRef, [evidence], 0.8),
     });
   };
 
+  const persisted = persistedOperations(items.map((i) => capturedRequest(i.raw)));
+  for (const p of placed) {
+    const path = relativePath(p.item.url, scopeOf(p.item.url.toString()).baseUrl ?? p.item.url.origin);
+    p.operation = await operationOf(capturedRequest(p.item.raw), path, { ignoreHeaders, persisted });
+    if (p.operation) p.protocol = p.operation.protocol;
+  }
+
   // ----- 7. words in paths that are values, such as the project in /projects/shop/issues -----
   const wordsOf = new Map<string, PathWords>(); // by Target Scope
   const replaced = new Map<string, string>(); // Interactions that are now part of another
   for (const scope of graph.targetScopes) {
-    const mine = placed.filter((p) => scopeOf(p.item.url.toString()) === scope);
+    const mine = placed.filter((p) => !p.operation && scopeOf(p.item.url.toString()) === scope);
     if (!mine.length) continue;
-    const models = graph.interfacesOn(scope.id).flatMap((i) => graph.interactionsOf(i.id));
+    const models = graph.interfacesOn(scope.id).flatMap((i) => graph.interactionsOf(i.id)).filter((i) => i.protocol === "rest" || i.protocol === "document");
     const paths = [
       ...models.filter((i) => !i.observations?.length || i.observations.some((o) => o.response?.status && !refused(o.response.status))).map((i) => (i.representation as { path?: string }).path ?? ""),
       ...mine.filter((p) => p.item.raw.response?.status && !refused(p.item.raw.response.status)).map((p) => relativePath(p.item.url, scope.baseUrl ?? p.item.url.origin)),
@@ -812,11 +831,6 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   if (replaced.size) graph = new Graph(graph.all().filter((d) => !replaced.has(d.id)).map((d) => withReplaced(d, replaced)));
 
   // ----- 8. Interactions and Observations -----
-  const ignoreHeaders = new Set<string>();
-  for (const s of schemes) {
-    for (const id of s.sessionIdentifiers ?? []) if (id.location === "header") ignoreHeaders.add(id.name.toLowerCase());
-    for (const t of s.companionTokens ?? []) for (const p of [t.sendAs, ...(t.alsoAcceptedAs ?? [])]) if (p.location === "header") ignoreHeaders.add(p.name.toLowerCase());
-  }
   interface Group {
     interaction: Interaction;
     stateId: string;
@@ -833,7 +847,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   // Interactions created in this import whose parameter Shapes so far come only from refused requests.
   const shapedByRefusals = new Set<string>();
   const bodyBesideHeaders = new Set(items.filter((i) => i.raw.request.postData?.mimeType && !headerValue(i.raw.request.headers, "content-type")).map((i) => i.exchange.hash));
-  for (const { item, baseUrl, protocol } of placed) {
+  const operations = new Map<string, string>(); // exchange hash -> the Interaction of the operation that its request calls
+  for (const { item, baseUrl, protocol, ...recognised } of placed) {
+    let operation = recognised.operation;
     const scope = scopeOf(item.url.toString()) ?? scopeOf(baseUrl);
     const iface = interfaceFor(scope, protocol, item.exchange.hash);
     for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
@@ -842,9 +858,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const words: PathWords = wordsOf.get(scope.id) ?? new Map();
     const status = item.raw.response?.status ?? 0;
     const scaffold = requestParameters(request, path, { ignoreHeaders, words: wordsIn(path, words).map(([i]) => i) });
+    // Every item of a list counts, not only the first.
+    const fields = bodyFields(item.raw) ?? {};
+    for (const p of scaffold.parameters) if (p.in === "body" && fields[p.name] && typeof fields[p.name] === "object") p.shape = shapeOfValue(fields[p.name]);
     const navigationKind = request.method === "POST" ? "form-post" : "page";
     // A form that edits and one that deletes are both sent with POST to one address.
-    const override = methodOverride(request);
+    // So are all calls of a JSON-RPC API.
+    const override = methodOverride(request) ?? jsonRpcMethod(request);
     const representationFor = (template: string, discriminator = override) => ({
       method: request.method,
       path: template,
@@ -868,15 +888,27 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const evidence = [i.provenance, ...(i.observations ?? [])].flatMap((x) => (x?.evidence ?? []).map((e) => (typeof e === "string" ? e : e.ref)));
       return !rep.requestContentType && evidence.some((h) => bodyBesideHeaders.has(h)) && fits({ ...i, representation: { ...rep, requestContentType: scaffold.requestContentType } as Interaction["representation"] });
     };
-    let interaction = (findInteraction(graph, [iface], request.method, path, fits) ?? (typeBesideHeaders ? findInteraction(graph, [iface], request.method, path, (i) => before.has(i.id) && fitsWithType(i)) : undefined))?.interaction;
-    if (!interaction) {
+    let interaction = operation ? findOperation(graph, iface, operation) : (findInteraction(graph, [iface], request.method, path, fits) ?? (typeBesideHeaders ? findInteraction(graph, [iface], request.method, path, (i) => before.has(i.id) && fitsWithType(i)) : undefined))?.interaction;
+    if (operation) {
+      // Clients choose their own prefixes. Read the request again with those that the Interaction has.
+      const { namespaces } = (interaction?.representation ?? {}) as { namespaces?: Record<string, string> };
+      if (operation.protocol === "soap" && namespaces) operation = (await operationOf(request, path, { ignoreHeaders, persisted, namespaces })) ?? operation;
+      const accepted = (item.raw.response?.status ?? 0) < 400;
+      if (interaction) mergeOperation(interaction, operation, { own: createdInteractions.has(interaction.id), accepted, replace: accepted && shapedByRefusals.delete(interaction.id) });
+      else {
+        const { protocol, representation, name, safety } = operation;
+        interaction = add<Interaction>({ $schema: schemaUrl("core/interaction.json"), id: newId("interaction"), interfaceRef: iface.id, name, protocol, representation, safety, provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8) });
+        createdInteractions.add(interaction.id);
+        if (!accepted) shapedByRefusals.add(interaction.id);
+      }
+    } else if (!interaction) {
       const mime = responseMime(item.raw);
       const ok = (item.raw.response?.status ?? 0) < 300 && (item.raw.response?.status ?? 0) >= 200;
       interaction = add<Interaction>({
         $schema: schemaUrl("core/interaction.json"),
         id: newId("interaction"),
         interfaceRef: iface.id,
-        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override ? ` (${override.nameOrPath}=${override.value})` : ""}`,
+        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override ? ` (${override.nameOrPath.replace(/^\//, "")}=${override.value})` : ""}`,
         protocol,
         representation: {
           ...representationFor(scaffold.template),
@@ -904,7 +936,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
           if (p.in === "path") continue;
           params.push(p);
           changed = true;
-        } else if (createdInteractions.has(interaction.id) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
+          continue;
+        }
+        if (p.repeatable) have.repeatable ??= true;
+        if (createdInteractions.has(interaction.id) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
       }
       if (createdInteractions.has(interaction.id)) {
         // A parameter this request lacks is optional.
@@ -912,6 +947,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       }
       if (changed) rep.parameters = params;
     }
+
+    if (operation || jsonRpcMethod(request)) operations.set(item.exchange.hash, interaction.id);
 
     let { disposition, reason } = classifyExchange(graph, iface.id, item.raw);
     const location = headerValue(item.raw.response?.headers, "location") ?? "";
@@ -965,18 +1002,20 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       continue;
     }
     const sample = members[0]!;
-    const rep = interaction.representation as { path?: string; parameters?: HttpParameter[] };
-    const inputs: Input[] = requestInputs(rep.parameters ?? [], rep.path ?? sample.path, capturedRequest(sample.item.raw), sample.path).filter(
-      (i) => !SECRET_INPUT.test(i.parameter ?? "") && !(typeof i.literal === "string" && /\beyJ[A-Za-z0-9_-]{8,}\./.test(i.literal)),
-    );
+    const inputs: Input[] = readInputs(interaction, capturedRequest(sample.item.raw), sample.path)
+      .filter((i) => !SECRET_INPUT.test(i.parameter ?? "") && !(typeof i.literal === "string" && /\beyJ[A-Za-z0-9_-]{8,}\./.test(i.literal)))
+      .map((i) => ({ ...i, literal: withoutSecrets(i.literal as JsonValue, SECRET_INPUT) }));
     const raw = sample.item.raw;
     const mime = responseMime(raw);
     const location = headerValue(raw.response?.headers, "location");
     const state = graph.get(group.stateId) as State;
     const evidence = firstHash === lastHash ? [{ ref: firstHash, role: "first" as const }] : [{ ref: firstHash, role: "first" as const }, { ref: lastHash, role: "latest" as const }];
+    const byOperation = interaction.protocol === "graphql" || interaction.protocol === "soap";
+    const criteria = byOperation ? resultCriteria(interaction.protocol, members.map((m) => m.item.raw), topField(interaction)) : [];
     const observation: Observation = {
       id: newId("observation"),
-      name: `${state.name}, ${group.status || "no response"}`,
+      // GraphQL and SOAP can give several results under one status.
+      name: `${state.name}, ${group.status || "no response"}${byOperation && group.disposition !== "allowed" && group.status < 300 ? ` ${group.disposition}` : ""}`,
       stateRef: group.stateId,
       ...(inputs.length ? { inputs } : {}),
       ...(raw.response
@@ -986,7 +1025,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
               ...(mime ? { contentType: mime } : {}),
               ...(group.shape ? { body: { shape: group.shape } } : {}),
               ...(location && group.status >= 300 && group.status < 400 ? { redirectLocation: location } : {}),
-              signature: proposeResponseSignature(group.status, mime),
+              signature: [...proposeResponseSignature(group.status, mime), ...criteria],
             },
           }
         : {}),
@@ -999,6 +1038,27 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     report.observations.created++;
   }
 
+  // Imports used to put all operations at one address into one Interaction. It goes when this capture holds everything it
+  // was made from, nobody has worked on it, and nothing else refers to it.
+  const removed = new Set<string>();
+  const covering = [...before.keys()].map((id) => graph.get(id)).filter((d): d is Interaction => !!d && d.id.startsWith("int_") && (d as Interaction).protocol === "rest" && !(d as Interaction & { representation: { discriminator?: unknown } }).representation.discriminator);
+  for (const old of covering) {
+    const refs = evidenceOf(old);
+    const sent = refs.filter((h) => operations.has(h));
+    if (!sent.length) continue;
+    const free = untouched(old) && (old.observations ?? []).every((o) => !o.provenance?.verified && /^wasms import /.test(o.provenance?.source ?? "")) && graph.edgesOf(old.id).incoming.every((e) => e.owner === old.id || e.kind !== "reference");
+    if (free && sent.length === refs.length) {
+      removed.add(old.id);
+      report.notes.push(`Replaced ${old.name} by an Interaction for each operation that is sent there.`);
+    } else report.notes.push(`Left ${old.name} as it is, ${free ? "because this capture lacks requests that it was made from" : "because somebody has worked on it"}. The operations that are sent there now have Interactions of their own.`);
+  }
+  if (removed.size) graph = new Graph(graph.all().filter((d) => !removed.has(d.id)));
+  for (const iface of graph.interfaces) {
+    const empty = before.has(iface.id) && !graph.interactionsOf(iface.id).length && existing.some((d) => removed.has(d.id) && (d as Interaction).interfaceRef === iface.id);
+    if (empty && /^wasms import /.test(iface.provenance?.source ?? "") && !iface.provenance?.verified && graph.edgesOf(iface.id).incoming.every((e) => e.kind !== "reference")) removed.add(iface.id);
+  }
+  if (removed.size) graph = new Graph(graph.all().filter((d) => !removed.has(d.id)));
+
   // ----- 9. what changed -----
   const documents: WasmsDocument[] = [];
   for (const [id, { doc }] of graph.documents) {
@@ -1010,8 +1070,18 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       count(report.updated, typeName(doc));
     }
   }
-  for (const id of replaced.keys()) count(report.deleted, typeName(existing.find((d) => d.id === id)!));
-  return { documents, deleted: [...replaced.keys()], exchanges: [...exchanges.values()], report };
+  const deleted = [...replaced.keys(), ...removed];
+  for (const id of deleted) count(report.deleted, typeName(existing.find((d) => d.id === id)!));
+  report.mapping = await checkMapping(graph, exchanges.values());
+  return { documents, deleted, exchanges: [...exchanges.values()], report };
+}
+
+const evidenceOf = (i: Interaction): string[] => [...new Set([i.provenance, ...(i.observations ?? [])].flatMap((x) => (x?.evidence ?? []).map((e) => (typeof e === "string" ? e : e.ref))))];
+
+/** The first field of a GraphQL answer, which says whether there is one. */
+function topField(i: Interaction): string | undefined {
+  const document = i.protocol === "graphql" ? (i.representation as GraphqlRepresentation).document : undefined;
+  return document && readGraphql({ method: "POST", url: "", headers: [{ name: "content-type", value: "application/json" }], body: JSON.stringify({ query: document, operationName: (i.representation as GraphqlRepresentation).operationName }) })?.fields[0];
 }
 
 /** Whether a status says little about the path: it names nothing, or the server failed. */

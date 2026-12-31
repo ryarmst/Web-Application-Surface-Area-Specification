@@ -36,7 +36,7 @@ import {
   type Shape,
   type State,
 } from "@wasms/core";
-import { hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type Slot } from "@wasms/materialize";
+import { checkMapping, describeMapping, hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type Slot } from "@wasms/materialize";
 import type { LoadedApp, ModelSource } from "./source.js";
 import { TEMPLATES } from "./templates.js";
 import { MAX_ANSWER, TYPES, capped, captured, count, fullPath, json, label, oneLine, summary } from "./text.js";
@@ -786,14 +786,16 @@ export async function getEvidence(source: ModelSource, app: LoadedApp, args: { e
 /** The most exchanges one check reads. */
 const MAX_EXCHANGES = 1000;
 
-/** The exchanges the Observations asked about refer to, for the rules that compare evidence with the model. */
-async function evidenceFor(source: ModelSource, app: LoadedApp, about: string | undefined, problems: string[]): Promise<{ exchanges: Map<string, Exchange>; note?: string }> {
+/** The stored exchanges, or those that one Interaction's Observations refer to, for the rules that compare evidence with the model. */
+async function evidenceFor(source: ModelSource, app: LoadedApp, about: string | undefined, stored: Iterable<string>, problems: string[]): Promise<{ exchanges: Map<string, Exchange>; note?: string }> {
   const { graph } = app;
   const interactions = about && typeOfId(about) === "interaction" ? [graph.get(about) as Interaction] : graph.interactions;
   const hashes = new Set(interactions.flatMap((i) => (i.observations ?? []).flatMap((o) => (o.evidence ?? []).map((e) => e.ref))));
+  // An exchange that no Observation refers to may be one that the model does not explain.
+  if (!about) for (const hash of stored) hashes.add(hash);
   const exchanges = new Map<string, Exchange>();
   if (hashes.size > MAX_EXCHANGES) {
-    return { exchanges, note: `Not compared with the evidence: ${hashes.size} exchanges are too many for one check. Ask about one interaction at a time for that (WASMS-A001, WASMS-A013).` };
+    return { exchanges, note: `Not compared with the evidence: ${hashes.size} exchanges are too many for one check. Ask about one interaction at a time for that (WASMS-A001, WASMS-A013 and the mapping rules WASMS-M002 to WASMS-M007).` };
   }
   for (const hash of hashes) {
     try {
@@ -811,27 +813,32 @@ export async function check(source: ModelSource, app: LoadedApp, args: { level?:
   const about = args.about ? resolve(graph, args.about) : undefined;
   const owner = about ? (graph.get(about) ? about : graph.observation(about)!.interaction.id) : undefined;
   const pointer = about && about !== owner ? `/observations/${(graph.get(owner!) as Interaction).observations!.findIndex((o) => o.id === about)}` : undefined;
-  const lint = lintGraph(graph, { level: args.level ?? "scan-ready", evidence: new Set(await source.evidence(app.slug)) })
+  const stored = new Set(await source.evidence(app.slug));
+  const lint = lintGraph(graph, { level: args.level ?? "scan-ready", evidence: stored })
     .filter((f) => !about || (f.id === owner && (!pointer || f.path === pointer || f.path?.startsWith(`${pointer}/`))));
   const problems = app.problems.map((p) => `unreadable: ${oneLine(p)}`);
   const suppressions = await source.suppressions(app.slug).catch((err: Error) => {
     problems.push(`unreadable: the list of accepted results, so they are shown again (${oneLine(err.message)})`);
     return [];
   });
-  const { exchanges, note } = await evidenceFor(source, app, owner, problems);
+  const { exchanges, note } = await evidenceFor(source, app, owner, stored, problems);
   const { active, suppressed } = applySuppressions(analyzeGraph(graph, { exchanges }), suppressions);
   // A result about two objects, such as conflicting Observations, belongs to both.
   const analysis = active.filter((r) => !about || [r.id, ...(r.related ?? [])].some((id) => id === about || (!pointer && graph.observation(id)?.interaction.id === about)));
+  const mapping = pointer || (owner && typeOfId(owner) !== "interaction") ? undefined : await checkMapping(graph, exchanges.values());
+  const explained = mapping?.problems.filter((p) => !owner || p.interaction === owner || p.message.includes(owner)) ?? [];
   const rule = args.rule?.trim().toUpperCase();
   // Most serious first: broken documents, then analysis by confidence, then missing detail.
   const CONFIDENCE = { high: 1, medium: 2, low: 3 };
-  const LEVEL = { error: 0, mapped: 4, "scan-ready": 5 };
+  const LEVEL = { error: 0, warning: 4, mapped: 5, "scan-ready": 6 };
   const all = [
     ...lint.map((f) => ({ rank: LEVEL[f.level], rule: f.rule, text: `${f.level}  ${f.rule}  ${f.id ? label(graph, f.id) : app.slug}${f.path ?? ""}: ${oneLine(f.message, 400)}${f.suggestion ? ` (${oneLine(f.suggestion)})` : ""}` })),
     ...analysis.map((r) => ({ rank: CONFIDENCE[r.confidence], rule: r.rule, text: `${r.confidence}-confidence analysis  ${r.rule}  ${label(graph, r.id)}: ${oneLine(r.message, 400)}${r.suggestion ? ` (${oneLine(r.suggestion)})` : ""}${graph.observation(r.id)?.observation.description ? ` Note on the Observation: ${oneLine(graph.observation(r.id)!.observation.description!, 300)}` : ""}` })),
+    ...explained.map((p) => ({ rank: LEVEL[p.level], rule: p.rule, text: `${p.level}  ${p.rule}  ${p.interaction ? label(graph, p.interaction) : app.slug}: ${oneLine(p.message, 400)} (${count(p.exchanges.length, "exchange")}, such as ${p.exchanges[0]})` })),
   ].sort((a, b) => a.rank - b.rank);
   const rows = all.filter((r) => !rule || r.rule === rule).map((r) => r.text);
   if (note) problems.push(note);
+  if (mapping?.exchanges) problems.push(...describeMapping({ ...mapping, problems: [] }).map((line) => oneLine(line, 400)));
   if (rule && !rows.length) problems.push(`No result of ${oneLine(rule, 40)}.`);
   if (!rows.length && !problems.length) return `No problems found${about ? ` in ${label(graph, about)}` : ""}.`;
   const offset = args.offset ?? 0;

@@ -461,6 +461,23 @@ describe("evidence", async () => {
     expect(await check(source, many, {})).toContain("Not compared with the evidence: 10");
   });
 
+  it("reports captured requests that the model does not explain", async () => {
+    const app = await loaded("simple-spa");
+    const exchange = (url: string): Exchange => ({
+      ...({ $schema: "", source: "wasms import har" } as unknown as Exchange),
+      hash: `sha256:${"ab".repeat(32)}`,
+      entry: { startedDateTime: "2026-01-01T00:00:00Z", request: { method: "GET", url, headers: [] }, response: { status: 200, headers: [], content: { mimeType: "application/json", text: "{}" } } } as unknown as Exchange["entry"],
+    });
+    const base = app.graph.targetScopes.find((s) => s.baseUrl)!.baseUrl!;
+    const folder = folderSource([example("simple-spa")]);
+    const { hash } = exchange("");
+    const source: ModelSource = { ...folder, evidence: async (slug) => [...(await folder.evidence(slug)), hash], exchange: async (slug, h) => (h === hash ? exchange(`${base}/no/such/page`) : folder.exchange(slug, h)) };
+    const text = await check(source, app, { limit: 5 });
+    expect(text).toContain("mapping: 0 of 1 exchange pass");
+    expect(text).toMatch(/error  WASMS-M002  simple-spa: GET \S*\/no\/such\/page belongs to no Interaction \(1 exchange, such as sha256:/);
+    expect(await check(source, app, { rule: "wasms-m002" })).toContain("1 result of WASMS-M002");
+  });
+
   it("shows a result about two objects for either of them", async () => {
     const source = folderSource([example("simple-spa")]);
     const copy = "shp_01M8QEDC0Q00000000000000ZZ";
