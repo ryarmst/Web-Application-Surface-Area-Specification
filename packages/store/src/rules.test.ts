@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadEvidence, loadFolder } from "@wasms/core/node";
 import type { Interaction, Provenance, WasmsDocument } from "@wasms/core";
-import { SqliteStore, StoreError, checkWriteRules, importFolder, verifyApp, type ChangeSource, type Store } from "./index.js";
+import { SqliteStore, StoreError, checkWriteRules, importFolder, reviewOf, verifyApp, type ChangeSource, type Store } from "./index.js";
 
 const EXAMPLES = fileURLToPath(new URL("../../../examples/", import.meta.url));
 const APP = "app_01M8QEDC0000000000000000A0";
@@ -50,8 +50,9 @@ describe("provenance write rules", () => {
     await refused(write("llm", shape(S1, true)));
     await write("manual", shape(S1, true));
     await refused(write("llm", shape(S1, true, "Renamed")));
-    await write("llm", shape(S1, false, "Renamed"));
-    expect((await store.getDocument("rules", S1))!.document).toMatchObject({ name: "Renamed", provenance: { verified: false } });
+    // Unverified, the change is allowed, but it waits for a person (see "the review rule").
+    expect((await write("llm", shape(S1, false, "Renamed"))).changeset?.status).toBe("pending");
+    expect((await store.getDocument("rules", S1))!.document).toMatchObject({ name: "Token", provenance: { verified: true } });
   });
 
   it("an llm write may leave a verified fact alone while it changes another in the same document", () => {
@@ -117,6 +118,98 @@ describe("verifyApp", () => {
     expect((await loadEvidence(join(EXAMPLES, "soap-service"))).size).toBeGreaterThan(0);
     expect((await verifyApp(store, "soap", { dryRun: true })).report.verified.length).toBe(1);
     await refused(verifyApp(store, "soap", { meta: { source: "llm", actor: "model" } }));
+  });
+});
+
+describe("the review rule (ADR 0030)", () => {
+  const S2 = "shp_01M8QEDC0000000000000000S2";
+  const IFC = "ifc_01M8QEDC040000000000000004";
+  const O1 = "obs_01M8QEDC150000000000000015";
+  const O2 = "obs_01M8QEDC160000000000000016";
+  const interaction = (observations: object[], extra: object = {}) =>
+    ({ $schema: "https://wasms.dev/schemas/0.6/core/interaction.json", id: LOGIN, interfaceRef: IFC, name: "Log in", protocol: "rest", representation: { method: "POST", path: "/auth/login" }, observations, provenance: prov(true), ...extra }) as unknown as WasmsDocument;
+  const seen = (id: string, disposition: string, provenance: object = prov(false)) => ({ id, stateRef: "st_01M8QEDC0B000000000000000B", disposition, provenance });
+  const statusOf = async (p: Promise<{ changeset?: { status: string } }>) => (await p).changeset?.status;
+
+  it("applies new facts and changes to unverified ones, and holds changes to verified, manual and hand-edited ones", async () => {
+    expect(await statusOf(write("llm", shape(S1, false)))).toBe("applied");
+    expect(await statusOf(write("llm", shape(S1, false, "Again")))).toBe("applied");
+
+    // A person edits it in the explorer: from then on it is theirs, although nothing in it says so.
+    await write("explorer", shape(S1, false, "By hand"));
+    const held = await write("llm", shape(S1, false, "Overwritten"));
+    expect(held.changeset?.status).toBe("pending");
+    expect(held.held).toEqual([{ id: S1, doc: S1, reason: "edited" }]);
+    expect((await store.getDocument("rules", S1))!.document).toMatchObject({ name: "By hand" });
+
+    const manual = { ...shape(S2, false), provenance: prov(false, { origin: "manual" }) } as WasmsDocument;
+    await write("import", manual);
+    expect((await write("llm", { ...manual, name: "Other" } as WasmsDocument)).held).toEqual([{ id: S2, doc: S2, reason: "manual" }]);
+    // Deleting counts as changing.
+    expect((await store.apply("rules", { delete: [S2] }, { source: "llm" })).changeset?.status).toBe("pending");
+    // Other sources are not held.
+    expect(await statusOf(write("import", shape(S1, false, "Imported")))).toBe("applied");
+  });
+
+  it("judges each Observation by itself", async () => {
+    await write("import", interaction([seen(O1, "allowed", prov(true))]));
+    // A new Observation on a verified Interaction changes no verified fact.
+    expect(await statusOf(write("llm", interaction([seen(O1, "allowed", prov(true)), seen(O2, "denied")])))).toBe("applied");
+    expect(await statusOf(write("llm", interaction([seen(O1, "allowed", prov(true)), seen(O2, "not-found")])))).toBe("applied");
+    expect((await write("llm", interaction([seen(O2, "not-found")]))).held).toEqual([{ id: O1, doc: LOGIN, reason: "verified" }]);
+  });
+
+  it("refuses to mix facts that wait with facts that need not, unless all of it is to wait", async () => {
+    await write("import", shape(S1, true));
+    const both = [shape(S1, false, "Renamed"), shape(S2, false)];
+    await expect(write("llm", ...both)).rejects.toMatchObject({ code: "review", details: { held: [{ id: S1, reason: "verified" }], free: [S2] } });
+    expect(await store.getDocument("rules", S2)).toBeUndefined();
+    expect((await store.apply("rules", { put: both }, { source: "llm" }, { pending: true })).changeset?.status).toBe("pending");
+  });
+
+  it("does not take a model copied into the store for hand-written", async () => {
+    await store.createApp("copy", { documents: [application, shape(S1, false)] }, { source: "explorer" });
+    expect(await statusOf(store.apply("copy", { put: [shape(S1, false, "Renamed")] }, { source: "llm" }))).toBe("applied");
+  });
+
+  it("does not let a model record a fact as a person's", async () => {
+    const err = await refused(write("llm", { ...shape(S1, false), provenance: prov(false, { origin: "manual" }) } as WasmsDocument));
+    expect(err.message).toContain("as entered by a person");
+  });
+
+  it("does not count provenance that is spelled out instead of inherited as a change", () => {
+    const inherits = interaction([{ id: O1, stateRef: "st_01M8QEDC0B000000000000000B", disposition: "allowed" }]);
+    const after = interaction([seen(O1, "allowed", prov(true))], { name: "Sign in", provenance: prov(false) });
+    expect(checkWriteRules("llm", inherits, after)).toEqual([]);
+    expect(reviewOf(inherits, after, () => false)).toEqual({ held: [{ id: LOGIN, doc: LOGIN, reason: "verified" }], free: [] });
+  });
+});
+
+describe("writes over a version that is no longer current", () => {
+  it("are refused, unless nothing they change is stale", async () => {
+    await write("import", shape(S1, false));
+    const seenDoc = (await store.getDocument("rules", S1))!.document;
+    await write("import", shape(S1, false, "Theirs"));
+    const save = (expected: Record<string, WasmsDocument | null>, doc = shape(S1, false, "Mine")) => store.apply("rules", { put: [doc] }, { source: "explorer" }, { expected });
+    await expect(save({ [S1]: seenDoc })).rejects.toMatchObject({ code: "conflict", details: [S1] });
+    await expect(save({ [S1]: null })).rejects.toMatchObject({ code: "conflict" });
+    await expect(store.apply("rules", { delete: [S1] }, { source: "explorer" }, { expected: { [S1]: seenDoc } })).rejects.toMatchObject({ code: "conflict" });
+    // Writing what is already there overwrites nothing.
+    expect((await save({ [S1]: seenDoc }, shape(S1, false, "Theirs"))).unchanged).toBe(1);
+    expect((await save({ [S1]: shape(S1, false, "Theirs") })).changeset?.status).toBe("applied");
+    // Deleted elsewhere: writing it would bring it back.
+    await store.apply("rules", { delete: [S1] }, { source: "cli" });
+    await expect(save({ [S1]: shape(S1, false, "Mine") }, shape(S1, false, "Later"))).rejects.toMatchObject({ code: "conflict" });
+    expect((await save({ [S1]: null }, shape(S1, false, "Later"))).changeset?.status).toBe("applied");
+  });
+
+  it("a dry run checks the same things and writes nothing", async () => {
+    await write("import", shape(S1, true));
+    const count = (await store.listChangesets("rules")).length;
+    const dry = (doc: WasmsDocument) => store.apply("rules", { put: [doc] }, { source: "llm" }, { dryRun: true });
+    expect(await dry(shape(S1, false, "Renamed"))).toEqual({ unchanged: 0, held: [{ id: S1, doc: S1, reason: "verified" }] });
+    await refused(dry(shape(S1, true, "Renamed")));
+    expect(await store.listChangesets("rules")).toHaveLength(count);
   });
 });
 

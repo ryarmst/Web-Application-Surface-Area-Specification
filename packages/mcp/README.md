@@ -1,6 +1,6 @@
 # @wasms/mcp
 
-An MCP server that lets a language model answer questions about WASMS models, from milestone M6, phase L1 ([notes/m6-plan.md](../../notes/m6-plan.md)). It is read-only: it changes no model and sends no requests to the applications.
+An MCP server that lets a language model answer questions about WASMS models and change models in a store, from milestone M6, phases L1 and L2 ([notes/m6-plan.md](../../notes/m6-plan.md)). It sends no requests to the applications.
 
 Requires Node.js 22.13 or later. Build first with `npm run build`.
 
@@ -26,6 +26,13 @@ Other clients take the same command and arguments in their configuration.
 | `--store <dir>` | A store. With no folder given, the default is `$WASMS_STORE`, then `.wasms/store`. |
 | `--app <slug>` | Only this application of the store (repeatable) |
 
+| Option | Effect |
+| --- | --- |
+| `--read-only` | Leaves out `propose_changes`, so nothing can be changed |
+| `--review all` | Every change waits for review, not only those the review rule holds |
+
+Applications served from folders are always read-only. To change one, copy it into a store with `wasms store import`.
+
 Changes made elsewhere, such as in `wasms serve`, show in the next answer. Changesets waiting for review are counted by `overview` but not included.
 
 ## Tools
@@ -41,7 +48,8 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in, where each value comes from, and how the State signs in. Covers `rest`, `document`, `graphql` and `soap`. |
 | `get_evidence` | A recorded request and response |
 | `check` | Lint and analysis results, including evidence that contradicts the model, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
-| `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type |
+| `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type. When changes are allowed, also a change that creates one. |
+| `propose_changes` | Creates, edits or deletes objects (see [Changing a model](#changing-a-model)) |
 
 Objects can be named by id, slug or exact name. When a name fits several, the answer lists them. `app` can be left out when there is only one application, or when an object is named by its id. Answers are plain text of at most 40,000 characters, evidence included; lists are paged with `limit` and `offset`.
 
@@ -51,16 +59,59 @@ When `render_request` is not told which Observation to use, it takes one that wa
 - a recorded value that is probably good only once, such as an `Idempotency-Key`;
 - a session the request does not carry, because the model knows the Auth Scheme and not how the State sends it. `wasms import har` leaves models in this state.
 
+## Changing a model
+
+`propose_changes` takes a message and a list of changes, and writes all of them as one changeset or none:
+
+```json
+{
+  "message": "Add the order export and what a customer gets from it",
+  "changes": [
+    {
+      "action": "create",
+      "type": "interaction",
+      "id": "new:export",
+      "document": {
+        "interfaceRef": "ifc_01M8QEDC040000000000000004",
+        "name": "Export orders",
+        "protocol": "rest",
+        "representation": { "method": "GET", "path": "/orders/export" }
+      }
+    },
+    {
+      "action": "create",
+      "type": "observation",
+      "in": "new:export",
+      "document": { "stateRef": "st_01M8QEDC0C000000000000000C", "disposition": "denied", "response": { "status": 403 } }
+    },
+    { "action": "edit", "id": "Get order", "set": [{ "path": "/tags/-", "value": "orders" }] }
+  ]
+}
+```
+
+- **`create`** leaves out `id`, `$schema`, `applicationRef` and `provenance`; the server fills them in. Provenance becomes origin `inferred`, `verified: false`, confidence 0.5 and source `llm`, except for members the change gives. `new:…` names an object that other changes in the call refer to, in any order.
+- **`edit`** sets and removes values by JSON Pointer and leaves the rest as it is. An Observation is edited by its own id.
+- **`delete`** removes a document or an Observation.
+- **`dryRun`** checks and reports without writing.
+
+**Checks.** The result must match the schemas, and may not add an error-level lint result such as a reference to nothing or a duplicate Interaction. Otherwise nothing is written and the answer lists every problem with the change it comes from. New warnings, such as a missing description, are listed after the write.
+
+**Review.** The store decides what waits for a person ([ADR 0030](../../docs/decisions/0030-review-rule.md)). New facts, and changes to unverified facts that no person wrote, apply at once. Changes to facts that are verified or that a person wrote wait in the explorer's **Changes** view, and the model is unchanged until someone accepts them. A call that mixes the two is refused with both lists. The model then sends them apart, or sends everything with `review: true` when they depend on each other.
+
+A changed fact stops being verified. The history names the client as the author. If another program changes a document between reading and writing, the edit is applied again to the new version.
+
+In the example above, "Get order" is verified in the Acme Store example, so the call is refused until the edit is sent on its own.
+
 ## What the model sees
 
 - **Secrets** are `$secrets` handles. The server does not have their values.
 - **Evidence** is returned as stored ([ADR 0022](../../docs/decisions/0022-evidence-redaction-optional.md)), which can include live cookies and tokens. A client that uses a hosted model sends them to that model's provider.
-- **Text from the application** can contain instructions aimed at the model. Exchanges are returned between randomly named markers, names are flattened to one line in lists, and the server's instructions say to treat all of it as data. This lowers the risk and does not remove it.
+- **Text from the application** can contain instructions aimed at the model. Exchanges are returned between randomly named markers, names are flattened to one line in lists, and the server's instructions say to treat all of it as data. This lowers the risk and does not remove it. The review rule limits what a misled model can change without a person seeing it, but it can still add unverified facts, and change or delete unverified ones. Every changeset can be reverted.
 
 ## From code
 
-`createServer(source)` returns the server for a `ModelSource`: `storeSource(store, slugs?)`, `folderSource(dirs)` or `combineSources([...])`. `serve(source)` runs it over standard input and output.
+`createServer(source)` returns the server for a `ModelSource`: `storeSource(store, slugs?, { write?, reviewAll? })` (read-only unless `write` is true), `folderSource(dirs)` or `combineSources([...])`. `serve(source)` runs it over standard input and output.
 
 ## Tests
 
-`src/server.test.ts` runs the tools through a real MCP client. Its "questions a person asks" are the fixed question set of phase L1: each lists the calls that answer it and the facts the answers must contain. `packages/cli/src/mcp.test.ts` starts the built command as a client does.
+`src/server.test.ts` runs the tools through a real MCP client. Its "questions a person asks" are the fixed question set of phase L1: each lists the calls that answer it and the facts the answers must contain. `src/propose.test.ts` covers changes, and creates one object of every type from the examples `describe_type` shows. `packages/cli/src/mcp.test.ts` starts the built command as a client does.

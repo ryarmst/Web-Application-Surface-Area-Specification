@@ -3,7 +3,7 @@ import { createServer } from "./server.js";
 import type { ModelSource } from "./source.js";
 
 export { createServer } from "./server.js";
-export { combineSources, folderSource, storeSource, type LoadedApp, type ModelSource } from "./source.js";
+export { combineSources, folderSource, storeSource, type LoadedApp, type ModelSource, type StoreSourceOptions } from "./source.js";
 
 /**
  * Serves the tools over standard input and output. Resolves when the client closes

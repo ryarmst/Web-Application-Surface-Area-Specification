@@ -2,6 +2,7 @@
 // Postgres store could implement it later and run the same tests. Methods are
 // async for that reason, although SQLite answers synchronously.
 import type { Exchange, Suppression, WasmsDocument, WireRecord } from "@wasms/core";
+import type { HeldFact } from "./rules.js";
 
 /** Who or what made a change. */
 export type ChangeSource = "manual" | "explorer" | "cli" | "import" | "llm" | "scan";
@@ -96,6 +97,13 @@ export interface ChangeInput {
 export interface ApplyOptions {
   /** Put the changeset in the review queue instead of applying it. */
   pending?: boolean;
+  /**
+   * The documents as the writer last saw them, by id (null: absent). When one that this write
+   * changes is different now, nothing is written: StoreError "conflict" with the ids.
+   */
+  expected?: Readonly<Record<string, WasmsDocument | null>>;
+  /** Check everything and report what would happen, without writing. */
+  dryRun?: boolean;
 }
 
 /** The result of a write. Without `changeset`, nothing differed from the current state. */
@@ -103,6 +111,11 @@ export interface ApplyResult {
   changeset?: Changeset;
   /** Documents given that already matched the current state. */
   unchanged: number;
+  /**
+   * For a language-model write: the facts it changes or deletes that need a person's agreement
+   * (ADR 0030). With any, the changeset is pending although `pending` was not asked for.
+   */
+  held?: HeldFact[];
 }
 
 /** Documents changed by someone else since a pending changeset was made, or since the changeset being reverted. */
@@ -191,7 +204,11 @@ export interface Store {
   listDocuments(slug: string): Promise<StoredDocument[]>;
   getDocument(slug: string, id: string): Promise<StoredDocument | undefined>;
 
-  /** Validates every document, then writes all of them or none. */
+  /**
+   * Validates every document, then writes all of them or none. A language-model write (source
+   * `llm`) that changes facts needing review goes to the queue; one that mixes such changes with
+   * others is refused (StoreError "review"), so that the others need not wait. `pending` queues both.
+   */
   apply(slug: string, change: ChangeInput, meta: ChangeMeta, options?: ApplyOptions): Promise<ApplyResult>;
   listChangesets(slug: string, filter?: { status?: ChangesetStatus; limit?: number }): Promise<Changeset[]>;
   getChangeset(id: string): Promise<{ changeset: Changeset; changes: Change[] } | undefined>;
@@ -231,7 +248,7 @@ export interface Store {
 
 export class StoreError extends Error {
   constructor(
-    readonly code: "not-found" | "exists" | "invalid" | "conflict" | "state",
+    readonly code: "not-found" | "exists" | "invalid" | "conflict" | "state" | "review",
     message: string,
     readonly details?: unknown,
   ) {

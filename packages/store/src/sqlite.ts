@@ -14,6 +14,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import {
   OBJECT_TYPES,
+  canonicalJson,
   exportOrder,
   exportPathFor,
   hashEntry,
@@ -29,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { checkWriteRules } from "./rules.js";
+import { changedFacts, checkWriteRules, reviewOf, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -490,10 +491,67 @@ export class SqliteStore implements Store {
     const at = this.now().toISOString();
     return this.transaction(() => {
       const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source);
+      if (options.expected) this.checkExpected(slug, planned, options.expected);
+      const held = meta.source === "llm" ? this.review(slug, app.application_id, planned, !!options.pending) : [];
       const given = (change.put?.length ?? 0) + (change.delete?.length ?? 0);
-      const changeset = this.record(slug, planned, meta, at, options.pending ? "pending" : "applied");
-      return { ...(changeset && { changeset }), unchanged: given - planned.length };
+      const changeset = options.dryRun ? undefined : this.record(slug, planned, meta, at, options.pending || held.length ? "pending" : "applied");
+      return { ...(changeset && { changeset }), unchanged: given - planned.length, ...(held.length && { held }) };
     });
+  }
+
+  /** Refuses a write over documents that changed since the writer saw them. Inside a transaction. */
+  private checkExpected(slug: string, planned: Planned[], expected: NonNullable<ApplyOptions["expected"]>): void {
+    const stale = planned
+      .filter((p) => Object.hasOwn(expected, p.id))
+      .filter((p) => {
+        const row = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(slug, p.id) as { body: string | null } | undefined;
+        const now = row?.body ? canonicalJson(JSON.parse(row.body) as WasmsDocument) : null;
+        const seen = expected[p.id];
+        return now !== (seen ? canonicalJson(seen) : null);
+      })
+      .map((p) => p.id);
+    if (stale.length) throw new StoreError("conflict", `${stale.length === 1 ? "A document has" : `${stale.length} documents have`} changed since you read ${stale.length === 1 ? "it" : "them"}: ${stale.join(", ")}.`, stale);
+  }
+
+  /** The facts of a language-model write that wait for a person. Refuses to mix them with others unless all of it is to wait. */
+  private review(slug: string, applicationId: string, planned: Planned[], pending: boolean): HeldFact[] {
+    const held: HeldFact[] = [];
+    const free: string[] = [];
+    for (const p of planned) {
+      const row = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(slug, p.id) as { body: string | null } | undefined;
+      if (!row?.body) {
+        free.push(p.id);
+        continue;
+      }
+      let edited: Set<string> | undefined;
+      const result = reviewOf(JSON.parse(row.body) as WasmsDocument, p.body === null ? undefined : (JSON.parse(p.body) as WasmsDocument), (id) => (edited ??= this.editedByPerson(slug, applicationId, p.id)).has(id));
+      held.push(...result.held);
+      free.push(...result.free);
+    }
+    if (held.length && free.length && !pending)
+      throw new StoreError("review", "This write changes facts that need a person's agreement together with facts that do not. Write them separately, or send all of it to review.", { held, free });
+    return held;
+  }
+
+  /**
+   * Facts of a document that a person added or changed, from its history. The changeset that
+   * created the application does not count: copying a model into the store is not writing it.
+   */
+  private editedByPerson(slug: string, applicationId: string, id: string): Set<string> {
+    const created = (this.sql("SELECT changeset FROM changes WHERE app = ? AND doc_id = ? AND revision = 1").get(slug, applicationId) as { changeset: string } | undefined)?.changeset;
+    const rows = this.sql(
+      "SELECT c.changeset, c.body, s.source FROM changes c JOIN changesets s ON s.id = c.changeset WHERE c.app = ? AND c.doc_id = ? AND c.revision IS NOT NULL ORDER BY c.revision",
+    ).all(slug, id) as Array<{ changeset: string; body: string | null; source: string }>;
+    const out = new Set<string>();
+    let previous: string | null = null;
+    for (const r of rows) {
+      if ((r.source === "explorer" || r.source === "manual") && r.changeset !== created) {
+        const parse = (body: string | null) => (body === null ? null : (JSON.parse(body) as WasmsDocument));
+        for (const fact of changedFacts(parse(previous), parse(r.body))) out.add(fact);
+      }
+      previous = r.body;
+    }
+    return out;
   }
 
   /**

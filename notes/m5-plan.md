@@ -185,7 +185,7 @@ Plan written 2026-12-22, after all five phases were merged on `m5-store`.
 - [x] Push `main` (CI and the GitHub Pages deploy passed), and delete the merged branches on GitHub (`explorer-workbench`, `fix-0.6.1`, `wasms-0.6`, `wasms-engine-integration`).
 
 **Left open, moved to `TODO.md`:**
-- Refuse stale saves. Explorer saves are last-write-wins, though each change records its base revision. The store could take expected revisions and refuse with a conflict, as accept and revert already do. It matters little while the explorer reloads within a second of another program's write. It needs the explorer to keep each document's revision and offer "save anyway".
+- Refuse stale saves (done in M6 phase L2, by comparing content: [m6-plan.md](m6-plan.md#l2-as-built)). Explorer saves are last-write-wins, though each change records its base revision. The store could take expected revisions and refuse with a conflict, as accept and revert already do. It matters little while the explorer reloads within a second of another program's write. It needs the explorer to keep each document's revision and offer "save anyway".
 - Let `createApp` hold a changeset pending, so a pending import into a new application does not need the importer's workaround (S4).
 - Reverting a purge changeset restores references whose files may already be deleted (S3 limit).
 

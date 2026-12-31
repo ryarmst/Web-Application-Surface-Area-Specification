@@ -12,7 +12,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 
 ## Next milestones
 
-- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools is done; next L2 writing, L3 mapping traffic, L4 discovery, L5 protocol definitions
+- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools and L2 writing are done; next L3 mapping traffic, L4 discovery, L5 protocol definitions
 - [ ] **M8** Burp Montoya extension
 - [ ] **Later** Orchestrator (tracked on [its issues board](https://github.com/ryarmst/The-Orchestrator/issues)); decide whether TestCases and a check registry belong in the spec
 
@@ -22,7 +22,6 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 - [ ] Extend the typed fixtures to cover every optional field, not only those the examples use
 - [ ] Analysis: per-Interaction authorization coverage (`WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 - [ ] Explorer: split `base.css` by area (deferred from the E5 review)
-- [ ] Store: refuse stale saves from the explorer (expected revisions, a conflict and "save anyway"); saves are last-write-wins today ([details](notes/m5-plan.md#finishing-m5))
 - [ ] Store: let `createApp` hold a changeset pending, and drop the importer's workaround for a pending import into a new application
 - [ ] Store: reverting a purge changeset can restore references to evidence files the purge deleted
 - [ ] Scanner integration: redaction vectors, GraphQL argument values, WebSocket materialisation, wire-record retention ([details](TODO-http-engine-integration.md#open))

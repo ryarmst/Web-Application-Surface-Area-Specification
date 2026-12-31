@@ -1,5 +1,5 @@
 import { Graph, typeOfId } from "@wasms/core";
-import { openCapture, openCreate, openDelete, openPrincipalState } from "../dialogs/lazy";
+import { openCapture, openCreate, openDelete, openPrincipalState, openSaveConflicts } from "../dialogs/lazy";
 import { appHref, navigate, parseHash } from "../routing";
 import { layoutStore } from "../store/layout";
 import { remoteCommand } from "../shell/popout";
@@ -23,7 +23,9 @@ export async function save(): Promise<void> {
   flushEdits();
   const state = explorerStore().getState();
   if (!state.unsaved.size) return notify("Nothing to save");
-  if (!(await state.save())) notify(explorerStore().getState().saveError ?? "Could not save");
+  if (await state.save()) return;
+  notify(explorerStore().getState().saveError ?? "Could not save");
+  if (explorerStore().getState().conflicts.size) openSaveConflicts();
 }
 
 export async function exportApp(): Promise<void> {

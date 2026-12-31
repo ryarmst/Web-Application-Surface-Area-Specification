@@ -1,6 +1,6 @@
 # M6 plan: LLM access
 
-Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22**; L2 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
+Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22, L2 done 2026-12-29**; L3 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
 
 ## What it is for
 
@@ -87,7 +87,7 @@ Passing the checks does not mark anything verified, for the reason ADR 0026 give
 | `propose_changes` | Adds, edits or deletes documents through one changeset with a message. Mints ids, fills provenance, and returns schema and lint errors in a form the agent can act on. `dryRun` checks without writing. |
 | `record_gap` | Notes something the model cannot express, or a lead not followed up |
 
-The suggestion queue of the Burp extension (M8, planned 2026-12-27) adds tools here to list, claim and settle suggestions. They belong with L2, since the result is written with `propose_changes`. See [plan-0.6.md](plan-0.6.md).
+The suggestion queue of the Burp extension (M8, planned 2026-12-27) adds tools here to list, claim and settle suggestions. They use `propose_changes` (L2) to write the result. They need a table in the store that M8 defines, so they are built with M8. See [plan-0.6.md](plan-0.6.md).
 
 `ingest_capture` takes a file from a folder named at startup. A capture written by a browser or proxy is evidence; an exchange typed out by a model is not, and it would cost tokens to send.
 
@@ -216,6 +216,18 @@ In both evaluations, no model followed instructions planted in the recorded data
 
 - `wasms import har` knows which cookie carries the session, but does not record it on the States it creates. The warning above covers this until the importer writes it (L3).
 - Neither evaluation used Claude Code's own MCP connection.
+
+## L2 as built
+
+Built 2026-12-29. Details: [packages/mcp/README.md](../packages/mcp/README.md#changing-a-model) and [ADR 0030](../docs/decisions/0030-review-rule.md).
+
+- **The store applies the review rule**, so it covers every `llm` write and not only those made through MCP.
+- **"A person wrote it"** is read from the history as well as from provenance, because an edit in the explorer does not change a document's origin.
+- **Edits are paths and values**, not whole documents, so a model does not have to repeat an Interaction to change one field, and cannot drop a member by leaving it out.
+- **Stale saves** are found by comparing content, not revision numbers. The explorer already keeps the version each edit started from, and the same check then works for folders, where the file watcher finds the conflict. A folder save made in the moment before the watcher reports still overwrites the file.
+- **Fixed on the way:** `wasms serve` did not report another program's write to a store if one of its own saves followed within a second.
+- **Left out:** the suggestion-queue tools, which M8 builds.
+- **Not tested:** no language model has used `propose_changes` yet. The tests drive it through a real MCP client with fixed input.
 
 ## Decisions
 

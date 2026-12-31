@@ -10,5 +10,6 @@ export const openRaiseFinding = (...args: Parameters<typeof Dialogs.openRaiseFin
 export const openRecordTechnology = (...args: Parameters<typeof Dialogs.openRecordTechnology>) => void dialogs().then((m) => m.openRecordTechnology(...args));
 export const openAddObservation = (...args: Parameters<typeof Dialogs.openAddObservation>) => void dialogs().then((m) => m.openAddObservation(...args));
 export const openAddParameter = (...args: Parameters<typeof Dialogs.openAddParameter>) => void dialogs().then((m) => m.openAddParameter(...args));
+export const openSaveConflicts = () => void import("./SaveConflicts").then((m) => m.openSaveConflicts());
 export const openEvidenceDiff = (interactionId: string, a?: string, b?: string) => void import("./EvidenceDiff").then((m) => m.openEvidenceDiff(interactionId, a, b));
 export const openCapture = () => void import("../capture/QuickCapture").then((m) => m.openCapture());

@@ -45,7 +45,7 @@ function toSummary(app: StoredApp, location: string) {
 /** A store error as the HTTP status the explorer expects (422 for documents that do not match the schema, as for folders). */
 function httpError(err: unknown): unknown {
   if (!(err instanceof StoreError)) return err;
-  const status = { "not-found": 404, exists: 409, invalid: 422, conflict: 409, state: 409 }[err.code];
+  const status = { "not-found": 404, exists: 409, invalid: 422, conflict: 409, state: 409, review: 409 }[err.code];
   return new HttpError(status, err.message, err.details);
 }
 
@@ -86,9 +86,25 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
     const [latest] = await store.listChangesets(slug, { limit: 1 });
     return [latest?.id, latest?.status, app.updatedAt, app.counts.pending, app.counts.evidence].join(" ");
   }
-  const wrote = async (slug: string) => {
-    if (watches.has(slug)) signatures.set(slug, await signature(slug));
-  };
+  /** Runs a write of this server, and keeps its own clients from hearing of it as another program's. */
+  async function writing<T>(slug: string, write: () => Promise<T>): Promise<T> {
+    // Another program may have written since the last poll; that must not be lost with ours.
+    await poll(slug);
+    try {
+      return await write();
+    } finally {
+      if (watches.has(slug)) signatures.set(slug, await signature(slug));
+    }
+  }
+  /** Tells an application's clients when another program changed it since the last look. */
+  async function poll(slug: string): Promise<void> {
+    const w = watches.get(slug);
+    if (!w) return;
+    const now = await signature(slug);
+    if (signatures.get(slug) === now) return;
+    signatures.set(slug, now);
+    for (const client of w.clients) client.write(`event: change\ndata: ${JSON.stringify({})}\n\n`);
+  }
 
   const watches = new Map<string, { clients: Set<ServerResponse>; timer: NodeJS.Timeout }>();
   async function subscribe(slug: string, res: ServerResponse) {
@@ -97,15 +113,7 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
       signatures.set(slug, await signature(slug));
       const entry = {
         clients: new Set<ServerResponse>(),
-        timer: setInterval(() => {
-          void signature(slug)
-            .then((now) => {
-              if (signatures.get(slug) === now) return;
-              signatures.set(slug, now);
-              for (const client of entry.clients) client.write(`event: change\ndata: ${JSON.stringify({})}\n\n`);
-            })
-            .catch((err: unknown) => log(`watching ${slug}: ${String(err)}`));
-        }, POLL_MS),
+        timer: setInterval(() => void poll(slug).catch((err: unknown) => log(`watching ${slug}: ${String(err)}`)), POLL_MS),
       };
       watches.set(slug, entry);
       w = entry;
@@ -205,8 +213,7 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
         if (typeof name !== "string" || !name.trim()) throw new HttpError(400, "A name is required.");
         const current = await store.getDocument(slug, app.applicationId);
         if (!current) throw new HttpError(409, `${slug} has no Application document.`);
-        await store.apply(slug, { put: [{ ...current.document, name: name.trim() } as WasmsDocument] }, meta(`Rename to ${name.trim()}`));
-        await wrote(slug);
+        await writing(slug, () => store.apply(slug, { put: [{ ...current.document, name: name.trim() } as WasmsDocument] }, meta(`Rename to ${name.trim()}`)));
         return send(res, 200, toSummary((await store.getApp(slug))!, location));
       }
       if (method === "DELETE") {
@@ -224,21 +231,22 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
 
     const [what, arg, action] = rest;
     if (what === "changes" && rest.length === 1 && method === "POST") {
-      const body = ((await readBody(req)) ?? {}) as { put?: unknown; delete?: unknown; message?: unknown };
+      const body = ((await readBody(req)) ?? {}) as { put?: unknown; delete?: unknown; message?: unknown; base?: unknown };
       const put = documentList(body.put, "documents") as WasmsDocument[];
       const del = documentList(body.delete, "ids");
       if (del.some((id) => typeof id !== "string")) throw new HttpError(400, "Expected a list of ids.");
       if (del.includes(app.applicationId)) throw new HttpError(422, "The Application document cannot be deleted.");
-      const result = await store.apply(slug, { put, delete: del as string[] }, meta(typeof body.message === "string" ? body.message : undefined));
-      await wrote(slug);
+      // The versions the edits started from: a document that has changed since is not overwritten (409).
+      if (body.base !== undefined && (typeof body.base !== "object" || !body.base || Array.isArray(body.base))) throw new HttpError(400, "Expected the base versions by id.");
+      const expected = body.base as Record<string, WasmsDocument | null> | undefined;
+      const result = await writing(slug, () => store.apply(slug, { put, delete: del as string[] }, meta(typeof body.message === "string" ? body.message : undefined), expected && { expected }));
       return send(res, 200, { ...(result.changeset && { changeset: result.changeset }), unchanged: result.unchanged });
     }
     if (what === "evidence") {
       if (!arg && method === "GET") return send(res, 200, await store.listEvidence(slug));
       if (!arg && method === "POST") {
         const exchange = (await readBody(req)) as Exchange;
-        await store.putExchange(slug, exchange);
-        await wrote(slug);
+        await writing(slug, () => store.putExchange(slug, exchange));
         return send(res, 201, { hash: exchange.hash });
       }
       if (arg && method === "GET") {
@@ -278,12 +286,12 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
         await requireChangeset(slug, arg);
         const body = ((await readBody(req)) ?? {}) as { force?: unknown; message?: unknown };
         const force = body.force === true;
-        let result: unknown;
-        if (action === "accept") result = await store.acceptChangeset(arg, { force });
-        else if (action === "reject") result = { changeset: await store.rejectChangeset(arg), conflicts: [] };
-        else if (action === "revert") result = await store.revertChangeset(arg, meta(typeof body.message === "string" ? body.message : undefined), { force });
-        else throw new HttpError(404, "Not found.");
-        await wrote(slug);
+        const result = await writing<unknown>(slug, async () => {
+          if (action === "accept") return store.acceptChangeset(arg, { force });
+          if (action === "reject") return { changeset: await store.rejectChangeset(arg), conflicts: [] };
+          if (action === "revert") return store.revertChangeset(arg, meta(typeof body.message === "string" ? body.message : undefined), { force });
+          throw new HttpError(404, "Not found.");
+        });
         log(`${action} ${arg}${force ? " (forced)" : ""}`);
         return send(res, 200, result);
       }

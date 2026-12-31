@@ -111,6 +111,16 @@ export interface ChangesetResult {
   conflicts: ConflictInfo[];
 }
 
+/** What a save writes, and the versions its edits started from (null: absent), so that newer ones are not overwritten. */
+export interface SaveChange {
+  put: WasmsDocument[];
+  delete: string[];
+  base?: Record<string, WasmsDocument | null>;
+}
+
+/** A save was refused because documents changed since they were loaded. Nothing was written. */
+export class StaleSaveError extends Error {}
+
 /**
  * Storage for applications (plan F3). Every backend can list, load and read
  * evidence; the optional methods exist only on writable backends.
@@ -154,7 +164,7 @@ export interface WorkspaceBackend {
 
   // A store records every write (M5 S2). These exist only on the store backend.
   /** Writes and deletes documents as one changeset. Preferred over saveDocuments and deleteDocuments where present. */
-  saveChanges?(slug: string, change: { put: WasmsDocument[]; delete: string[] }, message?: string): Promise<void>;
+  saveChanges?(slug: string, change: SaveChange, message?: string): Promise<void>;
   /** A document's applied revisions, newest first. */
   history?(slug: string, id: string): Promise<RevisionInfo[]>;
   listChangesets?(slug: string, status?: ChangesetStatus): Promise<ChangesetInfo[]>;

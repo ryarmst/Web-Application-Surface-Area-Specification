@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-29 | M6 phase L2: `propose_changes` in `wasms mcp`, the review rule for language-model writes (ADR 0030), and the explorer refuses stale saves ([m6-plan.md](m6-plan.md#l2-as-built)). | (this commit) |
 | 2026-12-28 | The `@wasms` packages contain their compiled code and nothing else, and name exact versions of each other. `npm run check:packages` tests them in an empty project. Orchestrator work is tracked on its issues board. | (this commit) |
 | 2026-12-28 | Engagements replace review status (ADR 0027), computation steps in Workflows (ADR 0028) and Technologies as objects (ADR 0029). Explorer: Workflow editor, Edit Mode and the other changes from the design review, and graph lines that avoid objects. | `f69c4be` |
 | 2026-12-27 | M8 plan: testers suggest what selected traffic shows, and a queue holds the suggestions for processing. Replaces live sync ([plan-0.6.md](plan-0.6.md)). | (this commit) |

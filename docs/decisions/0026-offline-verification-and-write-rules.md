@@ -35,5 +35,5 @@ A fact is a document or an object with a WASMS id inside one (an Observation). A
 ## Consequences
 
 - Observations from the HAR and Burp importers are not verified offline: their exchanges are only checked for contradictions. Replay by a scan, corroboration or a person verifies them. Evidence verifies Observations that were stated first (from a spec, or by hand) and then checked against captured traffic.
-- A language model cannot leave a verified fact verified while changing it. It must set `verified: false`, and a person, a scan or `wasms verify` verifies the fact again.
+- A language model cannot leave a verified fact verified while changing it. It must set `verified: false`, and a person, a scan or `wasms verify` verifies the fact again. Such a change also waits for review ([ADR 0030](0030-review-rule.md)).
 - `import` is not restricted, because folder import uses that source. If traffic and spec imports should be held to "never verifies" by the store as well, they need a source of their own, or folder import needs one.

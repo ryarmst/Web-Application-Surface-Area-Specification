@@ -120,8 +120,17 @@ test("an unsaved edit is kept when its file changes on disk", async () => {
   await writeFile(loginFile(), JSON.stringify({ ...doc, description: "Changed on disk meanwhile" }, null, 2));
   await expect(page.locator(".statusbar")).toContainText("changed on disk while you were editing it");
   await expect(pane("inspector").getByLabel("Safety")).toHaveValue("state-changing");
+  // Saving asks first, showing both versions; cancelling writes nothing.
   await page.keyboard.press("Control+s");
+  const dialog = page.getByRole("dialog", { name: "Changed by another program" });
+  await expect(dialog).toContainText("Changed on disk meanwhile");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(saveButton()).not.toHaveText("Saved");
+  expect(JSON.parse(await readFile(loginFile(), "utf8")).description).toBe("Changed on disk meanwhile");
+  await page.keyboard.press("Control+s");
+  await dialog.getByRole("button", { name: "Save anyway" }).click();
   await expect(saveButton()).toHaveText("Saved");
+  await expect(dialog).toHaveCount(0);
   await expect.poll(async () => JSON.parse(await readFile(loginFile(), "utf8")).safety).toBe("state-changing");
 });
 
