@@ -21,8 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer; its review and a trial with language models | `claude/m6-l2-review` (holds `m6-l2-write`) | Claude | Done, waiting for Ryan to merge |
-| Review rule and `wasms verify`: decisions 1, 2, 5 and 6 of the L2 review | `claude/m6-review-gaps` (on top of `claude/m6-l2-review`) | Claude | Done, pull request once L2 is merged |
+| Review rule and `wasms verify`: decisions 1, 2, 5 and 6 of the L2 review | `claude/m6-review-gaps` | Claude | Done, waiting for Ryan to merge |
 
 ## Files
 
