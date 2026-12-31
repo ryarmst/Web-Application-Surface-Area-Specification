@@ -1,5 +1,5 @@
 // `wasms import openapi`, `wasms export openapi` and `wasms verify` (M5 phase S5).
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +71,15 @@ it("verifies an application folder and exports one to stdout", async () => {
   expect(out.at(-1)).toBe(`wrote 1 document to ${app}`);
   expect(await run(verifyCommand, app)).toBe(0);
   expect(out[0]).toBe("marked 0 verified; 1 already verified and supported; 0 evidence-backed not verifiable");
+
+  // Files with other names do not become second copies.
+  const named = join(dir, "named");
+  await cp(join(EXAMPLES, "simple-spa"), named, { recursive: true });
+  const names = await readdir(join(named, "interactions"));
+  await rename(join(named, "interactions", names[0]!), join(named, "interactions", "first.json"));
+  expect(await run(verifyCommand, named)).toBe(0);
+  expect(out.at(-1)).toBe(`wrote 1 document to ${named}`);
+  expect(await readdir(join(named, "interactions"))).toEqual(names);
 
   await writeFile(join(app, "evidence", "broken.json"), "{ not json");
   expect(await run(verifyCommand, app)).toBe(1);

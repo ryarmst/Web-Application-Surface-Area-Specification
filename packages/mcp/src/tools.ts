@@ -570,6 +570,7 @@ function slotNeed(graph: Graph, s: Slot): string {
       case "fuzz":
         return `a test payload${v.fuzz?.payloadSet ? ` from set ${v.fuzz.payloadSet}` : ""}`;
       default:
+        if (v.reason) return oneLine(v.reason);
         return `no value is recorded${s.shapeRef ? `; its Shape is ${label(graph, s.shapeRef)}` : s.kind ? `; a ${s.kind}` : ""}`;
     }
   })();
@@ -602,7 +603,7 @@ function valueLines(graph: Graph, interaction: Interaction, slots: Slot[]): { va
     const shape = p?.shape ?? (s.shapeRef ? (graph.get(s.shapeRef) as Shape | undefined) : undefined);
     const about = [p?.description, shape?.description && `${shape.name ? `${oneLine(shape.name, 60)}: ` : ""}${shape.description}`].filter(Boolean).join(" ");
     if (s.value.value === undefined) {
-      if (s.value.kind === "missing" && s.presence !== "required") out.left.push(`- ${oneLine(s.parameter, 60)}${said(about)}`);
+      if (s.value.kind === "missing" && s.presence !== "required" && !s.value.reason) out.left.push(`- ${oneLine(s.parameter, 60)}${said(about)}`);
       continue;
     }
     const value = oneLine(JSON.stringify(s.value.value), 120);
@@ -641,9 +642,15 @@ function missingSession(graph: Graph, interaction: Interaction, sender: State | 
   }
   for (const t of scheme.companionTokens ?? []) {
     if ((t.appliesTo ?? "state-changing") === "state-changing" && !isStateChanging(interaction)) continue;
-    if (sent.has(last(t.sendAs.name))) continue;
+    const places = [t.sendAs, ...(t.alsoAcceptedAs ?? [])];
+    if (places.some((p) => sent.has(last(p.name)))) continue;
+    const csrf = !t.purpose || t.purpose === "csrf";
+    if (csrf && scheme.csrf?.exemptInteractionRefs?.includes(interaction.id)) continue;
     const from = t.issuedIn?.location ? ` from the ${t.issuedIn.location}${t.issuedIn.name ? ` ${t.issuedIn.name}` : ""} of the same session` : "";
-    out.push(`- ${t.sendAs.name} (${t.sendAs.location}): the ${t.purpose === "csrf" ? "anti-CSRF token" : `value ${t.name}`}${from}`);
+    out.push(`- ${t.sendAs.name} (${t.sendAs.location}): the ${csrf ? "anti-CSRF token" : `value ${t.name}`}${from}${places.length > 1 ? `, or as ${places.slice(1).map((p) => `${p.location} ${p.name}`).join(" or ")}` : ""}${t.issuedByRefs?.length ? `. ${label(graph, t.issuedByRefs[0]!)} issues it` : ""}`);
+  }
+  if (isStateChanging(interaction) && !scheme.csrf?.exemptInteractionRefs?.includes(interaction.id)) {
+    for (const h of scheme.csrf?.requiredHeaders ?? []) if (!sent.has(last(h.name))) out.push(`- ${h.name} (header)${h.value ? `: ${JSON.stringify(h.value)}` : ""}, which the application requires against CSRF`);
   }
   return out;
 }

@@ -5,7 +5,7 @@ import { ANALYSIS_RULES, analyzeGraph, applySuppressions, parseSuppressions, typ
 import { toExchange } from "./evidence.js";
 import { Graph } from "./graph.js";
 import { loadEvidence, loadFolder } from "./node.js";
-import type { Exchange, HarEntry, WasmsDocument } from "./types.js";
+import type { AuthScheme, Exchange, HarEntry, WasmsDocument } from "./types.js";
 
 const dir = fileURLToPath(new URL("../../../examples/simple-spa/", import.meta.url));
 const { graph: base } = await loadFolder(dir);
@@ -179,7 +179,7 @@ describe("analysis rules", () => {
   it("A011: a companion token an Observation sends through a declared parameter", () => {
     const token = { name: "csrf", purpose: "csrf", issuedIn: { location: "body", name: "csrf" }, sendAs: { location: "header", name: "X-XSRF-TOKEN" } };
     const unsent = variant((docs) => (docs.get(BEARER).companionTokens = [token]));
-    expect(run(unsent, "WASMS-A011")).toHaveLength(3);
+    expect(run(unsent, "WASMS-A011")).toHaveLength(2); // Customer B has only safe observations.
     const sent = variant((docs) => {
       docs.get(BEARER).companionTokens = [token];
       const update = docs.get(UPDATE_PROFILE);
@@ -187,7 +187,32 @@ describe("analysis rules", () => {
       // The Input names the parameter and inherits its header location.
       obs(docs, UPDATE_PROFILE, 0).inputs = [...(obs(docs, UPDATE_PROFILE, 0).inputs ?? []), { parameter: "X-XSRF-TOKEN", expression: "$session.csrf" }];
     });
-    expect(run(sent, "WASMS-A011")).toHaveLength(2);
+    expect(run(sent, "WASMS-A011")).toHaveLength(1);
+  });
+
+  it.each([undefined, "state-changing", "all"])("A011: companion-token applicability %s follows recorded safety", (appliesTo) => {
+    const token = { name: "csrf", purpose: "csrf", issuedIn: { location: "body", name: "csrf" }, sendAs: { location: "header", name: "X-CSRF" }, ...(appliesTo && { appliesTo }) };
+    const fixture = (safety: string | undefined, observed = true, sentOnRead = false) => variant((docs) => {
+      docs.get(BEARER).companionTokens = [token];
+      for (const doc of docs.values()) {
+        if (!doc.id.startsWith("int_")) continue;
+        doc.observations = [];
+      }
+      const read = docs.get(PROFILE);
+      read.observations = [{ id: "read", stateRef: ADMIN, disposition: "allowed", inputs: sentOnRead ? [{ location: "header", name: "X-CSRF", expression: "$session.csrf" }] : [] }];
+      if (observed) {
+        const operation = docs.get(UPDATE_PROFILE);
+        // Even a GET must follow its recorded safety, rather than a method heuristic.
+        operation.representation.method = "GET";
+        operation.safety = safety;
+        operation.observations = [{ id: "operation", stateRef: ADMIN, disposition: "allowed" }];
+      } else read.observations = [];
+    });
+    const adminGap = (graph: Graph) => run(graph, "WASMS-A011").filter((r) => r.id === ADMIN);
+    expect(adminGap(fixture("safe"))).toHaveLength(appliesTo === "all" ? 1 : 0);
+    for (const safety of ["state-changing", "destructive", undefined]) expect(adminGap(fixture(safety))).toHaveLength(1);
+    expect(adminGap(fixture("safe", false))).toHaveLength(1); // No observations prove nothing.
+    expect(adminGap(fixture("state-changing", true, true))).toHaveLength(appliesTo === "all" ? 0 : 1);
   });
 
   it("A012: a literal path a parameterised one matches, and Shapes with the same structure", () => {
@@ -202,6 +227,20 @@ describe("analysis rules", () => {
     });
     const results = run(overlap, "WASMS-A012");
     expect(results.map((r) => r.related)).toEqual([[GET_ORDER], [twin(ORDER_SHAPE)]]);
+
+    // A discriminator tells two Interactions apart whose paths overlap.
+    const told = (literal: string | undefined, template: string | undefined) =>
+      run(
+        variant((docs) => {
+          const by = (value?: string) => (value ? { discriminator: { in: "query", nameOrPath: "action", value } } : {});
+          const latest = { ...structuredClone(docs.get(GET_ORDER)), id: twin(GET_ORDER), name: "Latest order", observations: [] };
+          latest.representation = { method: "GET", path: "/orders/latest", ...by(literal) };
+          docs.set(latest.id, latest);
+          Object.assign(docs.get(GET_ORDER).representation, by(template));
+        }),
+        "WASMS-A012",
+      ).length;
+    expect([told("a", "a"), told("a", "b"), told(undefined, "a"), told("a", undefined)]).toEqual([1, 0, 0, 0]);
   });
 
   it("A013: evidence older than the limit, by exchange time", () => {
@@ -243,6 +282,25 @@ describe("analysis rules", () => {
       docs.get(BEARER).companionTokens = [{ name: "nonce", purpose: "nonce", issuedIn: { location: "body", name: "nonce" }, sendAs: { location: "body", name: "nonce" } }];
     });
     expect(run(nonceOnly, "WASMS-A016")).toHaveLength(3);
+  });
+
+  it("A016: takes the recorded CSRF defences into account", () => {
+    const withCsrf = (csrf: AuthScheme["csrf"], tokens?: AuthScheme["companionTokens"]) =>
+      run(variant((docs) => Object.assign(docs.get(BEARER), { type: "session-cookie", csrf, ...(tokens ? { companionTokens: tokens } : {}) })), "WASMS-A016");
+    const token: AuthScheme["companionTokens"] = [{ name: "t", purpose: "csrf", issuedIn: { location: "body", regex: "x" }, sendAs: { location: "body", name: "t" }, alsoAcceptedAs: [{ location: "header", name: "X-T" }], boundTo: "session" }];
+    expect(withCsrf({ defenses: ["origin-check"] })).toEqual([]);
+    expect(withCsrf({ defenses: ["same-site-cookie"] })).toHaveLength(3);
+    expect(withCsrf({ defenses: ["none"] }, token)[0]!.message).toContain("no defence");
+    // A token that anyone can bring along prevents nothing, unless only a header takes it.
+    const loose = [{ ...token[0]!, boundTo: "none" as const }];
+    expect(withCsrf(undefined, loose)).toHaveLength(3);
+    expect(withCsrf({ defenses: ["synchronizer-token"] }, loose)[0]!.message).toContain("issued to someone else");
+    expect(withCsrf({ defenses: ["synchronizer-token", "origin-check"] }, loose)).toEqual([]);
+    expect(withCsrf(undefined, [{ ...loose[0]!, sendAs: { location: "header", name: "X-T" } }])).toEqual([]);
+    expect(withCsrf(undefined, [...loose, ...token])).toEqual([]);
+    const exempt = withCsrf({ defenses: ["synchronizer-token"], rejection: { signature: [{ condition: "$statusCode == 422" }], endsSession: true }, exemptInteractionRefs: [CREATE_ORDER] }, token);
+    expect(ids(exempt)).toEqual([CREATE_ORDER]);
+    expect(exempt[0]!.message).toContain("accepts it without");
   });
 });
 

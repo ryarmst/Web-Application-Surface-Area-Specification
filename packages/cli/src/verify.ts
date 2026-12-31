@@ -68,7 +68,7 @@ export async function verifyCommand(args: string[], log: (s: string) => void = c
     printReport(report, dryRun, log);
     if (dryRun || !documents.length) return 0;
     const changed = new Map(documents.map((d) => [d.id, d]));
-    await writeFolder(new Graph(graph.all().map((d) => changed.get(d.id) ?? d)), dir);
+    await writeFolder(new Graph(graph.all().map((d) => changed.get(d.id) ?? d)), dir, { previous: graph });
     log(`wrote ${documents.length} document${documents.length === 1 ? "" : "s"} to ${dir}`);
     return 0;
   }

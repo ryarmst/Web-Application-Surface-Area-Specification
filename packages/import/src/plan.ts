@@ -5,12 +5,15 @@
 import {
   Graph,
   canonicalJson,
+  carriesDiscriminator,
   classifyExchange,
   findInteraction,
   hashText,
   headerValue,
+  inferPathTemplate,
   interactionSignature,
   isStaticContentType,
+  methodOverride,
   newId,
   normalizeContentType,
   proposeResponseSignature,
@@ -22,6 +25,7 @@ import {
   type Application,
   type AuthScheme,
   type CapturedRequest,
+  type Discriminator,
   type Disposition,
   type Exchange,
   type HarEntry,
@@ -39,7 +43,10 @@ import {
   type TargetScope,
   type WasmsDocument,
 } from "@wasms/core";
+import { pageToken } from "./csrf.js";
+import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, withReplaced, wordValues } from "./combine.js";
 import { mergeShapes, shapeOfValue } from "./shapes.js";
+import { findPathWords, isWord, prefixOf, wordsIn, type PathWords } from "./words.js";
 
 export type ImportFormat = "har" | "burp";
 
@@ -52,6 +59,8 @@ export interface PlanOptions {
   name?: string;
   /** Where the traffic came from (a file name), recorded as provenance.sourceRef. */
   sourceRef?: string;
+  /** The name of the State that sent each entry, by index, where the tool that recorded the traffic says so. */
+  states?: ReadonlyArray<string | undefined>;
 }
 
 export interface ImportReport {
@@ -64,6 +73,8 @@ export interface ImportReport {
   exchanges: number;
   created: Record<string, number>;
   updated: Record<string, number>;
+  /** Documents that others replace: Interactions that turned out to be one. */
+  deleted: Record<string, number>;
   observations: { created: number; updated: number; unchanged: number };
   /** Imported entries by State name. */
   byState: Record<string, number>;
@@ -76,23 +87,39 @@ export interface ImportReport {
 export interface ImportPlan {
   /** Documents created or changed, in full. */
   documents: WasmsDocument[];
+  /** Ids of documents to delete, because one in `documents` replaces them. Nothing refers to them any more. */
+  deleted: string[];
   exchanges: Exchange[];
   report: ImportReport;
 }
 
-/** Where the importer keeps the hashes of session values it has attributed to a State. */
+/** Where the importer keeps what it needs again: the hashes of session values on a State, and words in paths that are values on a Target Scope. */
 export const EXTENSION = "x-wasms-import";
+interface ScopeExtension {
+  /** By the path before them, in which every parameter is `{}`. */
+  pathWords?: Record<string, string[]>;
+}
 interface StateExtension {
   sessionHashes?: string[];
 }
 
 const ANONYMOUS = "anonymous";
+/** Names that say that nobody is signed in. `Public API user` and `GuestAdmin` are accounts, so the whole name counts. */
+const ANONYMOUS_NAME = /^(anonymous|unauthenticated|logged[- ]?out|guest|public)$/i;
+/** Words that say so inside the name of a State that the model describes without an account. */
+const ANONYMOUS_WORD = /\b(anonymous|unauthenticated|logged[- ]?out)\b/i;
+const NAMED = "named:";
 const UNATTRIBUTED = "unattributed";
 const STATIC_PATH = /\.(css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|m4a|flac|mov|avi)$/i;
 const API_SEGMENT = /^(api|rest|graphql|services?|rpc|v\d+(\.\d+)?)$/i;
 const USER_FIELD = /^(e-?mail|user(-?name)?|user_name|login|account|principal)$/i;
 const PASSWORD_FIELD = /^(pass(word)?|passwd|pwd|user_?pass(word)?)$/i;
 const SECRET_INPUT = /pass(word|wd)?$|^pwd$|secret|token|otp|mfa|api[-_]?key|signature/i;
+const LOGOUT_PATH = /(log|sign)[-_]?(out|off)(?![a-z])/i;
+const SIGN_IN_PAGE = /(log|sign)[-_]?in(\.[a-z]+)?\/?$/i;
+/** Requests that may sign in without a user name and a password: single sign-on, a code from a message. */
+const OTHER_SIGN_IN = /(log|sign)[-_]?in|auth|sso|saml|oidc|callback|session|otp|2fa|mfa/i;
+const SIGN_IN_ANSWER = /^(code|ticket|token|id_token|SAMLResponse)$/i;
 const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
 const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
 const CSRF_NAME = /csrf|xsrf/i;
@@ -104,6 +131,8 @@ interface Item {
   exchange: Exchange;
   /** Hashes of the session values the request carried. */
   sessionHashes: string[];
+  /** Hashes of the session values the response issued. */
+  issuedHashes: string[];
   /** Auth Schemes whose session identifiers the request carried. */
   schemes: Set<string>;
   actor: string;
@@ -113,7 +142,8 @@ interface Item {
 const capturedRequest = (entry: HarEntry): CapturedRequest => ({
   method: entry.request.method.toUpperCase(),
   url: entry.request.url,
-  headers: entry.request.headers ?? [],
+  // Some exports give the type of the body beside it only.
+  headers: [...(entry.request.headers ?? []), ...(entry.request.postData?.mimeType && !headerValue(entry.request.headers, "content-type") ? [{ name: "Content-Type", value: entry.request.postData.mimeType }] : [])],
   ...(entry.request.postData?.text !== undefined ? { body: entry.request.postData.text } : {}),
 });
 
@@ -163,7 +193,8 @@ function responseCookies(entry: HarEntry): IssuedCookie[] {
         .filter((h) => h.name.toLowerCase() === "set-cookie")
         .map((h) => {
           const [pair = "", ...attrs] = h.value.split(";").map((s) => s.trim());
-          const expires = attrs.find((a) => /^expires=/i.test(a))?.slice(8);
+          const ended = attrs.some((a) => /^max-age=(0|-\d+)$/i.test(a));
+          const expires = ended ? new Date(0).toISOString() : attrs.find((a) => /^expires=/i.test(a))?.slice(8);
           const eq = pair.indexOf("=");
           return {
             name: pair.slice(0, Math.max(eq, 0)).trim(), // no "=": a cookie without a name
@@ -209,6 +240,43 @@ function basicUser(entry: HarEntry): string | undefined {
     return undefined;
   }
 }
+
+/** Whether a page asks again for what a sign-in sent as the password. */
+function asksForPassword(entry: HarEntry, fields: Record<string, unknown>): boolean {
+  if (!/html/i.test(responseMime(entry) ?? "")) return false;
+  return (responseText(entry)?.match(/<input\b[^>]*>/gi) ?? []).some((tag) => {
+    const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)?.slice(1).find((v) => v !== undefined);
+    return /\btype\s*=\s*["']?password\b/i.test(tag) && name !== undefined && PASSWORD_FIELD.test(name) && name in fields;
+  });
+}
+
+/**
+ * Whether a sign-in was refused: its answer, or the page that it redirects to, asks for the password again, or that
+ * redirect ends at a sign-in page. An address alone does not tell, since an application may have its form at `/` and go
+ * back there when the sign-in worked.
+ */
+function wasRefused(items: Item[], at: number): boolean {
+  const fields = bodyFields(items[at]!.raw) ?? {};
+  let item = items[at]!;
+  for (let i = at, hops = 0; hops < 5; hops++) {
+    const status = item.raw.response?.status ?? 0;
+    if (status < 300 || status >= 400) return asksForPassword(item.raw, fields);
+    const location = headerValue(item.raw.response?.headers, "location");
+    if (!location || !URL.canParse(location, item.url)) return false;
+    const target = new URL(location, item.url);
+    target.hash = "";
+    const next = items.findIndex((x, k) => k > i && k <= i + 200 && x.raw.request.method.toUpperCase() === "GET" && x.url.href.split("#")[0] === target.href);
+    const landed = next < 0 ? undefined : items[next]!;
+    const onward = landed?.raw.response && landed.raw.response.status >= 300 && landed.raw.response.status < 400;
+    if (!landed || !onward) return SIGN_IN_PAGE.test(target.pathname) || (!!landed && asksForPassword(landed.raw, fields));
+    [item, i] = [landed, next];
+  }
+  return false;
+}
+
+/** Whether a request may have signed somebody in, in a way that shows no user name. */
+const maySignIn = (item: Item): boolean =>
+  (item.raw.request.method.toUpperCase() !== "GET" && OTHER_SIGN_IN.test(item.url.pathname)) || [...item.url.searchParams.keys()].some((k) => SIGN_IN_ANSWER.test(k));
 
 type Identifier = NonNullable<AuthScheme["sessionIdentifiers"]>[number];
 
@@ -303,7 +371,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const source = `wasms import ${options.format}`;
   const sourceRef = options.sourceRef;
   const before = new Map(existing.map((d) => [d.id, canonicalJson(d)]));
-  const graph = new Graph(existing.map((d) => structuredClone(d)));
+  let graph = new Graph(existing.map((d) => structuredClone(d)));
   const created = new Set<string>();
   const add = <T extends WasmsDocument>(doc: T): T => {
     graph.add(doc);
@@ -317,6 +385,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     exchanges: 0,
     created: {},
     updated: {},
+    deleted: {},
     observations: { created: 0, updated: 0, unchanged: 0 },
     byState: {},
     unattributed: 0,
@@ -342,12 +411,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       report.skipped.static++;
       continue;
     }
-    items.push({ index, raw, url, exchange: await toExchange(raw, { source }), sessionHashes: [], schemes: new Set(), actor: ANONYMOUS });
+    items.push({ index, raw, url, exchange: await toExchange(raw, { source }), sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
   const exchanges = new Map(items.map((i) => [i.exchange.hash, i.exchange]));
   report.exchanges = exchanges.size;
-  if (!items.length) return { documents: [], exchanges: [], report };
+  if (!items.length) return { documents: [], deleted: [], exchanges: [], report };
   const first = items[0]!;
 
   // ----- 2. the Application -----
@@ -369,8 +438,23 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   // ----- 3. Auth Schemes: the model's, or ones inferred from the traffic -----
   let schemes = graph.authSchemes.filter((s) => s.sessionIdentifiers?.length);
   if (!schemes.length) schemes = inferAuthSchemes(items, appId, source, sourceRef, report).map((s) => add(s));
+  else {
+    // A first capture may hold no write. What a later one shows is added to a scheme that the importer made and nobody has reviewed.
+    for (const s of schemes) {
+      if (s.type !== "session-cookie" || s.companionTokens?.length || s.provenance?.verified || !s.provenance?.source?.startsWith("wasms import")) continue;
+      const tokens = inferCompanionTokens(items);
+      if (tokens.length) s.companionTokens = tokens;
+    }
+  }
 
   // ----- 4. attribute each request to an actor through the session values it carries -----
+  const accountless = graph.states.filter((s) => !s.principalRef && !(s.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes?.length);
+  const anonymousState = accountless.find((s) => s.name.toLowerCase() === "anonymous") ?? accountless.find((s) => ANONYMOUS_NAME.test(s.name)) ?? accountless.find((s) => ANONYMOUS_WORD.test(s.name));
+  /** Whether a name given for the recording means nobody. A State of that name in the model decides, before the words do. */
+  const meansNobody = (name: string) => {
+    const state = graph.states.find((s) => s.name.toLowerCase() === name.toLowerCase());
+    return state ? state === anonymousState : ANONYMOUS_NAME.test(name);
+  };
   const known = new Map<string, string>(); // session value hash -> actor
   for (const state of graph.states) for (const h of ((state.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes ?? [])) known.set(h, `state:${state.id}`);
   // Only signed-in actors own session values. One given to a request without a session may be signed in
@@ -379,9 +463,37 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (actor === UNATTRIBUTED || actor === ANONYMOUS) return;
     if (overwrite || !known.has(hash)) known.set(hash, actor);
   };
-  const givenBeforeSignIn = new Set<string>(); // hashes of session values issued to requests without one
-  const loginEvidence = new Map<string, string>(); // principal actor -> exchange hash of a sign-in
-  for (const item of items) {
+  const givenBeforeSignIn = new Set<string>(); // hashes of session values issued to requests that nobody was signed in for
+  const loginEvidence = new Map<string, string>(); // actor -> exchange hash of a sign-in
+  const signedInAs = new Map<string, string>(); // named actor -> user name
+  // Named actors whose session is known, from this capture or an earlier one.
+  const signedIn = new Set<string>();
+  // Named actors that signed out and have not signed in again, and the session values that were given out since.
+  const signedOut = new Set<string>();
+  const visitorSessions = new Set<string>();
+  // Named actors without a State whose session belongs to one that an earlier import called after its user, and its values.
+  const calledAfterUser = new Map<string, { state: State; hashes: Set<string> }>();
+  // Named actors that signed in as someone other than the user of the State, and the actor that acts since.
+  const signedInAsOther = new Map<string, string>();
+  // For the report: named actors with the sign-ins that do not count, and with the other users whose sessions they carried.
+  const doubtfulSignIns = new Map<string, Set<string>>();
+  const othersSessions = new Map<string, Set<string>>();
+  const note = (map: Map<string, Set<string>>, actor: string, user: string) => void (map.get(actor) ?? map.set(actor, new Set()).get(actor)!).add(user);
+  const stateNamed = (actor: string) => graph.states.find((s) => s.name.toLowerCase() === actor.slice(NAMED.length).toLowerCase());
+  const stateOf = (actor: string | undefined) => (actor?.startsWith("state:") ? (graph.get(actor.slice(6)) as State | undefined) : undefined);
+  const knownPrincipal = (user: string) => graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase());
+  // A user is a Principal of the model, or a name that it does not know yet.
+  const userId = (user: string) => knownPrincipal(user)?.id ?? `user:${user.toLowerCase()}`;
+  const userName = (id: string) => (id.startsWith("user:") ? id.slice(5) : (graph.get(id) as Principal | undefined)?.name ?? id);
+  /** The user of a named actor: that of its State, or else the one that signed in here, or else the one whose session it has. */
+  const ownUser = (actor: string): string | undefined => {
+    const state = stateNamed(actor);
+    if (state?.principalRef) return state.principalRef;
+    if (signedInAs.has(actor)) return userId(signedInAs.get(actor)!);
+    return state ? undefined : calledAfterUser.get(actor)?.state.principalRef;
+  };
+  const userOfActor = (actor: string) => (actor.startsWith("principal:") ? userId(actor.slice(10)) : stateOf(actor)?.principalRef);
+  for (const [at, item] of items.entries()) {
     const carried: string[] = [];
     for (const scheme of schemes) {
       for (const id of scheme.sessionIdentifiers ?? []) {
@@ -391,8 +503,32 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       }
     }
     item.sessionHashes = await Promise.all([...new Set(carried)].map((v) => hashText(v)));
-    if (!item.sessionHashes.length) item.actor = ANONYMOUS;
-    else {
+    const name = options.states?.[item.index]?.trim();
+    const actorNamed = name && !meansNobody(name) ? `${NAMED}${name}` : undefined;
+    if (actorNamed) {
+      // The session says whose request it is. Without a known one it is that of the user who signed in last, if any still is.
+      const sessions = item.sessionHashes.map((h) => known.get(h)).filter((a) => a !== undefined);
+      if (!stateNamed(actorNamed) && !signedInAs.has(actorNamed)) {
+        const state = sessions.map(stateOf).find((s) => s?.principalRef && (graph.get(s.principalRef) as Principal | undefined)?.name === s.name);
+        if (state && !calledAfterUser.has(actorNamed)) calledAfterUser.set(actorNamed, { state, hashes: new Set() });
+        const called = calledAfterUser.get(actorNamed);
+        if (called) for (const h of item.sessionHashes) if (stateOf(known.get(h)) === called.state) called.hashes.add(h);
+      }
+      const own = ownUser(actorNamed);
+      const others = own && sessions.find((a) => userOfActor(a) && userOfActor(a) !== own);
+      if (others) {
+        item.actor = others;
+        if (stateOf(others)) note(othersSessions, actorNamed, userName(userOfActor(others)!));
+      } else if (sessions.some((a) => a === actorNamed || (own && userOfActor(a)))) item.actor = actorNamed;
+      else if (item.sessionHashes.length ? item.sessionHashes.every((h) => visitorSessions.has(h)) : signedOut.has(actorNamed)) item.actor = ANONYMOUS;
+      else item.actor = signedInAsOther.get(actorNamed) ?? actorNamed;
+      if (item.actor === actorNamed && sessions.some((a) => stateOf(a)?.principalRef)) signedIn.add(actorNamed);
+      for (const h of item.sessionHashes) remember(item.actor, h, true);
+    } else if (!item.sessionHashes.length) item.actor = ANONYMOUS;
+    else if (name) {
+      // The recording says that nobody was signed in. Only a sign-in that was seen says otherwise.
+      item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? ANONYMOUS;
+    } else {
       const basic = basicUser(item.raw);
       item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? (basic ? `principal:${basic}` : UNATTRIBUTED);
       for (const h of item.sessionHashes) remember(item.actor, h, false);
@@ -400,33 +536,113 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const status = item.raw.response?.status ?? 0;
     if (!status) continue;
     // A server may rotate the session on any response, a refused one included.
-    const issued = new Set(schemes.flatMap((s) => (s.sessionIdentifiers ?? []).flatMap((id) => issuedValues(item.raw, id))));
-    const user = status < 400 ? loginUser(item.raw) : undefined;
-    if (user && (issued.size || (status >= 300 && status < 400))) {
+    const identifiers = schemes.flatMap((s) => s.sessionIdentifiers ?? []);
+    const issued = new Set(identifiers.flatMap((id) => issuedValues(item.raw, id)));
+    item.issuedHashes = await Promise.all([...issued].map((v) => hashText(v)));
+    const fresh = item.issuedHashes.filter((h) => !item.sessionHashes.includes(h));
+    const redirects = status >= 300 && status < 400;
+    const user = status < 400 && (issued.size || redirects) ? loginUser(item.raw) : undefined;
+    const refused = user !== undefined && wasRefused(items, at);
+    if (user !== undefined && !refused) {
       // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
-      const actor = `principal:${user}`;
+      let actor = `principal:${user}`;
+      if (actorNamed) {
+        // A session of someone else that a new State began with is not its own when the State signs in as another user.
+        const called = calledAfterUser.get(actorNamed);
+        if (called && !signedInAs.has(actorNamed) && called.state.principalRef !== userId(user)) {
+          const theirs = `state:${called.state.id}`;
+          for (const earlier of items.slice(0, at + 1)) if (earlier.actor === actorNamed && earlier.sessionHashes.some((h) => called.hashes.has(h))) earlier.actor = theirs;
+          for (const h of called.hashes) if (known.get(h) === actorNamed) known.set(h, theirs);
+          note(othersSessions, actorNamed, userName(called.state.principalRef!));
+          calledAfterUser.delete(actorNamed);
+          signedIn.delete(actorNamed);
+        }
+        // The State signs in here for the first time. What it sent before without a session, or with one that was given out
+        // before anyone signed in, was sent by nobody. A session from before the recording may be signed in already: it stays.
+        if (!signedIn.has(actorNamed)) {
+          for (const earlier of items.slice(0, at + 1)) {
+            if (earlier.actor !== actorNamed || !earlier.sessionHashes.every((h) => givenBeforeSignIn.has(h))) continue;
+            earlier.actor = ANONYMOUS;
+            for (const h of [...earlier.sessionHashes, ...earlier.issuedHashes]) if (known.get(h) === actorNamed) known.delete(h);
+          }
+        }
+        signedIn.add(actorNamed);
+        signedOut.delete(actorNamed);
+        // The State may be another user's. What follows is then not that user's, unless the name is new: it may be another
+        // name of the same user.
+        const own = ownUser(actorNamed);
+        if (own && userId(user) !== own && knownPrincipal(user)) {
+          if (signedInAsOther.get(actorNamed) !== actor) report.notes.push(`The recording of "${actorNamed.slice(NAMED.length)}" signs in as ${user}, but the State is that of ${userName(own)}. The requests after that sign-in are attributed to ${user}.`);
+          signedInAsOther.set(actorNamed, actor);
+        } else {
+          if (own && userId(user) !== own) note(doubtfulSignIns, actorNamed, user);
+          else signedInAs.set(actorNamed, user);
+          signedInAsOther.delete(actorNamed);
+          actor = actorNamed;
+        }
+      } else {
+        // This sign-in shows that the session it was sent with was not signed in until now.
+        const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
+        for (const earlier of items.slice(0, at + 1)) if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
+      }
       loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
-      const hashes = issued.size ? await Promise.all([...issued].map((v) => hashText(v))) : item.sessionHashes;
-      // This sign-in shows that the session it was sent with was not signed in until now.
-      const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
-      for (const earlier of items) {
-        if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
-        if (earlier === item) break;
+      for (const h of issued.size ? item.issuedHashes : item.sessionHashes) {
+        givenBeforeSignIn.delete(h);
+        visitorSessions.delete(h);
+        remember(actor, h, true);
       }
-      for (const h of before) givenBeforeSignIn.delete(h);
-      for (const h of hashes) remember(actor, h, true);
-    } else {
-      for (const v of issued) {
-        const h = await hashText(v);
-        remember(item.actor, h, false);
-        if (item.actor === ANONYMOUS) givenBeforeSignIn.add(h);
-      }
+      continue;
     }
+    if (refused) {
+      if (actorNamed && ownUser(actorNamed) && ownUser(actorNamed) !== userId(user!)) note(doubtfulSignIns, actorNamed, user!);
+      // Who still has to sign in was not signed in before.
+      const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
+      for (const earlier of items.slice(0, at + 1)) if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
+    }
+    // A sign-out ends the session or replaces it. Its address alone does not tell: it may be that of a page that asks first.
+    const ends = !issued.size && identifiers.some((id) => id.location === "cookie" && (item.raw.response?.headers ?? []).some((h) => h.name.toLowerCase() === "set-cookie" && h.value.trimStart().startsWith(`${id.name}=`)));
+    if (status < 400 && LOGOUT_PATH.test(item.url.pathname) && (ends || (fresh.length && (redirects || item.raw.request.method.toUpperCase() !== "GET")))) {
+      for (const h of fresh) {
+        givenBeforeSignIn.add(h);
+        if (actorNamed) visitorSessions.add(h);
+      }
+      if (actorNamed && (item.actor === ANONYMOUS || item.actor === (signedInAsOther.get(actorNamed) ?? actorNamed))) {
+        signedInAsOther.delete(actorNamed);
+        signedOut.add(actorNamed);
+      }
+      continue;
+    }
+    if (actorNamed && item.actor === ANONYMOUS && !refused && maySignIn(item)) {
+      // From here on the name of the recording counts again: nothing shows that this is still a visitor.
+      signedOut.delete(actorNamed);
+      for (const h of item.sessionHashes) visitorSessions.delete(h);
+    } else if (actorNamed && item.actor === ANONYMOUS) for (const h of fresh) visitorSessions.add(h);
+    const nobody = item.actor === ANONYMOUS || (actorNamed && item.sessionHashes.every((h) => givenBeforeSignIn.has(h)));
+    for (const h of item.issuedHashes) remember(item.actor, h, !!actorNamed);
+    if (nobody) for (const h of fresh) givenBeforeSignIn.add(h);
+    const called = actorNamed && calledAfterUser.get(actorNamed);
+    if (called && item.sessionHashes.some((h) => called.hashes.has(h))) for (const h of fresh) called.hashes.add(h);
   }
+
+  const some = (names: Set<string>) => [...names].slice(0, 3).join(", ") + (names.size > 3 ? ` and ${names.size - 3} more` : "");
+  for (const [actor, users] of othersSessions) report.notes.push(`The recording of "${actor.slice(NAMED.length)}" holds requests with a session of ${some(users)}. They are attributed to that user.`);
+  for (const [actor, users] of doubtfulSignIns)
+    report.notes.push(`The recording of "${actor.slice(NAMED.length)}" signs in as ${some(users)}: refused, or a name that the model does not know. The requests after that stay with the State. If someone else did sign in, record that user as a State of its own.`);
 
   // ----- 5. States, and Principals for users seen signing in -----
   const states = new Map<string, State>();
   const defaultScheme = schemes[0];
+  const principalFor = (user: string, evidence: string | undefined): Principal =>
+    knownPrincipal(user) ??
+    add<Principal>({
+      $schema: schemaUrl("core/principal.json"),
+      id: newId("principal"),
+      applicationRef: appId,
+      name: user,
+      username: user,
+      description: `Test account ${user}, seen signing in in imported traffic.`,
+      provenance: provenance(source, sourceRef, evidence ? [evidence] : [], 0.9),
+    });
   const stateFor = (actor: string): State => {
     const cached = states.get(actor);
     if (cached) return cached;
@@ -434,7 +650,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (actor.startsWith("state:")) state = graph.get(actor.slice(6)) as State | undefined;
     else if (actor === ANONYMOUS) {
       state =
-        graph.states.find((s) => !s.principalRef && /anonymous|unauthenticated|logged[- ]?out|guest|public/i.test(s.name)) ??
+        anonymousState ??
         add<State>({
           $schema: schemaUrl("core/state.json"),
           id: newId("state"),
@@ -454,20 +670,33 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
           description: "Imported requests whose session the importer could not match to a known State. Move their Observations to the right State.",
           provenance: provenance(source, sourceRef, [], 0.5),
         });
+    } else if (actor.startsWith(NAMED)) {
+      const name = actor.slice(NAMED.length);
+      const user = signedInAs.get(actor);
+      const evidence = loginEvidence.get(actor);
+      const principal = user === undefined ? undefined : principalFor(user, evidence);
+      state =
+        stateNamed(actor) ??
+        // An earlier import without names called the State after its user.
+        (principal && graph.states.find((s) => s.principalRef === principal.id && s.name === principal.name)) ??
+        calledAfterUser.get(actor)?.state ??
+        add<State>({
+          $schema: schemaUrl("core/state.json"),
+          id: newId("state"),
+          applicationRef: appId,
+          name,
+          description: user === undefined ? `Requests that were recorded as ${name}.` : `Signed in as ${user}.`,
+          ...(defaultScheme ? { authSchemeRef: defaultScheme.id } : {}),
+          provenance: provenance(source, sourceRef, [evidence ?? items.find((i) => i.actor === actor)?.exchange.hash ?? first.exchange.hash], 0.9),
+        });
+      if (principal && !state.principalRef) {
+        state.principalRef = principal.id;
+        if (principal.roleRefs?.length && !state.roleRefs) state.roleRefs = principal.roleRefs;
+      }
     } else {
       const user = actor.slice("principal:".length);
       const evidence = loginEvidence.get(actor);
-      const principal =
-        graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase()) ??
-        add<Principal>({
-          $schema: schemaUrl("core/principal.json"),
-          id: newId("principal"),
-          applicationRef: appId,
-          name: user,
-          username: user,
-          description: `Test account ${user}, seen signing in in imported traffic.`,
-          provenance: provenance(source, sourceRef, evidence ? [evidence] : [], 0.9),
-        });
+      const principal = principalFor(user, evidence);
       state =
         graph.states.find((s) => s.principalRef === principal.id) ??
         add<State>({
@@ -549,17 +778,53 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     });
   };
 
-  // ----- 7. Interactions and Observations -----
+  // ----- 7. words in paths that are values, such as the project in /projects/shop/issues -----
+  const wordsOf = new Map<string, PathWords>(); // by Target Scope
+  const replaced = new Map<string, string>(); // Interactions that are now part of another
+  for (const scope of graph.targetScopes) {
+    const mine = placed.filter((p) => scopeOf(p.item.url.toString()) === scope);
+    if (!mine.length) continue;
+    const models = graph.interfacesOn(scope.id).flatMap((i) => graph.interactionsOf(i.id));
+    const paths = [
+      ...models.filter((i) => !i.observations?.length || i.observations.some((o) => o.response?.status && !refused(o.response.status))).map((i) => (i.representation as { path?: string }).path ?? ""),
+      ...mine.filter((p) => p.item.raw.response?.status && !refused(p.item.raw.response.status)).map((p) => relativePath(p.item.url, scope.baseUrl ?? p.item.url.origin)),
+    ];
+    const extension = scope.extensions?.[EXTENSION] as ScopeExtension | undefined;
+    const known: PathWords = new Map(Object.entries(extension?.pathWords ?? {}).map(([prefix, words]) => [prefix, new Set(words)]));
+    const words = findPathWords(paths, known);
+    for (const [prefix, set] of known) if (!words.has(prefix)) words.set(prefix, set);
+    // A value of a parameter that sounds like a secret stays out of the model, so it cannot tell Observations apart.
+    for (const prefix of words.keys()) if (SECRET_INPUT.test(inferPathTemplate(`${prefix}/1`).parameters.at(-1)!.name)) words.delete(prefix);
+    if (!words.size) continue;
+    wordsOf.set(scope.id, words);
+    scope.extensions = { ...scope.extensions, [EXTENSION]: { ...extension, pathWords: Object.fromEntries([...words].sort(([a], [b]) => (a < b ? -1 : 1)).map(([prefix, set]) => [prefix, [...set].sort()])) } };
+    for (const [prefix, set] of words) {
+      const fresh = [...set].filter((w) => !known.get(prefix)?.has(w)).sort();
+      if (!fresh.length) continue;
+      const shown = fresh.length > 5 ? `${fresh.slice(0, 5).join(", ")} and ${fresh.length - 5} more` : fresh.join(", ");
+      report.notes.push(`In ${prefix}/{…}, read ${shown} as ${fresh.length === 1 ? "a value" : "values"} of one parameter, because they have the same pages below them.`);
+    }
+    const combined = combineInteractions(models, words);
+    for (const [from, to] of combined.replaced) replaced.set(from, to);
+    if (combined.replaced.size) report.notes.push(`Combined ${combined.replaced.size + new Set(combined.replaced.values()).size} Interactions into ${new Set(combined.replaced.values()).size}, because they differed only in such a value.`);
+    if (combined.kept) report.notes.push(`Left ${combined.kept} ${combined.kept === 1 ? "Interaction" : "Interactions"} with such a value in the path as ${combined.kept === 1 ? "it is" : "they are"}, because somebody has worked on ${combined.kept === 1 ? "it" : "them"}.`);
+  }
+  if (replaced.size) graph = new Graph(graph.all().filter((d) => !replaced.has(d.id)).map((d) => withReplaced(d, replaced)));
+
+  // ----- 8. Interactions and Observations -----
   const ignoreHeaders = new Set<string>();
   for (const s of schemes) {
     for (const id of s.sessionIdentifiers ?? []) if (id.location === "header") ignoreHeaders.add(id.name.toLowerCase());
-    for (const t of s.companionTokens ?? []) if (t.sendAs.location === "header") ignoreHeaders.add(t.sendAs.name.toLowerCase());
+    for (const t of s.companionTokens ?? []) for (const p of [t.sendAs, ...(t.alsoAcceptedAs ?? [])]) if (p.location === "header") ignoreHeaders.add(p.name.toLowerCase());
   }
   interface Group {
     interaction: Interaction;
     stateId: string;
     disposition: Disposition;
     status: number;
+    /** Words in the path that are values, by parameter. Each has Observations of its own: a State may read one project and not another. */
+    words: Array<[string, string]>;
+    known: PathWords;
     items: Array<{ item: Item; path: string }>;
     shape?: Shape;
   }
@@ -567,24 +832,43 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const createdInteractions = new Set<string>();
   // Interactions created in this import whose parameter Shapes so far come only from refused requests.
   const shapedByRefusals = new Set<string>();
+  const bodyBesideHeaders = new Set(items.filter((i) => i.raw.request.postData?.mimeType && !headerValue(i.raw.request.headers, "content-type")).map((i) => i.exchange.hash));
   for (const { item, baseUrl, protocol } of placed) {
     const scope = scopeOf(item.url.toString()) ?? scopeOf(baseUrl);
     const iface = interfaceFor(scope, protocol, item.exchange.hash);
     for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
     const request = capturedRequest(item.raw);
     const path = relativePath(item.url, scope.baseUrl ?? item.url.origin);
-    const scaffold = requestParameters(request, path, { ignoreHeaders });
+    const words: PathWords = wordsOf.get(scope.id) ?? new Map();
+    const status = item.raw.response?.status ?? 0;
+    const scaffold = requestParameters(request, path, { ignoreHeaders, words: wordsIn(path, words).map(([i]) => i) });
     const navigationKind = request.method === "POST" ? "form-post" : "page";
-    const representationFor = (template: string) =>
-      protocol === "document"
-        ? { method: request.method, path: template, navigationKind, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) }
-        : { method: request.method, path: template, ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}) };
+    // A form that edits and one that deletes are both sent with POST to one address.
+    const override = methodOverride(request);
+    const representationFor = (template: string, discriminator = override) => ({
+      method: request.method,
+      path: template,
+      ...(protocol === "document" ? { navigationKind } : {}),
+      ...(scaffold.requestContentType ? { requestContentType: scaffold.requestContentType } : {}),
+      ...(discriminator ? { discriminator } : {}),
+    });
     // An Interaction fits when its template matches the path and its signature equals the request's under that template.
     const fits = (i: Interaction) => {
-      const rep = i.representation as { path?: string };
-      return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path) as Interaction["representation"] });
+      const rep = i.representation as { path?: string; discriminator?: Discriminator };
+      if (rep.path && !NOT_FOUND.has(status) && takesWordForId(i, rep.path, path, words, createdInteractions.has(i.id))) return false;
+      // One that the model already has counts when the request carries it, also when it is no method override, such as grant_type.
+      const own = rep.discriminator && carriesDiscriminator(request, rep.discriminator) ? rep.discriminator : undefined;
+      return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path, own) as Interaction["representation"] });
     };
-    let interaction = findInteraction(graph, [iface], request.method, path, fits)?.interaction;
+    // Imports used to leave the type out when only postData gave it. Such an Interaction is the same one, and gets its type below.
+    // One that comes from a request without a body looks alike, so its evidence has to show a request of this capture that has one.
+    const typeBesideHeaders = scaffold.requestContentType && bodyBesideHeaders.has(item.exchange.hash);
+    const fitsWithType = (i: Interaction) => {
+      const rep = i.representation as { requestContentType?: string };
+      const evidence = [i.provenance, ...(i.observations ?? [])].flatMap((x) => (x?.evidence ?? []).map((e) => (typeof e === "string" ? e : e.ref)));
+      return !rep.requestContentType && evidence.some((h) => bodyBesideHeaders.has(h)) && fits({ ...i, representation: { ...rep, requestContentType: scaffold.requestContentType } as Interaction["representation"] });
+    };
+    let interaction = (findInteraction(graph, [iface], request.method, path, fits) ?? (typeBesideHeaders ? findInteraction(graph, [iface], request.method, path, (i) => before.has(i.id) && fitsWithType(i)) : undefined))?.interaction;
     if (!interaction) {
       const mime = responseMime(item.raw);
       const ok = (item.raw.response?.status ?? 0) < 300 && (item.raw.response?.status ?? 0) >= 200;
@@ -592,14 +876,14 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         $schema: schemaUrl("core/interaction.json"),
         id: newId("interaction"),
         interfaceRef: iface.id,
-        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}`,
+        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override ? ` (${override.nameOrPath}=${override.value})` : ""}`,
         protocol,
         representation: {
           ...representationFor(scaffold.template),
           ...(scaffold.parameters.length ? { parameters: scaffold.parameters } : {}),
           ...(ok && mime ? { responseContentType: mime } : {}),
         } as Interaction["representation"],
-        safety: safetyForMethod(request.method),
+        safety: safetyForMethod(override?.value ?? request.method),
         provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8),
       });
       createdInteractions.add(interaction.id);
@@ -607,7 +891,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     } else {
       // Parameters this request adds (a query parameter seen only on the second page, say). Path parameters come with the template.
       // Shapes come from requests the server accepted: a refused request's values say little about the parameter.
-      const rep = interaction.representation as { parameters?: HttpParameter[] };
+      const rep = interaction.representation as { parameters?: HttpParameter[]; requestContentType?: string };
+      if (scaffold.requestContentType) rep.requestContentType ??= scaffold.requestContentType;
       const params = rep.parameters ?? [];
       const accepted = (item.raw.response?.status ?? 0) < 400;
       const replace = accepted && shapedByRefusals.delete(interaction.id);
@@ -629,11 +914,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     }
 
     let { disposition, reason } = classifyExchange(graph, iface.id, item.raw);
-    const status = item.raw.response?.status ?? 0;
     const location = headerValue(item.raw.response?.headers, "location") ?? "";
     if (disposition === "redirected" && reason.startsWith("from status") && LOGIN_PATH.test(location)) disposition = "unauthenticated";
-    const key = `${interaction.id}|${item.stateId}|${disposition}|${status}`;
-    const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, items: [] }).get(key)!;
+    const named = (interaction.representation as { path?: string }).path?.split("/") ?? [];
+    const values = wordsIn(path, words).flatMap(([i, word]): Array<[string, string]> => (/^\{[^{}]+\}$/.test(named[i] ?? "") ? [[named[i]!.slice(1, -1), word]] : []));
+    const key = JSON.stringify([interaction.id, item.stateId, disposition, status, values]);
+    const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, words: values, known: words, items: [] }).get(key)!;
     group.items.push({ item, path });
     if (/json/.test(responseMime(item.raw) ?? "")) {
       const body = jsonOf(responseText(item.raw));
@@ -661,7 +947,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const firstHash = hashes[0]!;
     const lastHash = hashes.at(-1)!;
     const observations = (interaction.observations ??= []);
-    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status);
+    // One for a word is not the one for an id or for a name that the server does not know, and the other way round.
+    const template = (interaction.representation as { path?: string }).path ?? "";
+    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status && canonicalJson(wordValues(o, template, group.known)) === canonicalJson(group.words));
     if (existingObs) {
       // Only the newest exchange is linked (as latest); one already linked means this traffic was seen before.
       const linked = new Set((existingObs.evidence ?? []).map((e) => e.ref));
@@ -706,11 +994,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       evidence,
       provenance: provenance(source, sourceRef, evidence.map((e) => e.ref), 0.9),
     };
+    nameWords(observation, group.words.map(([, word]) => word));
     observations.push(observation);
     report.observations.created++;
   }
 
-  // ----- 8. what changed -----
+  // ----- 9. what changed -----
   const documents: WasmsDocument[] = [];
   for (const [id, { doc }] of graph.documents) {
     if (!before.has(id)) {
@@ -721,12 +1010,79 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       count(report.updated, typeName(doc));
     }
   }
-  return { documents, exchanges: [...exchanges.values()], report };
+  for (const id of replaced.keys()) count(report.deleted, typeName(existing.find((d) => d.id === id)!));
+  return { documents, deleted: [...replaced.keys()], exchanges: [...exchanges.values()], report };
+}
+
+/** Whether a status says little about the path: it names nothing, or the server failed. */
+const refused = (status: number) => NOT_FOUND.has(status) || status >= 500;
+
+/**
+ * Whether a template of an earlier import would take a word for an id, as /issues/{issueId} would the page /issues/gantt.
+ * Its ids look like ids, or are among the known words. A template that somebody wrote takes any value.
+ */
+function takesWordForId(i: Interaction, template: string, path: string, words: PathWords, isNew: boolean): boolean {
+  if (!fromTraffic(i)) return false;
+  const known = new Map(wordsIn(path, words));
+  const segments = path.split("/");
+  return template.split("/").some((t, n) => {
+    const name = /^\{([^{}]+)\}$/.exec(t)?.[1];
+    if (!name || !segments[n] || known.has(n) || !isWord(segments[n])) return false;
+    const among = words.get(prefixOf(path, n, words));
+    return isNew || (i.observations ?? []).some((o) => o.inputs?.some((x) => x.parameter === name && (!isWord(String(x.literal)) || among?.has(String(x.literal)))));
+  });
 }
 
 function typeName(doc: WasmsDocument): string {
   const schema = (doc as { $schema?: string }).$schema ?? "";
   return schema.slice(schema.lastIndexOf("/") + 1).replace(/\.json$/, "");
+}
+
+/** The attributes with which responses set a cookie, for a scheme's session identifier. */
+function cookieAttributes(items: Item[], name: string): Pick<Identifier, "cookie"> {
+  for (const { raw } of items) {
+    for (const h of raw.response?.headers ?? []) {
+      if (h.name.toLowerCase() !== "set-cookie") continue;
+      // One that is cleared is left out, and often lacks the attributes.
+      if (responseCookies({ ...raw, response: { ...raw.response!, cookies: undefined, headers: [h] } } as HarEntry)[0]?.name !== name) continue;
+      // As browsers read them: the last of a name counts, a dot before the domain does not, and a path starts with a slash.
+      const attrs = new Map(h.value.split(";").slice(1).map((a) => [a.split("=")[0]!.trim().toLowerCase(), a.includes("=") ? a.slice(a.indexOf("=") + 1).trim() : ""]));
+      const sameSite = attrs.get("samesite")?.toLowerCase();
+      const domain = attrs.get("domain")?.replace(/^\./, "").toLowerCase();
+      const path = attrs.get("path");
+      return {
+        cookie: {
+          sameSite: sameSite === "strict" || sameSite === "lax" || sameSite === "none" ? sameSite : "unset",
+          secure: attrs.has("secure"),
+          httpOnly: attrs.has("httponly"),
+          ...(domain ? { domain } : {}),
+          ...(path?.startsWith("/") ? { path } : {}),
+        },
+      };
+    }
+  }
+  return {};
+}
+
+/** Anti-CSRF tokens: cookies whose value a request echoes in a header, and values that a page holds and a request sends back. */
+function inferCompanionTokens(items: Item[]): NonNullable<AuthScheme["companionTokens"]> {
+  const tokens: NonNullable<AuthScheme["companionTokens"]> = [];
+  const names = new Set(items.flatMap((i) => responseCookies(i.raw).map((c) => c.name)).filter((n) => CSRF_NAME.test(n)));
+  for (const name of names) {
+    // The request header that echoes the cookie's value.
+    let sendAs: string | undefined;
+    for (const item of items) {
+      const value = requestCookies(item.raw).find((c) => c.name === name)?.value;
+      if (!value) continue;
+      sendAs = item.raw.request.headers.find((h) => h.value === value && h.name.toLowerCase() !== "cookie")?.name;
+      if (sendAs) break;
+    }
+    if (sendAs) tokens.push({ name, purpose: "csrf", issuedIn: { location: "cookie", name }, sendAs: { location: "header", name: sendAs }, appliesTo: "state-changing" });
+  }
+  const fromPage = pageToken(items.map((i) => ({ raw: i.raw, html: /html/.test(responseMime(i.raw) ?? ""), text: () => responseText(i.raw) })));
+  // A page can also hold the value of the cookie, which is then one token.
+  if (fromPage && !tokens.length) tokens.push(fromPage);
+  return tokens;
 }
 
 /**
@@ -750,31 +1106,19 @@ function inferAuthSchemes(items: Item[], appId: string, source: string, sourceRe
     }
   }
   const sessionCookies = [...set].filter(([name, info]) => sentBack.has(name) && !CSRF_NAME.test(name) && (info.httpOnly || SESSION_COOKIE.test(name)));
-  const csrfCookies = [...set].filter(([name]) => sentBack.has(name) && CSRF_NAME.test(name));
   const any401 = items.some((i) => i.raw.response?.status === 401);
   const unauthenticated = any401 ? { unauthenticatedSignature: [{ condition: "$statusCode == 401" }] } : {};
   if (sessionCookies.length) {
-    const companionTokens: NonNullable<AuthScheme["companionTokens"]> = [];
-    for (const [name] of csrfCookies) {
-      // The request header that echoes the cookie's value.
-      let sendAs: string | undefined;
-      for (const item of items) {
-        const value = requestCookies(item.raw).find((c) => c.name === name)?.value;
-        if (!value) continue;
-        sendAs = item.raw.request.headers.find((h) => h.value === value && h.name.toLowerCase() !== "cookie")?.name;
-        if (sendAs) break;
-      }
-      if (sendAs) companionTokens.push({ name, purpose: "csrf", issuedIn: { location: "cookie", name }, sendAs: { location: "header", name: sendAs }, appliesTo: "state-changing" });
-    }
+    const companionTokens = inferCompanionTokens(items);
     const names = sessionCookies.map(([name]) => name);
     schemes.push({
       $schema: schemaUrl("core/auth-scheme.json"),
       id: newId("authScheme"),
       applicationRef: appId,
       name: `Session cookie ${names.join(", ")}`,
-      description: `Inferred from imported traffic: ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} set by the server and sent back on later requests.${companionTokens.length ? ` ${companionTokens.map((t) => `${t.name} is echoed in ${t.sendAs.name}`).join("; ")}.` : ""}`,
+      description: `Inferred from imported traffic: ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} set by the server and sent back on later requests.${companionTokens.length ? ` ${companionTokens.map((t) => (t.issuedIn?.location === "cookie" ? `${t.name} is echoed in ${t.sendAs.name}` : `${t.name} comes from a page and is sent back in the ${t.sendAs.location}`)).join("; ")}.` : ""}`,
       type: "session-cookie",
-      sessionIdentifiers: sessionCookies.map(([name, info]) => ({ location: "cookie" as const, name, rotation: info.rotatedMidSession ? ("per-response" as const) : ("on-login" as const) })),
+      sessionIdentifiers: sessionCookies.map(([name, info]) => ({ location: "cookie" as const, name, rotation: info.rotatedMidSession ? ("per-response" as const) : ("on-login" as const), ...cookieAttributes(items, name) })),
       ...(companionTokens.length ? { companionTokens } : {}),
       ...unauthenticated,
       provenance: provenance(source, sourceRef, [sessionCookies[0]![1].evidence], 0.6),

@@ -9,6 +9,7 @@ import {
   importOpenApiIntoStore,
   parseOpenApi,
   readCapture,
+  readContext,
   type ImportFormat,
   type ImportReport,
   type OpenApiReport,
@@ -22,6 +23,9 @@ export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [option
       --out <folder>                      Write to an application folder instead of a store
       --pending                           Queue the changeset for review instead of applying it
       --keep-static                       Also import images, fonts, stylesheets, scripts and media
+      --state <name>                      The State that sent every request. Without it, a file beside a HAR named
+                                          <file without .har>.context.jsonl gives the State of each entry, and
+                                          otherwise the session values do.
       --name <name>                       Application name when the import creates it
       --actor <name> --message <text>     Recorded with the changeset (default actor: the user name)
   wasms import openapi <file> --app <slug> [options]
@@ -30,7 +34,7 @@ export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [option
                                           Takes --store, --out, --pending, --name, --actor and --message, and
       --base-url <url>                    the base URL to use when the spec's servers are relative or missing`;
 
-const VALUED = new Set(["--app", "--store", "--out", "--name", "--actor", "--message", "--base-url"]);
+const VALUED = new Set(["--app", "--store", "--out", "--name", "--actor", "--message", "--base-url", "--state"]);
 const FLAGS = new Set(["--pending", "--keep-static"]);
 
 const plural = (n: number, noun: string) => `${n} ${n === 1 ? noun : noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`}`;
@@ -44,6 +48,7 @@ function printReport(report: ImportReport, log: (s: string) => void): void {
   log(`read ${plural(report.entries, "entry")}: ${report.imported} imported, ${report.skipped.static} static skipped, ${report.skipped.other} other skipped; ${plural(report.exchanges, "exchange")}`);
   log(`created: ${list(report.created)}`);
   log(`updated: ${list(report.updated)}`);
+  if (Object.keys(report.deleted).length) log(`deleted: ${list(report.deleted)}`);
   log(`observations: ${report.observations.created} created, ${report.observations.updated} given new evidence, ${report.observations.unchanged} unchanged`);
   log(`requests by state: ${list(report.byState)}`);
   if (report.unattributed) log(`${plural(report.unattributed, "request")} carried a session no State is known for; see the Unattributed State`);
@@ -101,9 +106,12 @@ export async function importCommand(args: string[], log: (s: string) => void = c
   };
   try {
     const entries = await readCapture(file, common.format);
+    const state = text("--state");
+    const states = state ? entries.map(() => state) : common.format === "har" ? await readContext(file) : undefined;
+    if (states && !state) log("States: from the context file beside the capture");
     const out = text("--out");
     if (out) {
-      const result = await importIntoFolder(resolve(out), entries, { ...common, ...(slug && { slug }) });
+      const result = await importIntoFolder(resolve(out), entries, { ...common, ...(states && { states }), ...(slug && { slug }) });
       printReport(result.report, log);
       log(result.written.length ? `wrote ${plural(result.written.length, "file")} to ${out}` : `${out} already holds everything in ${file}`);
       return 0;
@@ -111,7 +119,7 @@ export async function importCommand(args: string[], log: (s: string) => void = c
     const dir = resolve(text("--store") ?? process.env.WASMS_STORE ?? ".wasms/store");
     const store = await SqliteStore.open(dir, { create: true });
     try {
-      const result = await importIntoStore(store, slug!, entries, { ...common, pending: flags.has("--pending") });
+      const result = await importIntoStore(store, slug!, entries, { ...common, ...(states && { states }), pending: flags.has("--pending") });
       printReport(result.report, log);
       const c = result.changeset;
       if (!c) log(`${slug} already holds everything in ${file}`);
@@ -144,8 +152,8 @@ function printOpenApiReport(report: OpenApiReport, log: (s: string) => void): vo
 
 async function importOpenApi(file: string, flags: Map<string, string | true>, log: (s: string) => void): Promise<number> {
   const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
-  if (flags.has("--keep-static")) {
-    log("--keep-static applies to traffic imports only.");
+  if (flags.has("--keep-static") || text("--state")) {
+    log("--keep-static and --state apply to traffic imports only.");
     return 2;
   }
   const slug = text("--app");

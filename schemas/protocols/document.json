@@ -40,6 +40,34 @@
     "responseContentType": {
       "$ref": "../primitives/mime-type.json"
     },
+    "discriminator": {
+      "type": "object",
+      "description": "Extra signature component for requests that share method, path and navigation kind, e.g. a form that sends _method=delete with POST, or POST /index.php?action=save.",
+      "properties": {
+        "in": {
+          "type": "string",
+          "enum": [
+            "query",
+            "header",
+            "body"
+          ]
+        },
+        "nameOrPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "in",
+        "nameOrPath",
+        "value"
+      ],
+      "additionalProperties": false
+    },
     "route": {
       "type": "string",
       "minLength": 1,

@@ -1,5 +1,7 @@
 # `@wasms/rest-transformer`
 
+> Nothing in this repository uses this package any more. The explorer's Composer builds its requests with [`@wasms/materialize`](../materialize/README.md), which also covers GraphQL, SOAP and discriminators.
+
 Builds a structured and copyable raw HTTP/1.1 request from a WASMS 0.6 `rest` or `document` Interaction, a State, and an optional Observation.
 
 **Safe by design:** It never sends network traffic, never runs Workflows, and never resolves secrets—any value it cannot resolve stays visible as a placeholder and is returned in `unresolved`.

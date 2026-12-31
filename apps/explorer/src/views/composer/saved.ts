@@ -1,4 +1,4 @@
-import type { JsonValue } from "@wasms/rest-transformer";
+import type { JsonValue } from "@wasms/core";
 import { createStore } from "zustand/vanilla";
 import { notify } from "../../actions/notice";
 import { remoteCompose } from "../../shell/popout";

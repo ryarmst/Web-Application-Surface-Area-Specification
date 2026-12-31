@@ -1,4 +1,4 @@
-import { Graph, validateDocument, type Engagement, type Exchange, type ScopeRule, type Technology, type WasmsDocument } from "@wasms/core";
+import { Graph, newId, validateDocument, type Engagement, type Exchange, type ScopeRule, type Technology, type WasmsDocument } from "@wasms/core";
 import { IDBFactory } from "fake-indexeddb";
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
@@ -183,6 +183,34 @@ describe("quick capture", () => {
     expect(m.interaction?.id).toBe(GET_ORDER);
     expect(m.pathValues).toEqual({ orderId: "7c9e6679" });
     expect(matchCapture(graph, { method: "GET", url: "https://elsewhere.test/" }).targetScope).toBeUndefined();
+  });
+
+  it("tells an edit form from a delete button at one address", () => {
+    const form = (method: string) => parseCurl(`curl 'https://api.acme-store.test/orders/42' --data-raw '_method=${method}'`);
+    const doc = scaffoldInteraction(graph, matchCapture(graph, form("delete")).interfaces[0]!.id, form("delete"), "/orders/42");
+    expect(doc).toMatchObject({ name: "POST /orders/{orderId} (_method=delete)", safety: "destructive", representation: { discriminator: { in: "body", nameOrPath: "_method", value: "delete" } } });
+    const more = new Graph([...graph.all(), doc as unknown as WasmsDocument]);
+    expect(matchCapture(more, form("delete")).interaction?.id).toBe(doc.id);
+    expect(matchCapture(more, form("patch")).interaction?.id).not.toBe(doc.id);
+    // One without a discriminator is another request, also when nothing else fits.
+    const plain = { ...structuredClone(doc), id: newId("interaction"), representation: { method: "POST", path: "/orders/{orderId}" } };
+    const only = new Graph([...graph.all(), plain as unknown as WasmsDocument]);
+    expect(matchCapture(only, form("delete")).interaction).toBeUndefined();
+    expect(matchCapture(only, parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw 'note=x'")).interaction?.id).toBe(plain.id);
+  });
+
+  it("matches a draft whose discriminator is not filled in yet as if it had none", () => {
+    const note = parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw 'note=x'");
+    const base = scaffoldInteraction(graph, matchCapture(graph, note).interfaces[0]!.id, note, "/orders/42");
+    for (const discriminator of [{ in: "body" }, { in: "header", nameOrPath: "X-Action" }, { nameOrPath: "a", value: "b" }]) {
+      const draft = { ...structuredClone(base), representation: { method: "POST", path: "/orders/{orderId}", discriminator } };
+      const drafts = new Graph([...graph.all(), draft as unknown as WasmsDocument]);
+      expect(matchCapture(drafts, note).interaction?.id).toBe(base.id);
+      expect(matchCapture(drafts, parseCurl("curl 'https://api.acme-store.test/orders/42' --data-raw '_method=delete'")).interaction).toBeUndefined();
+      // A finished Interaction at the same address wins, also when it comes later.
+      const plain = { ...structuredClone(base), id: newId("interaction"), representation: { method: "POST", path: "/orders/{orderId}" } };
+      for (const two of [[draft, plain], [plain, draft]]) expect(matchCapture(new Graph([...graph.all(), ...two] as unknown as WasmsDocument[]), note).interaction?.id).toBe(plain.id);
+    }
   });
 
   it("scaffolds an Interaction with path, query and body parameters", () => {

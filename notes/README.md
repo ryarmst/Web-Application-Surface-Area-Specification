@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-28.
+Last updated: 2026-12-31.
 
 ## Where things stand
 
@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer | `m6-l2-write` | Claude | Done, waiting to be committed and merged |
+| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer | `m6-l2-write` | Claude | Done, not reviewed or merged |
 
 ## Files
 

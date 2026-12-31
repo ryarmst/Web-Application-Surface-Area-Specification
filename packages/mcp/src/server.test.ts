@@ -165,6 +165,18 @@ describe("answers", () => {
     expect(matrix(app, { limit: 2 })).toContain("6 more; continue with offset 2.");
   });
 
+  it("says when a value that an Observation names is not in the model", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const i = g.get("int_01M8QEDC0W000000000000000W") as Interaction;
+      (i.representation as { parameters: object[] }).parameters.push({ name: "note", in: "query" });
+      i.observations![0]!.inputs!.push({ parameter: "note", variable: "gone" });
+    });
+    const text = renderRequest(app, { interaction: "Get order", observation: "Owner" });
+    expect(text).toContain("?note=${note} HTTP/1.1");
+    expect(text).toContain("- note (query): Variable gone is not declared on the Observation.");
+    expect(text).not.toContain("Left out");
+  });
+
   it("filters by method, tag and verification", async () => {
     const app = await edited("simple-spa", (g) => {
       const i = g.get("int_01M8QEDC0W000000000000000W") as Interaction;
@@ -332,6 +344,19 @@ describe("what an answer must not leave out", () => {
     // The token goes with requests that change something.
     expect(read).not.toContain("X-XSRF");
     expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).toContain("- X-XSRF (header): the anti-CSRF token from the cookie XSRF of the same session");
+    const scheme = app.graph.authSchemes[0] as AuthScheme;
+    scheme.companionTokens![0]!.alsoAcceptedAs = [{ location: "body", name: "_csrf" }];
+    scheme.csrf = { defenses: ["double-submit-cookie", "custom-header"], requiredHeaders: [{ name: "X-Requested-With", value: "XMLHttpRequest" }] };
+    const write = renderRequest(app, { interaction: "Create order", state: "Customer A" });
+    expect(write).toContain("of the same session, or as body _csrf");
+    expect(write).toContain('- X-Requested-With (header): "XMLHttpRequest", which the application requires against CSRF');
+    scheme.csrf.exemptInteractionRefs = app.graph.interactions.map((i) => i.id);
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).not.toMatch(/X-XSRF|X-Requested-With/);
+    // A token without a purpose counts as one against CSRF, as in WASMS-A016.
+    delete scheme.companionTokens![0]!.purpose;
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).not.toContain("X-XSRF");
+    scheme.csrf.exemptInteractionRefs = [];
+    expect(renderRequest(app, { interaction: "Create order", state: "Customer A" })).toContain("- X-XSRF (header): the anti-CSRF token");
     expect(renderRequest(app, { interaction: "Get order", state: "Customer B" })).not.toContain("NOT signed in");
     expect(renderRequest(app, { interaction: "Home page", state: "Anonymous" })).not.toContain("Authentication");
   });

@@ -19,6 +19,7 @@ npx wasms import har capture.har --out models/shop      # write an application f
 | --- | --- |
 | `--pending` | Queue the changeset instead of applying it (store only). |
 | `--keep-static` | Also import images, fonts, stylesheets, scripts and media, which are skipped by default. |
+| `--state <name>` | The State that sent every request in the file. |
 | `--name <name>` | Application name when the import creates the application (default: the `--app` slug, or for `--out` the folder name; the description records the host). |
 | `--actor <name>`, `--message <text>` | Recorded on the changeset. The default actor is the user name. |
 
@@ -30,12 +31,28 @@ The command prints what it read and changed, including how many requests went to
 
 **Target Scopes and Interfaces.** Requests are grouped by origin and base path. A first path segment such as `api`, `rest`, `graphql` or `v2` (and `api/v1`) starts a base path, and requests under it go to a `rest` Interface on a Target Scope for that base URL. Outside a base path, `GET` and `POST` requests that are not JSON or XML go to a `document` Interface (pages), and the rest to a `rest` Interface. An existing Target Scope whose `baseUrl` covers a request is used instead of a new one.
 
-**Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. New Interactions get a `safety` guessed from the method.
+**Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. A template made that way takes no plain word for an id (`/issues/gantt` is not an issue), unless the server answers 400, 404, 410 or 422. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. New Interactions get a `safety` guessed from the method.
+
+A `POST` that asks for another method, in a field or query parameter `_method` or a header such as `X-HTTP-Method-Override`, gets a `discriminator` with it, and the `safety` of the method it asks for. An edit form and a delete button at one address thus become two Interactions. An Interaction in the model that has any other discriminator, such as `grant_type`, matches the requests that carry its value. One without a discriminator, from an import before 2026-12-29, stays as it is and may mix both.
+
+**Words that name a thing.** `/projects/shop/issues` and `/projects/vault/issues` are one Interaction with the parameter `projectId`, but neither path shows that `shop` is a value. The importer finds out from the pages below:
+
+| | |
+| --- | --- |
+| Two words are values when | They follow the same segment and share at least three names below them, such as `issues` and `wiki`, and at least half of the names of the word that has fewer. If the segment before them is no plural (`admin`, `settings`), five. |
+| Another word joins them when | Half of the names below it are below them too. |
+| Never values | Names that any collection has (`new`, `edit`, `search`), stand-ins (`me`, `current`) and versions (`v2`). They do not count as shared names either. |
+| Each value has | Its own Observation per State, disposition and status, with the word as an Input and in the name. So the model shows that Rita reads one project and is refused another. |
+
+The words are kept on the Target Scope, under `extensions["x-wasms-import"].pathWords`. The evidence often comes with a later capture. The import then gives the Interactions of earlier ones the parameter, and combines those that become the same: one stays, the others are deleted, and references to them follow. Interactions that somebody has edited or verified stay as they are. The report names the words, so check them there.
+
+Not found: words with fewer pages in common (wiki pages, say), words directly below the base URL, and values with a file extension (`/issues/12.atom`).
 
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
 - a `session-cookie` scheme for cookies that a response sets and later requests send back, if they are HttpOnly or named like a session (`sid`, `session`, `auth`, `token`). `rotation` is `per-response` when a response replaces the value mid-session, otherwise `on-login`;
-- `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`);
+- the cookie's attributes (`SameSite`, `Secure`, `HttpOnly`, `Domain`, `Path`);
+- `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`), and for values that a page held in a hidden field or a `meta` element and an accepted request sent back in a field or header. A scheme that an earlier import inferred and nobody has verified gets them from a later capture as well;
 - `bearer-token` and `basic` schemes for those `Authorization` headers;
 - `unauthenticatedSignature: $statusCode == 401` when any response is a 401.
 
@@ -43,8 +60,25 @@ The command prints what it read and changed, including how many requests went to
 
 - a request with no session value is **Anonymous**;
 - a successful sign-in (a body with a user field such as `email` or `username` and a password field, or HTTP Basic) makes the session values its response issues belong to that user, who gets a Principal and a State named after them;
-- a value a response issues on any other request (session rotation) belongs to whoever sent that request;
+- a sign-in is refused when the answer, or the page that it redirects to, asks for the password again, or when the redirect ends at a sign-in page. It makes nobody a user. A refusal in another form, such as a JSON body with an error and a new session cookie, is not recognised;
+- a value a response issues on any other request (session rotation) belongs to whoever sent that request, except on a sign-out. That is a request to an address such as `/logout` or `/users/sign_out` that clears the session cookie or replaces its value. A page that only asks whether to sign out does not count;
 - a value that matches nothing goes to an **Unattributed** State, for a person to sort out. That includes a session given to a visitor without one: if the visitor signs in in a way the importer does not recognise (single sign-on, say), its later requests must not count as Anonymous. When a recognised sign-in is sent with such a session, the requests before it are Anonymous.
+
+**States named by the recording.** Session values cannot tell a visitor's session from that of a user whose sign-in was not captured. A tool that records each State apart knows more. It can write a file beside the capture, named like it with `.context.jsonl` in place of `.har`, with one JSON object per line:
+
+```json
+{"entry": 0, "state": "Anonymous"}
+```
+
+`entry` is the index of the HAR entry, and other members are ignored. The import finds the file by itself. `--state <name>` does the same for a whole file from any tool. With a name:
+
+- the request belongs to the State of that name, which is created when the model has none. If its session belongs to a State that an earlier import named after its user, that State is used, unless someone else signs in later in the recording;
+- requests before the State's first recognised sign-in still count as Anonymous when they carried no session, or one that the recording shows being given to a visitor. One from before the recording may be signed in already, so its requests stay with the State;
+- the user who signs in becomes the State's Principal. If the State already belongs to another user and the model knows the one who signs in, the requests after that sign-in go to the State of the user who signed in, and the report says so. Requests with a session that is known to be another user's go to that user as well;
+- requests after a sign-out are Anonymous until the next sign-in, or until a request that may be one without a user name (single sign-on, say), from which the name counts again;
+- a State keeps its requests when the sign-in is refused, and when the model does not know the name, which may be another name of the same user. The report lists these sign-ins;
+- `Anonymous`, `Unauthenticated`, `Logged out`, `Guest` and `Public` mean that nobody was signed in, unless the model has a State of that name with an account. Only the whole name counts, so `Public API user` is a State of its own;
+- `Anonymous` covers requests with a session of a visitor. If a sign-in was seen with that session, it belongs to that user.
 
 The hashes attributed to a State are kept on it, under `extensions["x-wasms-import"].sessionHashes`, so a later capture without the sign-in (a Burp history of the same session, say) is still attributed. A hash is kept on one State: when another user signs in with the same session, it moves to theirs.
 
@@ -56,19 +90,20 @@ The hashes attributed to a State are kept on it, under `extensions["x-wasms-impo
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { importIntoStore, parseHar, planImport } from "@wasms/import";
+import { importIntoStore, parseHar, planImport, readContext } from "@wasms/import";
 import { SqliteStore } from "@wasms/store";
 
 const store = await SqliteStore.open(".wasms/store", { create: true });
 const entries = parseHar(await readFile("capture.har", "utf8"));
-const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice" });
+const states = await readContext("capture.har"); // undefined without a context file
+const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice", ...(states && { states }) });
 ```
 
 `planImport(documents, entries, options)` does the work without touching a store or the disk. It returns the documents to write (new and changed, in full), the exchanges to store and a report, so other callers (the MCP server, the Burp extension) can apply the plan their own way. `importIntoFolder` applies it to an application folder. `parseBurpXml` reads a Burp XML export (base64 or plain items, chunked and gzip, deflate or br bodies) into HAR entries. A body that would decompress to more than 64 MiB is kept compressed.
 
 ## Limits
 
-- The importer recognises REST and page traffic only. GraphQL, SOAP and JSON-RPC requests become `rest` Interactions without a discriminator, and WebSocket messages are not read (HAR 1.2 has no place for them).
+- The importer recognises REST and page traffic only. GraphQL, SOAP and JSON-RPC requests become `rest` Interactions that are not told apart by operation, and WebSocket messages are not read (HAR 1.2 has no place for them).
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.
@@ -81,7 +116,7 @@ npx wasms import openapi api.json --app shop --base-url https://shop.test/api   
 npx wasms export openapi --app shop --out shop.openapi.yaml  # or a folder: wasms export openapi models/shop
 ```
 
-`wasms import openapi` takes `--store`, `--out`, `--pending`, `--name`, `--actor` and `--message` as the traffic importers do. `planOpenApi(documents, spec, options)` is pure, like `planImport`. `importOpenApiIntoStore` and `importOpenApiIntoFolder` apply it, and `parseOpenApi` reads the file.
+`wasms import openapi` takes `--store`, `--out`, `--pending`, `--name`, `--actor` and `--message` as the traffic importers do. `planOpenApi(documents, spec, options)` is pure, like `planImport`. `importOpenApiIntoStore` and `importOpenApiIntoFolder` apply it, and `parseOpenApi` reads the file. When an import (of traffic too) or `wasms verify` changes a folder, every document ends up in the file named by its id, and a file with another name is removed once its document is written.
 
 **What an import produces.** Everything is written with `origin: documented` and `verified: false`.
 

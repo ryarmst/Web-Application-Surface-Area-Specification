@@ -1,6 +1,7 @@
 // Interaction signatures (docs/protocols.md#interaction-identity): the canonical
 // key that decides whether two requests are the same Interaction.
 import type {
+  Discriminator,
   DocumentRepresentation,
   GraphqlRepresentation,
   Interaction,
@@ -29,6 +30,14 @@ export function normalizePathTemplate(path: string): string {
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
 
+/** Whether a discriminator says what to look for. That of a draft may not yet, or may hold anything. */
+export const isCompleteDiscriminator = (d: unknown): d is Discriminator => {
+  const { in: place, nameOrPath, value } = (d ?? {}) as Record<string, unknown>;
+  return (place === "query" || place === "header" || place === "body") && typeof nameOrPath === "string" && !!nameOrPath && typeof value === "string" && !!value;
+};
+
+const discriminatorPart = (d: Discriminator | undefined) => (isCompleteDiscriminator(d) ? [`${d.in}:${d.nameOrPath}=${d.value}`] : []);
+
 function restSignature(rep: RestRepresentation): string {
   // A request has a body when a body parameter is modelled, or when a content type
   // is recorded for a method that can carry one (a draft imported before its body
@@ -37,8 +46,7 @@ function restSignature(rep: RestRepresentation): string {
     (rep.parameters ?? []).some((p) => p.in === "body") || (!!rep.requestContentType && !BODYLESS_METHODS.has(rep.method.toUpperCase()));
   const parts = ["rest", rep.method.toUpperCase(), normalizePathTemplate(rep.path)];
   if (hasBody) parts.push(normalizeContentType(rep.requestContentType) ?? "");
-  if (rep.discriminator) parts.push(`${rep.discriminator.in}:${rep.discriminator.nameOrPath}=${rep.discriminator.value}`);
-  return parts.join(" ");
+  return [...parts, ...discriminatorPart(rep.discriminator)].join(" ");
 }
 
 export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation">): string {
@@ -48,7 +56,7 @@ export function interactionSignature(interaction: Pick<Interaction, "protocol" |
       return restSignature(rep as RestRepresentation);
     case "document": {
       const d = rep as DocumentRepresentation;
-      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind].join(" ");
+      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind, ...discriminatorPart(d.discriminator)].join(" ");
     }
     case "graphql": {
       const g = rep as GraphqlRepresentation;
@@ -60,7 +68,7 @@ export function interactionSignature(interaction: Pick<Interaction, "protocol" |
     }
     case "websocket": {
       const w = rep as WebsocketRepresentation;
-      const disc = w.discriminator ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
+      const disc = w.discriminator?.bodyPath && w.discriminator.value ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
       return ["websocket", normalizePathTemplate(w.path), w.direction, w.messageName, disc].join(" ").trim();
     }
     default:
@@ -82,7 +90,7 @@ export function canonicalJson(value: unknown): string {
 export interface InferredSegment {
   /** Parameter name for a variable segment, e.g. userId. */
   name: string;
-  kind: "integer" | "uuid" | "ulid" | "hex" | "token" | "email";
+  kind: "integer" | "uuid" | "ulid" | "hex" | "token" | "email" | "word";
   value: string;
 }
 
@@ -138,17 +146,20 @@ function camel(word: string): string {
 /**
  * Infer a path template from a concrete path: /users/123/orders/9f3c… ->
  * /users/{userId}/orders/{orderId}. Names come from the preceding segment.
+ * `words` are the indexes of segments that are values although they look like words.
  */
-export function inferPathTemplate(path: string): { template: string; parameters: InferredSegment[] } {
+export function inferPathTemplate(path: string, words: Iterable<number> = []): { template: string; parameters: InferredSegment[] } {
   const segments = path.split("?")[0]!.split("/");
   const parameters: InferredSegment[] = [];
   const used = new Set<string>();
+  const values = new Set(words);
+  const kindAt = (i: number) => segmentKind(segments[i]!) ?? (values.has(i) ? "word" : undefined);
   const out = segments.map((seg, i) => {
     if (!seg) return seg;
-    const kind = segmentKind(seg);
+    const kind = kindAt(i);
     if (!kind) return seg;
     const prev = segments[i - 1];
-    let base = prev && !segmentKind(prev) ? `${camel(singular(prev))}Id` : "id";
+    let base = prev && !kindAt(i - 1) ? `${camel(singular(prev))}Id` : "id";
     let name = base;
     for (let n = 2; used.has(name); n++) name = `${base}${n}`;
     used.add(name);

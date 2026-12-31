@@ -87,7 +87,7 @@ test.describe("E1 core workbench", () => {
     const menu = page.getByRole("menu", { name: "Actions for Log in" });
     await expect(menu.getByRole("menuitem")).toContainText(["Inspect", "Send to Composer", "Copy as cURL", "Focus in graph"]);
     await menu.getByRole("menuitem", { name: "Copy as cURL" }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl -X POST 'https:\/\/api\.acme-store\.test\/auth\/login'/);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl [^]*-X 'POST'[^]*--url 'https:\/\/api\.acme-store\.test\/auth\/login'$/);
 
     await page.getByRole("searchbox", { name: "Filter objects" }).fill("log in");
     await page.locator(`[data-pane="explorer"] [role=treeitem]`, { hasText: "Log in" }).click({ button: "right" });

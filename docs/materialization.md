@@ -8,9 +8,9 @@ The template is engine-neutral. WASMS does not produce an engine's job format, s
 node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
 ```
 
-In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used.
+In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used. `placeholder` changes how values that are not known yet are written.
 
-`toRawRequest(template)` writes a template as a raw HTTP request and `toCurl(template)` as a curl command, both for a person to send. Values not known yet stay as placeholders, and `openSlots(template)` lists them. The raw request has no `Content-Length`, because filling in a placeholder changes it. Both leave out a URL fragment, which is never sent, and write a line break in a header or the URL as a space, so that a value cannot start a header of its own.
+`toRawRequest(template)` writes a template as a raw HTTP request and `toCurl(template)` as a curl command, both for a person to send. Values not known yet stay as placeholders, and `openSlots(template)` lists them. The raw request has no `Content-Length`, because filling in a placeholder changes it. The explorer's Composer is built on these functions. Both leave out a URL fragment, which is never sent, and write a line break in a header or the URL as a space, so that a value cannot start a header of its own.
 
 ---
 
@@ -83,9 +83,9 @@ This is the template for "Customer B reads Alice's order" in the simple-spa exam
 | --- | --- |
 | `format` | `wasms-request-template/1`. A change that would break a reader gets a new number. |
 | `source` | What the template was built from, and the Interaction's `safety`. |
-| `request` | Method, absolute URL, headers and body with every known base value filled in. A value not known yet appears as a placeholder: the expression text for expressions and session values, otherwise `${parameter}`. Placeholders are not percent-encoded. |
+| `request` | Method, absolute URL, headers and body with every known base value filled in. A value not known yet appears as a placeholder: the expression text for expressions and session values, otherwise `${parameter}`. Placeholders are not percent-encoded. An expression of which `scope` resolves only a part appears with that part filled in. |
 | `slots` | One entry per value (below). |
-| `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
+| `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, `csrf` (how a request without the token is refused), the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
 | `diagnostics` | Problems found while building the template, such as a parameter that matches nothing. |
 
 ---
@@ -126,7 +126,11 @@ A GraphQL variable whose Shape is base64-encoded is located like this:
 
 To insert a payload, a runner follows the steps inward to the value, replaces it, and re-encodes outward. A runner that cannot follow a step should not use the slot.
 
+A `repeatable` parameter in the query, a URL-encoded form or a multipart form has one slot. When its value is a list, the parameter is written once for each element.
+
 Structured Shapes (JSON objects and arrays, forms, XML elements, JWT claims) are expanded into child slots, so each member can be tested on its own.
+
+A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter when nothing else gives that a value. Without such a parameter it gets a slot of its own, with origin `parameter`. A body that is one value is left alone, and a `discriminator-not-applied` diagnostic says what it must hold. The body of a `document` without `requestContentType` is written as a form, and that of `rest` as JSON.
 
 ### Values
 
@@ -139,7 +143,7 @@ Structured Shapes (JSON objects and arrays, forms, XML elements, JWT claims) are
 | `computed` | A [computed function](expressions.md#computed-values-computed) the runner evaluates per request. `afterInsertion: true` means an argument reads `$request`, such as an HMAC over the body, so the value must be computed after any payload is inserted. |
 | `generated`, `external`, `fuzz` | Generated at run time, supplied by a person, or an insertion point named in the spec. |
 | `in-document` | Already written in the request, such as a GraphQL inline argument. |
-| `missing` | No value is known. A required parameter appears as a placeholder. |
+| `missing` | No value is known. A required parameter appears as a placeholder. So does an input whose source leads nowhere, such as an undeclared variable or a `roleRelative` value that no Principal owns; `reason` says why. |
 
 Secrets are never resolved during materialization: `$secrets.…` stays in `needs` for the runner to resolve at run time.
 

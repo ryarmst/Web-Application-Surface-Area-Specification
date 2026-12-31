@@ -4,8 +4,8 @@
 import { evaluateCriteria } from "./criteria.js";
 import { scopeFromExchange } from "./evidence.js";
 import type { Graph } from "./graph.js";
-import { inferPathTemplate, normalizeContentType, safeDecode } from "./signature.js";
-import type { Criterion, Disposition, HarEntry, HarHeader, HttpParameter, Input, Interaction, Interface, JsonValue, Safety, Shape } from "./types.js";
+import { inferPathTemplate, isCompleteDiscriminator, normalizeContentType, safeDecode } from "./signature.js";
+import type { Criterion, Discriminator, Disposition, HarEntry, HarHeader, HttpParameter, Input, Interaction, Interface, JsonValue, Safety, Shape } from "./types.js";
 
 /** The parts of a request that matching and scaffolding read. */
 export interface CapturedRequest {
@@ -50,7 +50,8 @@ export function matchPathTemplate(template: string, path: string): { values: Rec
 /**
  * The Interaction on the given Interfaces whose method and path template fit a
  * request. When several templates fit, the one with the most literal text wins
- * (`/orders/mine` over `/orders/{orderId}`).
+ * (`/orders/mine` over `/orders/{orderId}`), and then one with a discriminator over one without. A draft whose
+ * discriminator is not filled in yet comes last.
  */
 export function findInteraction(
   graph: Graph,
@@ -62,11 +63,13 @@ export function findInteraction(
   let best: { interaction: Interaction; values: Record<string, string>; literals: number } | undefined;
   for (const iface of interfaces) {
     for (const interaction of graph.interactionsOf(iface.id)) {
-      const rep = interaction.representation as unknown as { method?: string; path?: string };
+      const rep = interaction.representation as unknown as { method?: string; path?: string; discriminator?: unknown };
       if (!rep.path || (rep.method ?? "GET").toUpperCase() !== method.toUpperCase() || !accept(interaction)) continue;
       const m = matchPathTemplate(rep.path, path);
-      if (!m || (best && best.literals >= m.literals)) continue;
-      best = { interaction, values: m.values, literals: m.literals };
+      if (!m) continue;
+      const literals = m.literals + (!rep.discriminator ? 0 : isCompleteDiscriminator(rep.discriminator) ? 0.5 : -0.5);
+      if (best && best.literals >= literals) continue;
+      best = { interaction, values: m.values, literals };
     }
   }
   return best && { interaction: best.interaction, values: best.values };
@@ -134,6 +137,37 @@ interface MultipartPart {
   value: string;
 }
 
+const OVERRIDE_HEADERS = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"];
+const OVERRIDDEN = /^(PUT|PATCH|DELETE)$/i;
+
+/** The value a request carries where a discriminator looks for it. */
+function discriminatorValue(request: CapturedRequest, d: Pick<Discriminator, "in" | "nameOrPath">): string | undefined {
+  const bodyPath = d.in === "body" && !d.nameOrPath.startsWith("/") && jsonBody(request) ? pointerFor(d.nameOrPath) : d.nameOrPath;
+  const value = requestInputs([{ name: d.nameOrPath, in: d.in, bodyPath }], "", request, "")[0]?.literal;
+  return value === undefined || typeof value === "object" ? undefined : String(value);
+}
+
+/** Whether a request carries what a discriminator names. The names of HTTP methods may differ in case. */
+export function carriesDiscriminator(request: CapturedRequest, d: Partial<Discriminator>): boolean {
+  if (!isCompleteDiscriminator(d)) return false;
+  const value = discriminatorValue(request, d);
+  return value === d.value || (OVERRIDDEN.test(d.value) && value?.toLowerCase() === d.value.toLowerCase());
+}
+
+/**
+ * The method a POST asks the server to use in its place, as a discriminator. HTML forms can only send
+ * GET and POST, so frameworks such as Rails and Laravel read the field `_method`, and others a header.
+ */
+export function methodOverride(request: CapturedRequest): Discriminator | undefined {
+  if (request.method.toUpperCase() !== "POST") return undefined;
+  const places: Array<Pick<Discriminator, "in" | "nameOrPath">> = [{ in: "body", nameOrPath: "_method" }, { in: "query", nameOrPath: "_method" }, ...OVERRIDE_HEADERS.map((h) => ({ in: "header" as const, nameOrPath: h }))];
+  for (const place of places) {
+    const value = discriminatorValue(request, place);
+    if (value && OVERRIDDEN.test(value)) return { ...place, value };
+  }
+  return undefined;
+}
+
 /** The named parts of a multipart/form-data body. File contents are kept as text, as HAR records them. */
 export function multipartParts(request: CapturedRequest): MultipartPart[] | undefined {
   const type = headerValue(request.headers, "content-type") ?? "";
@@ -163,15 +197,16 @@ const pointerFor = (key: string) => `/${key.replace(/~/g, "~0").replace(/\//g, "
  * The path template (from `inferPathTemplate`) and parameters of a request, with
  * inline Shapes, for the path, query string, non-standard headers and top-level
  * JSON or form body members. `path` is relative to the Target Scope's base URL.
+ * `words` are the indexes of its segments that are values although they look like words.
  */
 export function requestParameters(
   request: CapturedRequest,
   path: string,
-  options: { ignoreHeaders?: Iterable<string> } = {},
+  options: { ignoreHeaders?: Iterable<string>; words?: Iterable<number> } = {},
 ): { template: string; parameters: HttpParameter[]; requestContentType?: string } {
   const url = new URL(request.url);
   const ignored = new Set([...(options.ignoreHeaders ?? [])].map((h) => h.toLowerCase()));
-  const { template, parameters: segments } = inferPathTemplate(path);
+  const { template, parameters: segments } = inferPathTemplate(path, options.words);
   const parameters: HttpParameter[] = [];
   for (const s of segments) parameters.push({ name: s.name, in: "path", presence: "required", shape: inferShape(s.value) });
   for (const name of new Set(url.searchParams.keys())) parameters.push({ name, in: "query", shape: inferShape(url.searchParams.get(name)) });

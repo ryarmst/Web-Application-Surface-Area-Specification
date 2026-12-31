@@ -195,6 +195,17 @@ The `document` protocol models browser-level HTML traffic: page loads, redirects
 
 - `navigationKind` is `page`, `redirect`, `form-post`, or `callback`.
 - `route` records the client-side SPA route when it differs from the server `path`.
+- **Forms and links that ask for another method:** an HTML form can only send `GET` and `POST`. Frameworks such as Rails and Laravel therefore read the method from a field `_method`, and a link such as `<a data-method="delete" href="/issues/5">` is turned into such a form by a script. Editing and deleting are then both `POST /issues/{id}`. No Interface type of its own is needed: `method` stays what is sent, and a `discriminator`, as for `rest`, keeps the two apart:
+  ```json
+  {
+    "method": "POST",
+    "path": "/issues/{issueId}",
+    "navigationKind": "form-post",
+    "requestContentType": "application/x-www-form-urlencoded",
+    "discriminator": { "in": "body", "nameOrPath": "_method", "value": "delete" }
+  }
+  ```
+  Set `safety` by what the request does, here `destructive`. The same goes for applications with one address for everything, such as `POST /index.php?action=save`.
 
 A `document` **Interface** may also carry a **`client` block** summarizing client-side attack surface:
 
@@ -220,7 +231,7 @@ When importing proxy history or merging models, tools need a deterministic rule 
 | `rest` | Method + normalized path template (`/users/{}`) + request content type *(body requests only: a body parameter is modelled, or `requestContentType` is set on a method other than GET, HEAD, OPTIONS, or TRACE)* + optional `discriminator` |
 | `graphql` | Path + `operationType` + (`operationName` or `documentHash`) |
 | `soap` | Path + `soapAction` + `{namespace}operation` |
-| `document` | Method + normalized path template + `navigationKind` |
+| `document` | Method + normalized path template + `navigationKind` + optional `discriminator` |
 | `websocket` | Path + `direction` + `messageName` + optional `discriminator` |
 
 Normalization rules:
@@ -237,6 +248,8 @@ When turning raw URLs into templates, `inferPathTemplate()` turns a path segment
 /users/1001/orders/3f2b8c1e-1d2a-4c5b-9e8f-0a1b2c3d4e5f
   →  /users/{userId}/orders/{orderId}
 ```
+
+One path cannot show that a word names a thing, as in `/projects/shop/issues`. A caller that knows passes the indexes of such segments. `@wasms/import` finds them by comparing the paths of a Target Scope ([README](../packages/import/README.md#what-an-import-produces)).
 
 ---
 

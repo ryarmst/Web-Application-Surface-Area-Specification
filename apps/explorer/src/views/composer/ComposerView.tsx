@@ -1,5 +1,4 @@
-import { expressionsIn, type ExpressionScope, type Graph, type ParsedExpression, type State } from "@wasms/core";
-import type { JsonValue } from "@wasms/rest-transformer";
+import { expressionsIn, type ExpressionScope, type Graph, type JsonValue, type ParsedExpression, type State } from "@wasms/core";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { notify } from "../../actions/notice";
@@ -36,10 +35,8 @@ function setScopeValue(scope: ExpressionScope, e: ParsedExpression, value: strin
 }
 
 /**
- * Builds the raw HTTP request for an Interaction, Observation and State: REST
- * and document Interactions through @wasms/rest-transformer, GraphQL and SOAP
- * through @wasms/materialize (plan 8). Starts with nothing open: objects are saved to its
- * list with "Send to Composer", and the open one is part of the route.
+ * Builds the raw HTTP request for an Interaction, Observation and State through
+ * @wasms/materialize. Starts with nothing open: objects are saved to its list with "Send to Composer", and the open one is part of the route.
  */
 export default function ComposerView({ graph, slug, interactionId, observationId }: { graph: Graph; slug: string; interactionId?: string; observationId?: string }) {
   const route = useRoute();
@@ -217,7 +214,7 @@ export default function ComposerView({ graph, slug, interactionId, observationId
                       </span>
                       <input
                         value={String(values[parameter.name] ?? "")}
-                        placeholder={parameter.required ? "Required unless the Observation supplies it" : "Optional override"}
+                        placeholder={parameter.value !== undefined ? `${parameter.value} (from the Interaction)` : parameter.required ? "Required unless the Observation supplies it" : "Optional override"}
                         onChange={(event) =>
                           setValues((current) => {
                             const next = { ...current };
