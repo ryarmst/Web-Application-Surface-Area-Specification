@@ -51,7 +51,7 @@ Not found: words with fewer pages in common (wiki pages, say), words directly be
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
 - a `session-cookie` scheme for cookies that a response sets and later requests send back, if they are HttpOnly or named like a session (`sid`, `session`, `auth`, `token`). `rotation` is `per-response` when a response replaces the value mid-session, otherwise `on-login`;
-- the cookie's attributes (`SameSite`, `Secure`, `HttpOnly`);
+- the cookie's attributes (`SameSite`, `Secure`, `HttpOnly`, `Domain`, `Path`);
 - `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`), and for values that a page held in a hidden field or a `meta` element and an accepted request sent back in a field or header. A scheme that an earlier import inferred and nobody has verified gets them from a later capture as well;
 - `bearer-token` and `basic` schemes for those `Authorization` headers;
 - `unauthenticatedSignature: $statusCode == 401` when any response is a 401.
@@ -71,8 +71,10 @@ Not found: words with fewer pages in common (wiki pages, say), words directly be
 
 `entry` is the index of the HAR entry, and other members are ignored. The import finds the file by itself. `--state <name>` does the same for a whole file from any tool. With a name:
 
-- the request belongs to the State of that name, which is created when the model has none;
-- requests before the State's first recognised sign-in still count as Anonymous, and the user who signs in becomes its Principal;
+- the request belongs to the State of that name, which is created when the model has none. If its session belongs to a State that an earlier import named after its user, that State is used;
+- requests before the State's first recognised sign-in still count as Anonymous when they carried no session, or one that the recording shows being given to a visitor. One from before the recording may be signed in already, so its requests stay with the State;
+- the user who signs in becomes the State's Principal. If the State already belongs to another user and the model knows the one who signs in, the requests after that sign-in go to the State of the user who signed in, and the report says so. Requests with a session that is known to be another user's go to that user as well;
+- a State keeps its requests when the sign-in is refused (the answer redirects back to the sign-in page), and when the model does not know the name, which may be another name of the same user. The report lists these sign-ins;
 - `Anonymous`, `Unauthenticated`, `Logged out`, `Guest` and `Public` mean that nobody was signed in, unless the model has a State of that name with an account. Only the whole name counts, so `Public API user` is a State of its own;
 - `Anonymous` covers requests with a session of a visitor. If a sign-in was seen with that session, it belongs to that user.
 

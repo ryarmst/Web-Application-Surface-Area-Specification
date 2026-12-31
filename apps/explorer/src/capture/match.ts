@@ -6,6 +6,7 @@ import {
   classifyExchange,
   findInteraction,
   inferShape,
+  isCompleteDiscriminator,
   methodOverride,
   proposeResponseSignature,
   requestInputs,
@@ -68,7 +69,8 @@ export function matchCapture(graph: Graph, request: Pick<ParsedRequest, "method"
   const best = findInteraction(graph, interfaces, request.method, path, (i) => {
     const { discriminator: d } = i.representation as { discriminator?: Partial<Discriminator> };
     // As in the importer: a request that asks for another method is not the plain one at that address.
-    return d?.in ? carriesDiscriminator(full, d as Discriminator) : !override;
+    // A draft's discriminator that is not filled in yet tells nothing apart.
+    return isCompleteDiscriminator(d) ? carriesDiscriminator(full, d) : !override;
   });
   return { targetScope, path, interfaces, interaction: best?.interaction, pathValues: best?.values ?? {} };
 }

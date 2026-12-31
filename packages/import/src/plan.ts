@@ -115,6 +115,8 @@ const API_SEGMENT = /^(api|rest|graphql|services?|rpc|v\d+(\.\d+)?)$/i;
 const USER_FIELD = /^(e-?mail|user(-?name)?|user_name|login|account|principal)$/i;
 const PASSWORD_FIELD = /^(pass(word)?|passwd|pwd|user_?pass(word)?)$/i;
 const SECRET_INPUT = /pass(word|wd)?$|^pwd$|secret|token|otp|mfa|api[-_]?key|signature/i;
+const LOGOUT_PATH = /(log|sign)[-_]?(out|off)(?![a-z])/i;
+const SIGN_IN_PAGE = /(log|sign)[-_]?in(?![a-z])/i;
 const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
 const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
 const CSRF_NAME = /csrf|xsrf/i;
@@ -234,6 +236,14 @@ function basicUser(entry: HarEntry): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Whether the answer to a sign-in sends the browser back to where one signs in, as after a wrong password. */
+function sentBackToSignIn(entry: HarEntry, url: URL): boolean {
+  const location = headerValue(entry.response?.headers ?? [], "location");
+  if (!location || !URL.canParse(location, url)) return false;
+  const { pathname } = new URL(location, url);
+  return pathname === url.pathname || SIGN_IN_PAGE.test(pathname);
 }
 
 type Identifier = NonNullable<AuthScheme["sessionIdentifiers"]>[number];
@@ -421,11 +431,22 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (actor === UNATTRIBUTED || actor === ANONYMOUS) return;
     if (overwrite || !known.has(hash)) known.set(hash, actor);
   };
-  const givenBeforeSignIn = new Set<string>(); // hashes of session values issued to requests without one
+  const givenBeforeSignIn = new Set<string>(); // hashes of session values issued to requests that nobody was signed in for
   const loginEvidence = new Map<string, string>(); // actor -> exchange hash of a sign-in
   const signedInAs = new Map<string, string>(); // named actor -> user name
   // Named actors whose session is known, from this capture or an earlier one.
   const signedIn = new Set<string>();
+  // Named actors whose session belongs to a State that an earlier import called after its user.
+  const calledAfterUser = new Map<string, State>();
+  // Named actors that signed in as someone other than the user of the State, and the actor that acts since.
+  const signedInAsOther = new Map<string, string>();
+  const stateNamed = (actor: string) => graph.states.find((s) => s.name.toLowerCase() === actor.slice(NAMED.length).toLowerCase());
+  const principalOf = (state: State | undefined) => (state?.principalRef ? (graph.get(state.principalRef) as Principal | undefined) : undefined);
+  // Sign-ins that do not show that another user of the model acts from then on: named actor -> user names.
+  const doubtfulSignIns = new Map<string, Set<string>>();
+  // Named actors and the other users whose sessions they carried.
+  const othersSessions = new Map<string, Set<string>>();
+  const knownPrincipal = (user: string) => graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase());
   for (const item of items) {
     const carried: string[] = [];
     for (const scheme of schemes) {
@@ -439,10 +460,18 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const name = options.states?.[item.index]?.trim();
     const actorNamed = name && !meansNobody(name) ? `${NAMED}${name}` : undefined;
     if (actorNamed) {
-      item.actor = actorNamed;
-      const owners = item.sessionHashes.map((h) => known.get(h)).filter((a) => a?.startsWith("state:"));
-      if (owners.some((a) => (graph.get(a!.slice(6)) as State | undefined)?.principalRef)) signedIn.add(actorNamed);
-      for (const h of item.sessionHashes) remember(actorNamed, h, true);
+      const owners = item.sessionHashes.map((h) => known.get(h)).filter((a) => a?.startsWith("state:")).map((a) => graph.get(a!.slice(6)) as State | undefined);
+      if (owners.some((s) => s?.principalRef)) signedIn.add(actorNamed);
+      const owner = owners.find((s) => s && principalOf(s)?.name === s.name);
+      if (owner && !calledAfterUser.has(actorNamed)) calledAfterUser.set(actorNamed, owner);
+      // The session says whose request it is. Without a known one it is that of the user who signed in last.
+      const mine = principalOf(stateNamed(actorNamed) ?? calledAfterUser.get(actorNamed));
+      const sessions = mine ? item.sessionHashes.map((h) => known.get(h)).filter((a) => a !== undefined) : [];
+      const ownerOf = (a: string) => (a.startsWith("state:") ? principalOf(graph.get(a.slice(6)) as State | undefined) : a.startsWith("principal:") ? knownPrincipal(a.slice(10)) : undefined);
+      const others = sessions.find((a) => ownerOf(a) && ownerOf(a) !== mine);
+      item.actor = others ?? (sessions.some((a) => a === actorNamed || ownerOf(a)) ? actorNamed : (signedInAsOther.get(actorNamed) ?? actorNamed));
+      if (others?.startsWith("state:")) (othersSessions.get(actorNamed) ?? othersSessions.set(actorNamed, new Set()).get(actorNamed)!).add(ownerOf(others)!.name);
+      for (const h of item.sessionHashes) remember(item.actor, h, true);
     } else if (!item.sessionHashes.length) item.actor = ANONYMOUS;
     else if (name) {
       // The recording says that nobody was signed in. Only a sign-in that was seen says otherwise.
@@ -458,11 +487,19 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const issued = new Set(schemes.flatMap((s) => (s.sessionIdentifiers ?? []).flatMap((id) => issuedValues(item.raw, id))));
     item.issuedHashes = await Promise.all([...issued].map((v) => hashText(v)));
     const user = status < 400 ? loginUser(item.raw) : undefined;
-    if (user && actorNamed && (issued.size || (status >= 300 && status < 400))) {
-      // The State signs in here for the first time, so what it sent before was sent without a session of its own.
+    const owner = actorNamed ? principalOf(stateNamed(actorNamed) ?? calledAfterUser.get(actorNamed)) : undefined;
+    const account = user === undefined ? undefined : knownPrincipal(user);
+    // A State keeps its user when someone else's sign-in is refused, or when the model does not know the name: it may be another
+    // name of the same user.
+    const refused = !!user && sentBackToSignIn(item.raw, item.url);
+    const doubtful = !!user && !!actorNamed && (owner ? account?.id !== owner.id && (refused || !account) : refused && signedInAs.has(actorNamed) && signedInAs.get(actorNamed) !== user);
+    if (doubtful && (issued.size || (status >= 300 && status < 400))) (doubtfulSignIns.get(actorNamed!) ?? doubtfulSignIns.set(actorNamed!, new Set()).get(actorNamed!)!).add(user!);
+    if (user && actorNamed && !(doubtful && refused) && (issued.size || (status >= 300 && status < 400))) {
+      // The State signs in here for the first time. What it sent before without a session, or with one that was given out
+      // before anyone signed in, was sent by nobody. A session from before the recording may be signed in already: it stays.
       if (!signedIn.has(actorNamed)) {
         for (const earlier of items) {
-          if (earlier.actor === actorNamed) {
+          if (earlier.actor === actorNamed && earlier.sessionHashes.every((h) => givenBeforeSignIn.has(h))) {
             earlier.actor = ANONYMOUS;
             for (const h of [...earlier.sessionHashes, ...earlier.issuedHashes]) if (known.get(h) === actorNamed) known.delete(h);
           }
@@ -470,11 +507,20 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         }
       }
       signedIn.add(actorNamed);
-      signedInAs.set(actorNamed, user);
-      loginEvidence.set(actorNamed, loginEvidence.get(actorNamed) ?? item.exchange.hash);
+      // The model may say that the State is another user's. What follows is then not that user's.
+      const other = !!owner && !!account && account.id !== owner.id;
+      const actor = other ? `principal:${user}` : actorNamed;
+      if (other) {
+        if (signedInAsOther.get(actorNamed) !== actor) report.notes.push(`The recording of "${actorNamed.slice(NAMED.length)}" signs in as ${user}, but the State is that of ${owner.name}. The requests after that sign-in are attributed to ${user}.`);
+        signedInAsOther.set(actorNamed, actor);
+      } else {
+        signedInAsOther.delete(actorNamed);
+        if (!doubtful) signedInAs.set(actorNamed, user);
+      }
+      loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
       const hashes = issued.size ? item.issuedHashes : item.sessionHashes;
-      for (const h of hashes) remember(actorNamed, h, true);
-    } else if (user && (issued.size || (status >= 300 && status < 400))) {
+      for (const h of hashes) remember(actor, h, true);
+    } else if (user && !actorNamed && (issued.size || (status >= 300 && status < 400))) {
       // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
       const actor = `principal:${user}`;
       loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
@@ -488,18 +534,24 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       for (const h of before) givenBeforeSignIn.delete(h);
       for (const h of hashes) remember(actor, h, true);
     } else {
+      const nobody = item.actor === ANONYMOUS || (actorNamed && !signedIn.has(actorNamed) && (LOGOUT_PATH.test(item.url.pathname) || item.sessionHashes.every((h) => givenBeforeSignIn.has(h))));
       for (const h of item.issuedHashes) {
         remember(item.actor, h, !!actorNamed);
-        if (item.actor === ANONYMOUS) givenBeforeSignIn.add(h);
+        if (nobody && !item.sessionHashes.includes(h)) givenBeforeSignIn.add(h);
       }
     }
   }
+
+  const some = (names: Set<string>) => [...names].slice(0, 3).join(", ") + (names.size > 3 ? ` and ${names.size - 3} more` : "");
+  for (const [actor, users] of othersSessions) report.notes.push(`The recording of "${actor.slice(NAMED.length)}" holds requests with a session of ${some(users)}. They are attributed to that user.`);
+  for (const [actor, users] of doubtfulSignIns)
+    report.notes.push(`The recording of "${actor.slice(NAMED.length)}" signs in as ${some(users)}: refused, or a name that the model does not know. The requests after that stay with the State. If someone else did sign in, record that user as a State of its own.`);
 
   // ----- 5. States, and Principals for users seen signing in -----
   const states = new Map<string, State>();
   const defaultScheme = schemes[0];
   const principalFor = (user: string, evidence: string | undefined): Principal =>
-    graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase()) ??
+    knownPrincipal(user) ??
     add<Principal>({
       $schema: schemaUrl("core/principal.json"),
       id: newId("principal"),
@@ -542,9 +594,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const evidence = loginEvidence.get(actor);
       const principal = user === undefined ? undefined : principalFor(user, evidence);
       state =
-        graph.states.find((s) => s.name.toLowerCase() === name.toLowerCase()) ??
+        stateNamed(actor) ??
         // An earlier import without names called the State after its user.
         (principal && graph.states.find((s) => s.principalRef === principal.id && s.name === principal.name)) ??
+        calledAfterUser.get(actor) ??
         add<State>({
           $schema: schemaUrl("core/state.json"),
           id: newId("state"),
@@ -697,6 +750,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const createdInteractions = new Set<string>();
   // Interactions created in this import whose parameter Shapes so far come only from refused requests.
   const shapedByRefusals = new Set<string>();
+  const bodyBesideHeaders = new Set(items.filter((i) => i.raw.request.postData?.mimeType && !headerValue(i.raw.request.headers, "content-type")).map((i) => i.exchange.hash));
   for (const { item, baseUrl, protocol } of placed) {
     const scope = scopeOf(item.url.toString()) ?? scopeOf(baseUrl);
     const iface = interfaceFor(scope, protocol, item.exchange.hash);
@@ -724,7 +778,15 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const own = rep.discriminator && carriesDiscriminator(request, rep.discriminator) ? rep.discriminator : undefined;
       return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path, own) as Interaction["representation"] });
     };
-    let interaction = findInteraction(graph, [iface], request.method, path, fits)?.interaction;
+    // Imports used to leave the type out when only postData gave it. Such an Interaction is the same one, and gets its type below.
+    // One that comes from a request without a body looks alike, so its evidence has to show a request of this capture that has one.
+    const typeBesideHeaders = scaffold.requestContentType && bodyBesideHeaders.has(item.exchange.hash);
+    const fitsWithType = (i: Interaction) => {
+      const rep = i.representation as { requestContentType?: string };
+      const evidence = [i.provenance, ...(i.observations ?? [])].flatMap((x) => (x?.evidence ?? []).map((e) => (typeof e === "string" ? e : e.ref)));
+      return !rep.requestContentType && evidence.some((h) => bodyBesideHeaders.has(h)) && fits({ ...i, representation: { ...rep, requestContentType: scaffold.requestContentType } as Interaction["representation"] });
+    };
+    let interaction = (findInteraction(graph, [iface], request.method, path, fits) ?? (typeBesideHeaders ? findInteraction(graph, [iface], request.method, path, (i) => before.has(i.id) && fitsWithType(i)) : undefined))?.interaction;
     if (!interaction) {
       const mime = responseMime(item.raw);
       const ok = (item.raw.response?.status ?? 0) < 300 && (item.raw.response?.status ?? 0) >= 200;
@@ -747,7 +809,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     } else {
       // Parameters this request adds (a query parameter seen only on the second page, say). Path parameters come with the template.
       // Shapes come from requests the server accepted: a refused request's values say little about the parameter.
-      const rep = interaction.representation as { parameters?: HttpParameter[] };
+      const rep = interaction.representation as { parameters?: HttpParameter[]; requestContentType?: string };
+      if (scaffold.requestContentType) rep.requestContentType ??= scaffold.requestContentType;
       const params = rep.parameters ?? [];
       const accepted = (item.raw.response?.status ?? 0) < 400;
       const replace = accepted && shapedByRefusals.delete(interaction.id);
@@ -900,9 +963,20 @@ function cookieAttributes(items: Item[], name: string): Pick<Identifier, "cookie
       if (h.name.toLowerCase() !== "set-cookie" || !h.value.startsWith(`${name}=`)) continue;
       // One that is cleared often lacks the attributes.
       if (!responseCookies({ ...raw, response: { ...raw.response!, cookies: undefined, headers: [h] } } as HarEntry).length) continue;
-      const attrs = h.value.split(";").slice(1).map((a) => a.trim().toLowerCase());
-      const sameSite = attrs.find((a) => a.startsWith("samesite="))?.slice(9);
-      return { cookie: { sameSite: sameSite === "strict" || sameSite === "lax" || sameSite === "none" ? sameSite : "unset", secure: attrs.includes("secure"), httpOnly: attrs.includes("httponly") } };
+      // As browsers read them: the last of a name counts, a dot before the domain does not, and a path starts with a slash.
+      const attrs = new Map(h.value.split(";").slice(1).map((a) => [a.split("=")[0]!.trim().toLowerCase(), a.includes("=") ? a.slice(a.indexOf("=") + 1).trim() : ""]));
+      const sameSite = attrs.get("samesite")?.toLowerCase();
+      const domain = attrs.get("domain")?.replace(/^\./, "").toLowerCase();
+      const path = attrs.get("path");
+      return {
+        cookie: {
+          sameSite: sameSite === "strict" || sameSite === "lax" || sameSite === "none" ? sameSite : "unset",
+          secure: attrs.has("secure"),
+          httpOnly: attrs.has("httponly"),
+          ...(domain ? { domain } : {}),
+          ...(path?.startsWith("/") ? { path } : {}),
+        },
+      };
     }
   }
   return {};

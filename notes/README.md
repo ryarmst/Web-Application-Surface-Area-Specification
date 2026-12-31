@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-28.
+Last updated: 2026-12-30.
 
 ## Where things stand
 
@@ -21,8 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Packages that work outside this repository ([issue 29](https://github.com/ryarmst/The-Orchestrator/issues/29)) | `claude/milestone-0` | Claude | Done, not merged |
-| States from the recording tool, CSRF in Auth Schemes, and discriminators for `document` | `claude/importer-states` | Claude | Done, not merged |
+| Fixes from the review of the importer (sign-ins in a named recording, cookie `Domain` and `Path`, discriminators in request templates) | `fix/importer-findings` | Claude | Done, not merged |
 
 ## Files
 
