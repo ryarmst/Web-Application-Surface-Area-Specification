@@ -4,6 +4,8 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-31 | Discriminators: a draft whose discriminator is incomplete or malformed counts as one without, comes after finished Interactions in matching and leaks nothing into signatures and summaries. A `document` body without a type is written as a form. | (this commit) |
+| 2026-12-31 | Importer: refused sign-ins, sign-outs and other users' sessions told apart ([PR 10](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/10)). | `77e21c4` |
 | 2026-12-30 | Seven fixes from the review of the importer: whose requests a named recording holds when it signs in again or as another user, the State of a known session, cookie `Domain` and `Path`, body types beside the headers, discriminators in request templates, and drafts in quick capture. | (this commit) |
 | 2026-12-29 | Importer: States from a context file beside a HAR or `--state`, anti-CSRF tokens from pages, cookie attributes. Auth Schemes: `csrf` and more on companion tokens. `document` takes a `discriminator`, set for forms that send `_method`. Checked on four captures of Redmine 6.1.7: of 177 anonymous requests, 176 had been Unattributed and none is now. | (this commit) |
 | 2026-12-28 | The `@wasms` packages contain their compiled code and nothing else, and name exact versions of each other. `npm run check:packages` tests them in an empty project. Orchestrator work is tracked on its issues board. | (this commit) |

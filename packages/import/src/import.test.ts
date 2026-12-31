@@ -741,6 +741,8 @@ describe("States named by the recording", () => {
     };
     expect(await attributes("_app=s-1; Domain=.Pages.test; Path=/App; Secure; HttpOnly; SameSite=Strict")).toEqual({ sameSite: "strict", secure: true, httpOnly: true, domain: "pages.test", path: "/App" });
     expect(await attributes("_app=s-1; Domain=; Path=app; HttpOnly")).toEqual({ sameSite: "unset", secure: false, httpOnly: true });
+    // Chromium does the same: the last one of a name counts, also when it is empty or no path.
+    expect(await attributes(" _app =s-1; Domain=pages.test; Domain=; Path=/a; Path=b; HttpOnly")).toEqual({ sameSite: "unset", secure: false, httpOnly: true });
   });
 
   it("gives an Interaction from an earlier import the body type that only postData had", async () => {

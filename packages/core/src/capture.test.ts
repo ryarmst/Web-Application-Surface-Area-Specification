@@ -1,5 +1,59 @@
 import { describe, expect, it } from "vitest";
-import { carriesDiscriminator, dispositionForStatus, inferShape, matchPathTemplate, methodOverride, requestInputs, requestParameters, safetyForMethod, type HarHeader } from "./index.js";
+import {
+  Graph,
+  carriesDiscriminator,
+  dispositionForStatus,
+  findInteraction,
+  inferShape,
+  interactionSignature,
+  interactionSummary,
+  isCompleteDiscriminator,
+  matchPathTemplate,
+  methodOverride,
+  requestInputs,
+  requestParameters,
+  safetyForMethod,
+  type HarHeader,
+  type Interaction,
+  type Interface,
+  type WasmsDocument,
+} from "./index.js";
+
+describe("discriminators of drafts", () => {
+  const COMPLETE = { in: "body", nameOrPath: "_method", value: "delete" };
+  const DRAFTS = [{}, { in: "body" }, { in: "body", nameOrPath: "_method" }, { in: "bod", nameOrPath: "_method", value: "delete" }, { in: "body", nameOrPath: 1, value: "x" }, { in: "body", nameOrPath: "a", value: 2 }, null, "x"];
+  const interaction = (n: number, discriminator?: unknown) =>
+    ({ id: `int_01KC000000000000000000000${n}`, interfaceRef: "ifc_01KC0000000000000000000001", name: `i${n}`, protocol: "rest", representation: { method: "POST", path: "/orders/{orderId}", ...(discriminator !== undefined ? { discriminator } : {}) } }) as unknown as Interaction;
+  const request = { method: "POST", url: "https://shop.test/orders/1", headers: [{ name: "Content-Type", value: "application/json" }], body: '{"_method":"delete"}' };
+
+  it("tell nothing apart, whatever they hold", () => {
+    for (const d of DRAFTS) {
+      expect(isCompleteDiscriminator(d), JSON.stringify(d)).toBe(false);
+      expect(carriesDiscriminator(request, d as never)).toBe(false);
+      expect(interactionSignature(interaction(1, d))).toBe("rest POST /orders/{}");
+      expect(interactionSummary(interaction(1, d))).toBe("POST /orders/{orderId}");
+    }
+    expect(carriesDiscriminator(request, COMPLETE as never)).toBe(true);
+    expect(interactionSignature(interaction(1, COMPLETE))).toBe("rest POST /orders/{} body:_method=delete");
+    expect(interactionSummary(interaction(1, COMPLETE))).toBe("POST /orders/{orderId} (_method=delete)");
+    const message = (discriminator: object) => interactionSignature({ protocol: "websocket", representation: { path: "/ws", direction: "send", messageName: "m", discriminator } } as unknown as Interaction);
+    expect(message({ bodyPath: "/type" })).toBe("websocket /ws send m");
+    expect(message({ bodyPath: "/type", value: "a" })).toBe("websocket /ws send m /type=a");
+  });
+
+  it("come after an Interaction that is complete, in any order", () => {
+    const find = (...interactions: Interaction[]) => {
+      const iface = { id: "ifc_01KC0000000000000000000001" } as unknown as Interface;
+      return findInteraction(new Graph([iface, ...interactions] as unknown as WasmsDocument[]), [iface], "POST", "/orders/1")?.interaction.name;
+    };
+    for (const d of DRAFTS.filter(Boolean)) {
+      expect(find(interaction(1), interaction(2, d))).toBe("i1");
+      expect(find(interaction(1, d), interaction(2))).toBe("i2");
+    }
+    expect(find(interaction(1), interaction(2, COMPLETE))).toBe("i2");
+    expect(find(interaction(1, { in: "body" }))).toBe("i1");
+  });
+});
 
 describe("capture helpers", () => {
   it("match a concrete path to a template", () => {

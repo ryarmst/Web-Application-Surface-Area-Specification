@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-30.
+Last updated: 2026-12-31.
 
 ## Where things stand
 
@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Fixes from the review of the importer (sign-ins in a named recording, cookie `Domain` and `Path`, discriminators in request templates) | `fix/importer-findings` | Claude | Done, not merged |
+| None | | | |
 
 ## Files
 

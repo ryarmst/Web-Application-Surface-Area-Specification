@@ -1042,9 +1042,9 @@ function typeName(doc: WasmsDocument): string {
 function cookieAttributes(items: Item[], name: string): Pick<Identifier, "cookie"> {
   for (const { raw } of items) {
     for (const h of raw.response?.headers ?? []) {
-      if (h.name.toLowerCase() !== "set-cookie" || !h.value.startsWith(`${name}=`)) continue;
-      // One that is cleared often lacks the attributes.
-      if (!responseCookies({ ...raw, response: { ...raw.response!, cookies: undefined, headers: [h] } } as HarEntry).length) continue;
+      if (h.name.toLowerCase() !== "set-cookie") continue;
+      // One that is cleared is left out, and often lacks the attributes.
+      if (responseCookies({ ...raw, response: { ...raw.response!, cookies: undefined, headers: [h] } } as HarEntry)[0]?.name !== name) continue;
       // As browsers read them: the last of a name counts, a dot before the domain does not, and a path starts with a slash.
       const attrs = new Map(h.value.split(";").slice(1).map((a) => [a.split("=")[0]!.trim().toLowerCase(), a.includes("=") ? a.slice(a.indexOf("=") + 1).trim() : ""]));
       const sameSite = attrs.get("samesite")?.toLowerCase();

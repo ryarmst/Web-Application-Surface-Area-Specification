@@ -128,7 +128,7 @@ To insert a payload, a runner follows the steps inward to the value, replaces it
 
 Structured Shapes (JSON objects and arrays, forms, XML elements, JWT claims) are expanded into child slots, so each member can be tested on its own.
 
-A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter when nothing else gives that a value. Without such a parameter it gets a slot of its own, with origin `parameter`. A body that is one value is left alone, and a `discriminator-not-applied` diagnostic says what it must hold.
+A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter when nothing else gives that a value. Without such a parameter it gets a slot of its own, with origin `parameter`. A body that is one value is left alone, and a `discriminator-not-applied` diagnostic says what it must hold. The body of a `document` without `requestContentType` is written as a form, and that of `rest` as JSON.
 
 ### Values
 

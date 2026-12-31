@@ -115,14 +115,14 @@ describe("form bodies", () => {
 
 describe("discriminators", () => {
   const FORM = "application/x-www-form-urlencoded";
-  const template = (representation: object, values?: Record<string, string>) => {
+  const template = (representation: object, values?: Record<string, string>, protocol = "rest") => {
     const ref = (type: string) => `${type}_01KC0000000000000000000002`;
     const schema = (name: string) => `https://wasms.dev/schemas/0.6/core/${name}.json`;
     const provenance = { origin: "manual" };
     const docs = [
       { $schema: schema("target-scope"), id: ref("tgt"), applicationRef: ref("app"), baseUrl: "https://p.test", provenance },
       { $schema: schema("interface"), id: ref("ifc"), applicationRef: ref("app"), targetScopeRef: ref("tgt"), name: "Pages", provenance },
-      { $schema: schema("interaction"), id: ref("int"), interfaceRef: ref("ifc"), name: "Delete", protocol: "rest", safety: "destructive", representation: { method: "POST", path: "/issues", ...representation }, provenance },
+      { $schema: schema("interaction"), id: ref("int"), interfaceRef: ref("ifc"), name: "Delete", protocol, safety: "destructive", representation: { method: "POST", path: "/issues", ...representation }, provenance },
     ];
     return materialize(new Graph(docs as unknown as WasmsDocument[]), { interactionId: ref("int"), ...(values ? { values } : {}) });
   };
@@ -152,7 +152,14 @@ describe("discriminators", () => {
     const xml = template({ requestContentType: "text/plain", discriminator: method, parameters: [{ name: "text", in: "body", presence: "required" }] });
     expect(xml.diagnostics).toContainEqual(expect.objectContaining({ code: "discriminator-not-applied", target: "_method" }));
     expect(xml.request.body!.text).toBe("${text}");
-    expect(template({ discriminator: { in: "body" } })).toMatchObject({ slots: [], diagnostics: [] });
+    for (const discriminator of [{ in: "body" }, { in: "bod", nameOrPath: "_method", value: "delete" }, { in: "body", nameOrPath: 1, value: "x" }]) expect(template({ discriminator })).toMatchObject({ slots: [], diagnostics: [] });
+  });
+
+  it("are sent as a form by a document that does not say how it sends its body", () => {
+    const form = { navigationKind: "form-post", discriminator: method, parameters: [{ name: "reason", in: "body", bodyPath: "reason" }] };
+    expect(template(form, { reason: "a b" }, "document").request.body).toEqual({ contentType: FORM, text: "reason=a%20b&_method=delete" });
+    expect(template({ ...form, requestContentType: "application/json", parameters: [] }, undefined, "document").request.body!.text).toBe('{"_method":"delete"}');
+    expect(template({ discriminator: method }).request.body).toEqual({ contentType: "application/json", text: '{"_method":"delete"}' });
   });
 });
 

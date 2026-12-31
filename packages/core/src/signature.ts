@@ -30,7 +30,13 @@ export function normalizePathTemplate(path: string): string {
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
 
-const discriminatorPart = (d: Discriminator | undefined) => (d ? [`${d.in}:${d.nameOrPath}=${d.value}`] : []);
+/** Whether a discriminator says what to look for. That of a draft may not yet, or may hold anything. */
+export const isCompleteDiscriminator = (d: unknown): d is Discriminator => {
+  const { in: place, nameOrPath, value } = (d ?? {}) as Record<string, unknown>;
+  return (place === "query" || place === "header" || place === "body") && typeof nameOrPath === "string" && !!nameOrPath && typeof value === "string" && !!value;
+};
+
+const discriminatorPart = (d: Discriminator | undefined) => (isCompleteDiscriminator(d) ? [`${d.in}:${d.nameOrPath}=${d.value}`] : []);
 
 function restSignature(rep: RestRepresentation): string {
   // A request has a body when a body parameter is modelled, or when a content type
@@ -62,7 +68,7 @@ export function interactionSignature(interaction: Pick<Interaction, "protocol" |
     }
     case "websocket": {
       const w = rep as WebsocketRepresentation;
-      const disc = w.discriminator ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
+      const disc = w.discriminator?.bodyPath && w.discriminator.value ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
       return ["websocket", normalizePathTemplate(w.path), w.direction, w.messageName, disc].join(" ").trim();
     }
     default:
