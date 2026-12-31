@@ -608,6 +608,104 @@ describe("States named by the recording", () => {
     }
   });
 
+  /** Imports a recording, and gives how many requests each State got, the user of each, and the report's notes on recordings. */
+  const imported = async (docs: WasmsDocument[], recorded: HarEntry[], name?: string) => {
+    const entries = recorded.map((e) => ({ ...e, startedDateTime: new Date(Date.UTC(2026, 11, 30, 10, 0, second++)).toISOString() }));
+    const plan = await planImport(docs, entries, name ? all(entries, name) : { format: "har" });
+    const merged = after([...docs], plan);
+    const users = Object.fromEntries(states(merged).flatMap((s) => (s.principalRef ? [[s.name, (merged.find((d) => d.id === s.principalRef) as { username?: string }).username]] : [])));
+    return { docs: merged, byState: plan.report.byState, users, notes: plan.report.notes.filter((n) => n.startsWith("The recording of")) };
+  };
+  const FORM = '<form action="/login" method="post"><input type="hidden" name="t"><input name="username"><input name="password" type="password"></form>';
+  /** Opens the sign-in page, signs in and opens a page. */
+  const visitAndSignIn = (user: string, id: string) => [page("GET", "/login", { sets: `${id}-v`, html: FORM }), signIn(user, { cookie: `${id}-v`, sets: `${id}-s`, location: "/my" }), page("GET", "/my", { cookie: `${id}-s` })];
+  /** The three ways to refuse a password: back to the form, to a sign-in page at another address, or the form again at once. */
+  const refusals = (user: string, cookie: string, sets: string) => [
+    [signIn(user, { cookie, sets, location: "/login?error=1" }), page("GET", "/login?error=1", { cookie: sets, html: FORM })],
+    [signIn(user, { cookie, sets, location: "/welcome" }), page("GET", "/welcome", { cookie: sets, html: FORM })],
+    [page("POST", "/login", { cookie, sets, form: `username=${user}&password=pw`, html: FORM }), page("GET", "/news", { cookie: sets })],
+  ];
+
+  it("counts what a visitor sent before the sign-in that works as Anonymous, also after a refused one", async () => {
+    const { docs } = await imported([], visitAndSignIn("max", "a"), "Manager");
+    for (const [model, user] of [[[], "wrong"], [docs, "wrong"], [docs, "max"]] as const)
+      for (const refused of refusals(user, "b-0", "b-1")) {
+        const entries = [page("GET", "/login", { sets: "b-0", html: FORM }), ...refused, signIn("max", { cookie: "b-1", sets: "b-2", location: "/my" }), page("GET", "/my", { cookie: "b-2" })];
+        const result = await imported([...model], entries, "Manager");
+        expect(result).toMatchObject({ byState: { Anonymous: 4, Manager: 1 }, users: { Manager: "max" } });
+        expect(result.docs.filter((d) => d.id.startsWith("prn_"))).toHaveLength(1);
+      }
+  });
+
+  it("makes no user of a refused sign-in without the name of a State", async () => {
+    for (const refused of refusals("wrong", "c-0", "c-1")) {
+      const start = [page("GET", "/login", { sets: "c-0", html: FORM }), ...refused];
+      // As for any visitor's session, what follows may be signed in in a way that the importer does not know.
+      expect(await imported([], start)).toMatchObject({ byState: { Anonymous: 2, Unattributed: 1 }, users: {} });
+      const entries = [...start, signIn("max", { cookie: "c-1", sets: "c-2", location: "/my" }), page("GET", "/my", { cookie: "c-2" })];
+      expect(await imported([], entries)).toMatchObject({ byState: { Anonymous: 4, max: 1 }, users: { max: "max" } });
+    }
+  });
+
+  it("knows a sign-in that goes back to the address of the form from a refused one by the page there", async () => {
+    const start = [page("GET", "/", { sets: "d-0", html: FORM }), page("POST", "/", { cookie: "d-0", sets: "d-1", status: 302, form: "username=max&password=pw", location: "/" })];
+    expect(await imported([], [...start, page("GET", "/", { cookie: "d-1", html: "<h1>Hello max</h1>" })])).toMatchObject({ byState: { Anonymous: 2, max: 1 } });
+    expect((await imported([], [...start, page("GET", "/", { cookie: "d-1", html: FORM })])).users).toEqual({});
+    // A sign-in page that passes a signed-in user on, and a page with a form for a new password.
+    const passedOn = [signIn("max", { sets: "d-2", location: "/login" }), page("GET", "/login", { cookie: "d-2", status: 302, location: "/my" }), page("GET", "/my", { cookie: "d-2", html: '<input type="password" name="new_password">' })];
+    expect(await imported([], passedOn)).toMatchObject({ byState: { Anonymous: 1, max: 2 } });
+  });
+
+  it("keeps the State when another user's sign-in is answered with the form again", async () => {
+    const { docs } = await imported((await imported([], visitAndSignIn("max", "a"), "Manager")).docs, visitAndSignIn("bob", "b"));
+    const entries = [page("GET", "/my", { cookie: "a-s" }), page("POST", "/login", { cookie: "a-s", sets: "a-t", form: "username=bob&password=no", html: FORM }), page("GET", "/orders", { cookie: "a-t" })];
+    expect(await imported(docs, entries, "Manager")).toMatchObject({ byState: { Manager: 3 }, notes: [expect.stringContaining("signs in as bob: refused")] });
+  });
+
+  it("counts what follows a sign-out as Anonymous", async () => {
+    const out = page("POST", "/logout", { cookie: "e-s", sets: "out-1", status: 302, location: "/" });
+    const visit = [page("GET", "/", { cookie: "out-1", sets: "out-2" }), page("GET", "/about", { cookie: "out-2" }), page("GET", "/news")];
+    expect(await imported([], [...visitAndSignIn("max", "e"), out, ...visit], "Manager")).toMatchObject({ byState: { Anonymous: 5, Manager: 2 } });
+    // A session from before the recording, and no sign-in at all.
+    const { docs, byState } = await imported([], [page("GET", "/my", { cookie: "e-s" }), out, ...visit], "Manager");
+    expect(byState).toEqual({ Manager: 2, Anonymous: 3 });
+    // The visitor's session is not kept as one of the State.
+    expect(await imported(docs, [page("GET", "/x", { cookie: "out-1" }), page("GET", "/y", { cookie: "e-s" })])).toMatchObject({ byState: { Unattributed: 1, Manager: 1 } });
+    // The cookie is cleared, and the next one goes to a visitor.
+    const cleared = page("GET", "/logout", { cookie: "e-s", status: 302, location: "/" });
+    cleared.response!.headers.push({ name: "Set-Cookie", value: "_app=; Path=/; Max-Age=0" });
+    const again = [...visitAndSignIn("max", "e"), cleared, ...visitAndSignIn("max", "f")];
+    expect(await imported([], again, "Manager")).toMatchObject({ byState: { Anonymous: 4, Manager: 3 } });
+    // Without the name of a State, a visitor's session is that of no user.
+    expect(await imported([], [...visitAndSignIn("max", "e"), out, ...visit])).toMatchObject({ byState: { Anonymous: 3, max: 2, Unattributed: 2 } });
+  });
+
+  it("does not take the page that asks whether to sign out for a sign-out", async () => {
+    // As in Redmine, where every answer gives the session a new value.
+    const entries = [page("GET", "/my", { cookie: "g-1", sets: "g-2" }), page("GET", "/logout", { cookie: "g-2", sets: "g-3", html: "<form method=post>" }), page("GET", "/orders", { cookie: "g-3", sets: "g-4" }), signIn("max", { cookie: "g-4", sets: "g-5", location: "/my" })];
+    expect((await imported([], entries, "Manager")).byState).toEqual({ Manager: 4 });
+  });
+
+  it("does not count requests as Anonymous after a sign-in that shows no user name", async () => {
+    const entries = [...visitAndSignIn("max", "h"), page("POST", "/logout", { cookie: "h-s", sets: "h-o", status: 302 }), page("GET", "/", { cookie: "h-o" }), page("GET", "/sso/callback?code=1", { cookie: "h-o", status: 302 }), page("GET", "/admin", { cookie: "h-o" }), page("GET", "/admin/2")];
+    expect((await imported([], entries, "Manager")).byState).toEqual({ Anonymous: 4, Manager: 4 });
+  });
+
+  it("does not let a session of another user decide whose a new State is", async () => {
+    const bob = (await imported([], visitAndSignIn("bob", "b"))).docs;
+    const stray = page("GET", "/x", { cookie: "b-s" });
+    const expected = { byState: { bob: 1, Anonymous: 2, Manager: 1 }, users: { bob: "bob", Manager: "max" }, notes: [expect.stringContaining("with a session of bob")] };
+    expect(await imported(bob, [stray, ...visitAndSignIn("max", "a")], "Manager")).toMatchObject(expected);
+    const both = (await imported(bob, visitAndSignIn("max", "m"), "Manager")).docs;
+    expect(await imported(both, [stray, ...visitAndSignIn("max", "a")], "Manager")).toMatchObject(expected);
+    // A new State keeps its first user, and the other one keeps his State.
+    const two = [...visitAndSignIn("max", "a"), signIn("bob", { sets: "b-t", location: "/my" }), page("GET", "/orders", { cookie: "b-t" })];
+    const result = await imported(bob, two, "Manager");
+    expect(result).toMatchObject({ byState: { Anonymous: 2, Manager: 2, bob: 1 }, users: { bob: "bob", Manager: "max" }, notes: [expect.stringContaining("signs in as bob, but the State is that of max")] });
+    const plan = await planImport(bob, two, all(two, "Manager"));
+    expect((await planImport(after([...bob], plan), two, all(two, "Manager"))).documents).toEqual([]);
+  });
+
   it("goes by the session when a recording holds those of two users, also in a later file", async () => {
     const { documents } = await managerAndBob();
     const mixed = [signIn("bob", { sets: "bob-6" }), page("GET", "/max/1", { cookie: "max-1" }), page("GET", "/bob/1", { cookie: "bob-6" }), page("GET", "/none")];
