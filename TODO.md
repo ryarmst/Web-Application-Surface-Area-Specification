@@ -23,7 +23,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 - [ ] Analysis: per-Interaction authorization coverage (`WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 - [ ] Explorer: split `base.css` by area (deferred from the E5 review)
 - [ ] Store: let `createApp` hold a changeset pending, and drop the importer's workaround for a pending import into a new application
-- [ ] Review rule and verification: five gaps for Ryan to decide on ([m6-plan.md](notes/m6-plan.md#decisions-for-ryan))
+- [ ] Review rule and verification: four gaps for Ryan to decide on ([m6-plan.md](notes/m6-plan.md#decisions-for-ryan))
 - [ ] Store: reverting a changeset over later changes could keep changes to other facts, as accepting now does
 - [ ] `wasms mcp`: show that a person edited an object, and let a model read and withdraw its waiting changes ([trial](notes/m6-plan.md#trial-of-propose_changes))
 - [ ] Stale saves: accepted analysis results (suppressions) and models kept in the browser are still last write wins

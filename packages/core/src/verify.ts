@@ -147,6 +147,8 @@ export interface VerifyResult {
 export interface VerifyOptions {
   /** Stored exchanges by hash. Observations whose exchanges are missing are not verified by evidence. */
   exchanges: ReadonlyMap<string, Exchange>;
+  /** Documents and Observations whose origin and source a language model wrote. Whatever they name, they count as its inference. */
+  namedByModel?: ReadonlySet<string>;
 }
 
 /**
@@ -164,6 +166,8 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
     if (!copy) changed.set(doc.id, (copy = structuredClone(doc)));
     return copy;
   };
+
+  const line = (id: string, p: Provenance): Line => (options.namedByModel?.has(id) ? { origin: "inferred", source: "llm" } : { origin: p.origin, ...(p.source ? { source: p.source } : {}) });
 
   for (const doc of graph.all()) {
     const prov = (doc as { provenance?: Provenance }).provenance;
@@ -213,9 +217,12 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
 
     // ----- corroboration: the document's own record and other sources -----
     if (prov) {
-      const lines: Line[] = [{ origin: prov.origin, ...(prov.source ? { source: prov.source } : {}) }, ...(prov.corroboratedBy ?? [])];
+      const lines: Line[] = [line(doc.id, prov), ...(prov.corroboratedBy ?? [])];
       // Observations an Interaction holds with their own record also attest it, unless they are inferences.
-      for (const o of interaction?.observations ?? []) if (o.provenance && (o.provenance.origin === "observed" || o.provenance.origin === "manual")) lines.push(o.provenance);
+      for (const o of interaction?.observations ?? []) {
+        const own = o.provenance && line(o.id, o.provenance);
+        if (own && own.origin !== "inferred" && own.origin !== "documented") lines.push(own);
+      }
       const pair = corroborated(lines);
       if (pair) {
         const fact: VerifiedFact = { id: doc.id, doc: doc.id, rule: "corroboration", detail: `recorded by ${describe(pair[0])} and ${describe(pair[1])}` };
@@ -230,7 +237,7 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
     for (const o of interaction?.observations ?? []) {
       const own = o.provenance;
       if (!own?.corroboratedBy?.length) continue;
-      const pair = corroborated([{ origin: own.origin, ...(own.source ? { source: own.source } : {}) }, ...own.corroboratedBy]);
+      const pair = corroborated([line(o.id, own), ...own.corroboratedBy]);
       if (!pair) continue;
       const fact: VerifiedFact = { id: o.id, doc: doc.id, rule: "corroboration", detail: `recorded by ${describe(pair[0])} and ${describe(pair[1])}` };
       const current = (changed.get(doc.id) as Interaction | undefined)?.observations?.find((x) => x.id === o.id)?.provenance ?? own;

@@ -1,6 +1,6 @@
 # ADR 0026: Offline verification and provenance write rules
 
-- Status: Accepted (M5 phase S5). Amended the same day: an Observation is not verified by the exchanges it was recorded from.
+- Status: Accepted (M5 phase S5). Amended the same day: an Observation is not verified by the exchanges it was recorded from. Amended 2026-12-31: sources that a language model names do not corroborate.
 - Date: 2026-12-20
 - Builds on: [ADR 0011](0011-provenance-and-verification.md) (provenance and verification), [ADR 0019](0019-testing-boundary.md) (testing boundary)
 
@@ -15,6 +15,7 @@ ADR 0011 says a fact becomes verified when its evidence is replayed and matches 
 - **Evidence:** an Observation whose linked exchanges all pass is verified. An exchange passes when the Observation's response signature matches it. Without a signature, the Interface's default signature for the Observation's disposition decides; without that, the status and content type the Observation records. Nothing WASMS-A001 reports may contradict it: the Interface's signature for another disposition, or an Auth Scheme's unauthenticated signature. An Observation whose provenance it inherits gets its own: the origin, source and confidence it inherited, `verified: true`, and the exchanges it was checked against.
 - **Not by the exchanges it came from:** an Observation with origin `observed` was recorded from its exchanges. The HAR and Burp importers read its status and propose its signature from them, and group exchanges by the same disposition test, so they pass by construction. Its exchanges are still checked for contradictions, and `wasms verify` reports it as recorded from its own exchanges. A scan's replay, a second source (`corroboratedBy`) or a person verifies it.
 - **Corroboration:** a fact recorded by two independent sources is verified. A fact's sources are its provenance's `source` and the new `provenance.corroboratedBy` list. For an Interaction, they also include its Observations that carry their own `observed` or `manual` provenance. Two sources are independent when both are named, they differ, and they are not both inferences.
+- **Sources a language model names:** a model can write any `source`, so what it recorded counts as its own inference, whatever it names. The store's history tells which facts these are. A folder has no history, so there `wasms verify` takes the sources as written.
 - Verification never marks a fact unverified. Contradictions are reported, as WASMS-A001 reports them.
 - Live replay stays with the orchestrator and http-engine, which write their results back as `scan` changesets.
 
@@ -28,7 +29,7 @@ ADR 0011 says a fact becomes verified when its evidence is replayed and matches 
 | `cli` | Yes: a person runs the command. `wasms verify` writes as `cli`. |
 | `import` | Yes, as the file records it. A folder import (`wasms store import`) carries a model as authored, verified flags included. The traffic and OpenAPI importers always write `verified: false`. |
 | `scan` | Only facts that already exist (a replay confirms them), never facts it creates in the same write. |
-| `llm` | Never. Every fact it creates or changes must be unverified, its own flag or the one it inherits. |
+| `llm` | Never. Every fact it creates or changes must be unverified, its own flag or the one it inherits. It cannot add to `corroboratedBy` either. |
 
 A fact is a document or an object with a WASMS id inside one (an Observation). An `id` in an example, a literal, an extension or an external test link is part of the fact that holds it. A write that breaks a rule is refused whole, like a schema error.
 

@@ -272,7 +272,7 @@ function introduced(before: LintFinding[], after: LintFinding[]): LintFinding[] 
   });
 }
 
-const REASONS: Record<HeldFact["reason"], string> = { verified: "is verified", manual: "was entered by a person", edited: "was edited by a person" };
+const REASONS: Record<HeldFact["reason"], string> = { verified: "is verified", manual: "was entered by a person", edited: "was edited by a person, or changed with a person's agreement" };
 
 const heldLines = (graph: Graph, held: HeldFact[]) => held.slice(0, 30).map((h) => `- ${label(graph, h.id)} ${REASONS[h.reason]}`);
 

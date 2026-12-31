@@ -1,5 +1,6 @@
 // `wasms verify` on a store: offline verification (core's verifyGraph) written as one changeset.
 import { Graph, verifyGraph, type Exchange, type VerifyReport, type WasmsDocument } from "@wasms/core";
+import { factsNamedByModel } from "./rules.js";
 import type { ApplyResult, ChangeMeta, Store } from "./types.js";
 
 export interface VerifyAppOptions {
@@ -28,7 +29,15 @@ export async function verifyApp(store: Store, slug: string, options: VerifyAppOp
     const e = await store.getExchange(slug, hash);
     if (e) exchanges.set(hash, e);
   }
-  const { documents, report } = verifyGraph(graph, { exchanges });
+  let { documents, report } = verifyGraph(graph, { exchanges });
+  // A language model may give any source. The history tells which ones it wrote, and those are no second source.
+  const corroborated = [...report.verified, ...report.confirmed].filter((f) => f.rule === "corroboration").map((f) => f.doc);
+  const namedByModel = new Set<string>();
+  for (const id of new Set(corroborated)) {
+    const versions = (await store.history(slug, id)).reverse().map((r) => ({ source: r.source, document: r.document ?? null }));
+    for (const fact of factsNamedByModel(versions)) namedByModel.add(fact);
+  }
+  if (namedByModel.size) ({ documents, report } = verifyGraph(graph, { exchanges, namedByModel }));
   if (options.dryRun || !documents.length) return { report, documents };
   const meta: ChangeMeta = options.meta ?? { source: "cli", tool: "wasms verify" };
   const result = await store.apply(

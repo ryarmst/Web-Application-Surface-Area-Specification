@@ -138,6 +138,20 @@ describe("propose_changes", () => {
     expect((await doc(GET_ORDER)).description).toBe("By hand");
   });
 
+  it("holds another method or path under a verified Observation, and says which one", async () => {
+    await unverify(GET_ORDER);
+    const { propose } = await connect();
+    const method = (value: string) => propose([{ action: "edit", id: GET_ORDER, set: [{ path: "/representation/method", value }] }]);
+    expect((await method("PUT")).text).toMatch(/^Applied/);
+    const d = await doc<Interaction>(GET_ORDER);
+    const first = d.observations![0]!;
+    await store.apply("simple-spa", { put: [{ ...d, observations: d.observations!.map((o) => (o === first ? { ...o, provenance: { ...o.provenance!, verified: true } } : o)) } as unknown as WasmsDocument] }, { source: "explorer" });
+    const r = await method("DELETE");
+    expect(r.text).toMatch(/^Waiting for review/);
+    expect(r.text).toMatch(new RegExp(`${first.id}.* is verified`));
+    expect((await doc<{ representation: { method: string } }>(GET_ORDER)).representation.method).toBe("PUT");
+  });
+
   it("edits by path: sets, adds to and removes from lists, and reaches an Observation by its own id", async () => {
     await unverify(GET_ORDER);
     const { propose } = await connect();
