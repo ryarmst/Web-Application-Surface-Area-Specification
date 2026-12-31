@@ -31,6 +31,15 @@ The command prints what it read and changed, including how many requests went to
 
 **Target Scopes and Interfaces.** Requests are grouped by origin and base path. A first path segment such as `api`, `rest`, `graphql` or `v2` (and `api/v1`) starts a base path, and requests under it go to a `rest` Interface on a Target Scope for that base URL. Outside a base path, `GET` and `POST` requests that are not JSON or XML go to a `document` Interface (pages), and the rest to a `rest` Interface. An existing Target Scope whose `baseUrl` covers a request is used instead of a new one.
 
+**Operations.** GraphQL, SOAP and JSON-RPC send everything to one address, so what a request calls decides which Interaction it belongs to:
+
+- A GraphQL request (POST with JSON, or GET) goes to a `graphql` Interface, with one Interaction per operation. Its variables and the values written into its document become parameters. A request with only a persisted hash belongs to the operation whose document came with that hash, in this capture or an earlier one, and counts as a query when there is none.
+- A SOAP 1.1 or 1.2 request goes to a `soap` Interface, with one Interaction per operation. Its body and header elements and their attributes become parameters. An element that occurs more than once becomes one repeatable parameter.
+- A JSON-RPC 2.0 call is a `rest` Interaction with a `discriminator` on `/method`.
+- A GraphQL error with the code `FORBIDDEN` is `denied`, `UNAUTHENTICATED` is `unauthenticated`, and errors about the input are `invalid`. Other GraphQL errors without data, and SOAP Faults, are `error`. The proposed signature includes what tells the result apart.
+
+Earlier versions put all operations at one address into one `rest` Interaction. An import that has all the requests it was made from replaces it, unless somebody has worked on it or something refers to it. Then it stays, and the report says so.
+
 **Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. A template made that way takes no plain word for an id (`/issues/gantt` is not an issue), unless the server answers 400, 404, 410 or 422. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. New Interactions get a `safety` guessed from the method.
 
 A `POST` that asks for another method, in a field or query parameter `_method` or a header such as `X-HTTP-Method-Override`, gets a `discriminator` with it, and the `safety` of the method it asks for. An edit form and a delete button at one address thus become two Interactions. An Interaction in the model that has any other discriminator, such as `grant_type`, matches the requests that carry its value. One without a discriminator, from an import before 2026-12-29, stays as it is and may mix both.
@@ -86,6 +95,14 @@ The hashes attributed to a State are kept on it, under `extensions["x-wasms-impo
 
 **Re-import.** Importing traffic again matches existing Interactions and Observations instead of creating new ones. An Observation whose latest linked exchange is already the newest in the new traffic is left alone, so importing the same file twice changes nothing; otherwise the newest exchange becomes its `latest` evidence.
 
+**Mapping checks.** The report ends with how many of the captured requests the model explains, and what is wrong with the others ([rules](../../docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007)):
+
+```text
+mapping: 57 of 59 exchanges pass
+left out of Observations: POST /api/session: password
+error  WASMS-M003  POST /api/import: Not modelled: the body (application/xml) (2 exchanges, such as sha256:3f9a01c2b7d4…)
+```
+
 ## From code
 
 ```ts
@@ -103,7 +120,9 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 
 ## Limits
 
-- The importer recognises REST and page traffic only. GraphQL, SOAP and JSON-RPC requests become `rest` Interactions that are not told apart by operation, and WebSocket messages are not read (HAR 1.2 has no place for them).
+- WebSocket messages are not read (HAR 1.2 has no place for them).
+- Several GraphQL operations in one request, GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions, and the mapping checks report the batches.
+- Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.

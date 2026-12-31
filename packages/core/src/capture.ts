@@ -15,6 +15,14 @@ export interface CapturedRequest {
   body?: string;
 }
 
+/** The request of a HAR entry. Some exports give the type of the body beside it only. */
+export const capturedRequest = (entry: HarEntry): CapturedRequest => ({
+  method: entry.request.method.toUpperCase(),
+  url: entry.request.url,
+  headers: [...(entry.request.headers ?? []), ...(entry.request.postData?.mimeType && !headerValue(entry.request.headers, "content-type") ? [{ name: "Content-Type", value: entry.request.postData.mimeType }] : [])],
+  ...(entry.request.postData?.text !== undefined ? { body: entry.request.postData.text } : {}),
+});
+
 export const headerValue = (headers: HarHeader[] | undefined, name: string): string | undefined => headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
 
 /** A regular expression for a path template, its parameter names, and how much literal text it has. */
@@ -154,6 +162,12 @@ export function carriesDiscriminator(request: CapturedRequest, d: Partial<Discri
   return value === d.value || (OVERRIDDEN.test(d.value) && value?.toLowerCase() === d.value.toLowerCase());
 }
 
+/** The method of a JSON-RPC 2.0 call, as a discriminator: every call goes to the same address. */
+export function jsonRpcMethod(request: CapturedRequest): Discriminator | undefined {
+  const body = request.method.toUpperCase() === "POST" ? jsonBody(request) : undefined;
+  return body?.jsonrpc === "2.0" && typeof body.method === "string" && body.method ? { in: "body", nameOrPath: "/method", value: body.method } : undefined;
+}
+
 /**
  * The method a POST asks the server to use in its place, as a discriminator. HTML forms can only send
  * GET and POST, so frameworks such as Rails and Laravel read the field `_method`, and others a header.
@@ -193,6 +207,13 @@ export function multipartParts(request: CapturedRequest): MultipartPart[] | unde
 
 const pointerFor = (key: string) => `/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`;
 
+const repeated = (params: URLSearchParams, name: string) => (params.getAll(name).length > 1 ? { repeatable: true } : {});
+/** All values of a parameter that is sent more than once, or else the one. */
+const valueOf = (params: URLSearchParams, name: string, repeatable: boolean | undefined) => {
+  const all = params.getAll(name);
+  return repeatable && all.length > 1 ? all : all[0];
+};
+
 /**
  * The path template (from `inferPathTemplate`) and parameters of a request, with
  * inline Shapes, for the path, query string, non-standard headers and top-level
@@ -209,7 +230,7 @@ export function requestParameters(
   const { template, parameters: segments } = inferPathTemplate(path, options.words);
   const parameters: HttpParameter[] = [];
   for (const s of segments) parameters.push({ name: s.name, in: "path", presence: "required", shape: inferShape(s.value) });
-  for (const name of new Set(url.searchParams.keys())) parameters.push({ name, in: "query", shape: inferShape(url.searchParams.get(name)) });
+  for (const name of new Set(url.searchParams.keys())) parameters.push({ name, in: "query", ...repeated(url.searchParams, name), shape: inferShape(url.searchParams.get(name)) });
   for (const h of request.headers) {
     const lower = h.name.toLowerCase();
     if (AMBIENT_HEADERS.has(lower) || lower.startsWith("x-forwarded") || lower.startsWith(":") || ignored.has(lower)) continue;
@@ -219,7 +240,7 @@ export function requestParameters(
   const body = jsonBody(request);
   const form = formBody(request);
   if (body) for (const [key, value] of Object.entries(body)) parameters.push({ name: key, in: "body", bodyPath: pointerFor(key), shape: inferShape(value) });
-  else if (form) for (const name of new Set(form.keys())) parameters.push({ name, in: "body", bodyPath: name, shape: inferShape(form.get(name)) });
+  else if (form) for (const name of new Set(form.keys())) parameters.push({ name, in: "body", bodyPath: name, ...repeated(form, name), shape: inferShape(form.get(name)) });
   else
     for (const part of multipartParts(request) ?? []) {
       if (parameters.some((p) => p.in === "body" && p.name === part.name)) continue;
@@ -244,7 +265,7 @@ export function requestInputs(parameters: HttpParameter[], template: string, req
     const name = p.name;
     let value: unknown;
     if (p.in === "path") value = pathValues[name];
-    else if (p.in === "query") value = url.searchParams.get(name) ?? undefined;
+    else if (p.in === "query") value = valueOf(url.searchParams, name, p.repeatable);
     else if (p.in === "header") value = headerValue(request.headers, name);
     else if (p.in === "cookie") value = cookies.find((c) => c.slice(0, c.indexOf("=")) === name)?.slice(name.length + 1);
     else if (p.in === "body") {
@@ -254,10 +275,10 @@ export function requestInputs(parameters: HttpParameter[], template: string, req
           .slice(1)
           .split("/")
           .reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k.replace(/~1/g, "/").replace(/~0/g, "~")] : undefined), body);
-      else if (form) value = form.get(pointer || name) ?? undefined;
+      else if (form) value = valueOf(form, pointer || name, p.repeatable);
       else if (parts) value = parts.find((part) => part.name === (pointer || name) && part.filename === undefined)?.value;
     }
-    if (value !== undefined && value !== null) inputs.push({ parameter: name, literal: value as JsonValue });
+    if (value !== undefined) inputs.push({ parameter: name, literal: value as JsonValue });
   }
   return inputs;
 }
@@ -296,7 +317,55 @@ export function classifyExchange(graph: Graph, interfaceId: string | undefined, 
       // A syntax error in a stored signature is reported by the validator.
     }
   }
+  const said = iface && operationError(iface.protocol, entry);
+  if (said) return said;
   return { disposition: dispositionForStatus(status), reason: `from status ${status}` };
+}
+
+/** Codes of GraphQL errors that common servers use, with what they say about the request. */
+const GRAPHQL_CODES: Record<string, Disposition> = {
+  FORBIDDEN: "denied",
+  UNAUTHENTICATED: "unauthenticated",
+  BAD_USER_INPUT: "invalid",
+  GRAPHQL_PARSE_FAILED: "invalid",
+  GRAPHQL_VALIDATION_FAILED: "invalid",
+};
+
+function responseText(entry: HarEntry): string {
+  const { text = "", encoding } = entry.response?.content ?? {};
+  if (encoding !== "base64") return text;
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+}
+
+/** The code of the first error in a GraphQL answer that has errors, and whether it has any data beside them. */
+export function graphqlError(entry: HarEntry): { code?: string; data: boolean } | undefined {
+  try {
+    const body = JSON.parse(responseText(entry)) as { data?: unknown; errors?: Array<{ extensions?: { code?: unknown } }> } | null;
+    if (!Array.isArray(body?.errors) || !body.errors.length) return undefined;
+    const code = body.errors[0]?.extensions?.code;
+    return { ...(typeof code === "string" ? { code } : {}), data: !!body.data && typeof body.data === "object" && Object.values(body.data).some((v) => v !== null) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a SOAP answer is a Fault. */
+export const isSoapFault = (entry: HarEntry): boolean => /<(?:[\w.-]+:)?Body\b[^>]*>\s*<(?:[\w.-]+:)?Fault\b/.test(responseText(entry));
+
+/** GraphQL and SOAP can answer with an error under a status that says all went well. */
+function operationError(protocol: string, entry: HarEntry): { disposition: Disposition; reason: string } | undefined {
+  const error = protocol === "graphql" ? graphqlError(entry) : undefined;
+  if (error && !error.data) {
+    const known = error.code !== undefined && Object.hasOwn(GRAPHQL_CODES, error.code) ? GRAPHQL_CODES[error.code] : undefined;
+    // A status such as 401 says more than an error without a known code.
+    if (known || (entry.response?.status ?? 0) < 400) return { disposition: known ?? "error", reason: `from the GraphQL error ${error.code ?? "without a code"}` };
+  }
+  if (protocol === "soap" && isSoapFault(entry)) return { disposition: "error", reason: "from the SOAP Fault" };
+  return undefined;
 }
 
 /** A response signature proposed from a captured response: its status and, when present, content type. */

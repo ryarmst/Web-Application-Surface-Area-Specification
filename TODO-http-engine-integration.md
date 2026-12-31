@@ -17,7 +17,7 @@ WASMS-side work identified by the `http-engine` design review (`~/projects/http-
 ## Open
 
 - [ ] **Redaction vectors.** `test-vectors/evidence.json` covers hashing and truncation but not redaction. Redaction rewrites JSON bodies with `JSON.stringify`, which keeps member order; decide whether redacted bodies should be written as canonical JSON before publishing vectors, so other languages can match.
-- [ ] **GraphQL argument values.** A template records an Observation's value for an inline argument but sends the document unchanged (`graphql-argument-not-applied`). Rewriting argument literals needs a GraphQL parser in `@wasms/materialize`.
+- [x] **GraphQL argument values.** `@wasms/materialize` writes an Observation's value into the document (M6 L3).
 - [ ] **WebSocket materialisation.** Templates are not produced for `websocket` Interactions.
 - [x] **Wire-record retention.** Apply ADR 0023's retention rule when the evidence store lands (M5). Done in M5 S3: wire records follow their exchange in `wasms evidence purge`.
 - [ ] **Typed fixtures.** Add the new optional fields to `packages/core/src/types.fixtures.ts`.

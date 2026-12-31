@@ -104,6 +104,14 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 - `@wasms/core`: `shapeMismatch` and `shapeMismatches` say why a value cannot be one its Shape describes.
 - `@wasms/materialize` exports `toRawRequest`, `toCurl` and `openSlots`, so a GraphQL or SOAP request can also be written out as text. `@wasms/core` exports `nameOf`, `operationOf`, `interactionSummary` and `authzCells`, moved from the explorer.
 
+### Mapping traffic (M6, phase L3)
+- `wasms import` recognises GraphQL, SOAP and JSON-RPC: one Interaction per operation, with its variables, inline arguments, elements and headers, and results under status `200` told apart by the GraphQL error or SOAP Fault. An Interaction in which an earlier import mixed all operations at one address is replaced when nobody has worked on it ([packages/import](packages/import/README.md)).
+- Mapping checks `WASMS-M002` to `WASMS-M007` compare a model with the captured requests it was made from: whether each belongs to one Interaction, is modelled in full, and can be rebuilt ([docs/lint-rules.md](docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007)). `wasms import` and the `check` tool of `wasms mcp` report them.
+- SOAP representations take `elementForm` (`unqualified` for child elements without a namespace) and `namespaces` (prefixes for `elementPath`). An element with parts has an object as its value, and a repeated one a list ([docs/protocols.md](docs/protocols.md#3-soap-protocol-soap)).
+- `@wasms/materialize` writes values into the inline arguments of a GraphQL document. The diagnostic `graphql-argument-not-applied` now means that the document has no such argument.
+- `wasms import`: a query or form parameter sent more than once is `repeatable`, `null` values of JSON fields are kept, and the Shape of a list covers all its items, not only the first.
+- `@wasms/core` exports `readGraphql`, `readSoap`, `readInputs` and `graphqlDocumentHash`. It now depends on `graphql`.
+
 ## Earlier versions
 
 These entries were reconstructed from the git history in December 2026 and are approximate.

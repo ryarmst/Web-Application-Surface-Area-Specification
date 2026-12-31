@@ -7,10 +7,13 @@
 // must still be supplied at run time, and whether it may be used as an
 // insertion point. It never sends traffic and never resolves secrets.
 import {
+  KNOWN_XML_PREFIXES,
+  SOAP_NAMESPACES,
   canonicalJson,
   expressionsIn,
   isCompleteDiscriminator,
   renderTemplate,
+  withGraphqlArguments,
   type AuthScheme,
   type ComputedValue,
   type Discriminator,
@@ -25,6 +28,7 @@ import {
   type Observation,
   type Presence,
   type RestRepresentation,
+  type SentArgument,
   type Shape,
   type SoapRepresentation,
   type State,
@@ -32,6 +36,7 @@ import {
   type ExpressionScope,
 } from "@wasms/core";
 
+export { MAPPING_RULES, checkMapping, describeMapping, type MappingProblem, type MappingReport, type MappingRule } from "./mapping.js";
 export { hasBrokenLines, openSlots, toCurl, toRawRequest, type RawRequestOptions } from "./render.js";
 
 export const TEMPLATE_FORMAT = "wasms-request-template/1";
@@ -177,14 +182,6 @@ export interface MaterializeOptions {
 
 // ----- helpers -----
 
-const SOAP_NS = { "1.1": "http://schemas.xmlsoap.org/soap/envelope/", "1.2": "http://www.w3.org/2003/05/soap-envelope" } as const;
-const KNOWN_XML_PREFIXES: Record<string, string> = {
-  wsse: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd",
-  wsu: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd",
-  wsa: "http://www.w3.org/2005/08/addressing",
-  ds: "http://www.w3.org/2000/09/xmldsig#",
-};
-
 const text = (v: JsonValue): string => (typeof v === "string" ? v : canonicalJson(v));
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const pointerToken = (s: string) => s.replace(/~/g, "~0").replace(/\//g, "~1");
@@ -215,26 +212,45 @@ interface XmlNode {
   text?: string;
 }
 
-/** Sets an element's text, or an attribute when the last path step is `@name`. */
-function xmlInsert(root: XmlNode, path: string, value: string) {
+/** Gives an element a value: text, nothing (`xsi:nil`), or an object of "@attribute", "#text" and child elements. */
+function xmlSet(node: XmlNode, value: JsonValue) {
+  if (value === null) node.attributes.push(["xsi:nil", "true"]);
+  else if (typeof value !== "object" || Array.isArray(value)) node.text = text(value);
+  else for (const [key, v] of Object.entries(value)) key === "#text" ? (node.text = text(v)) : xmlInsert(node, key, v, Array.isArray(v));
+}
+
+/**
+ * Sets the element at a path, or an attribute when the last step is `@name`. With `repeat`, a list becomes one element
+ * for each of its values.
+ */
+function xmlInsert(root: XmlNode, path: string, value: JsonValue, repeat = false) {
   const steps = path.split("/").filter(Boolean);
   const last = steps.at(-1);
-  const attribute = last?.startsWith("@") ? last.slice(1) : undefined;
-  let cursor = root;
-  for (const name of attribute ? steps.slice(0, -1) : steps) {
-    let next = cursor.children.find((c) => c.name === name);
-    if (!next) {
-      next = { name, children: [], attributes: [] };
-      cursor.children.push(next);
-    }
-    cursor = next;
+  if (last?.startsWith("@") || last === undefined) {
+    const cursor = steps.slice(0, -1).reduce(childOf, root);
+    if (last === undefined) root.text = text(value);
+    else setAttribute(cursor, last.slice(1), text(value));
+    return;
   }
-  if (attribute === undefined) cursor.text = value;
-  else {
-    const existing = cursor.attributes.find(([n]) => n === attribute);
-    if (existing) existing[1] = value;
-    else cursor.attributes.push([attribute, value]);
+  const parent = steps.slice(0, -1).reduce(childOf, root);
+  if (!repeat || !Array.isArray(value)) return xmlSet(childOf(parent, last), value);
+  for (const v of value) {
+    const node: XmlNode = { name: last, children: [], attributes: [] };
+    parent.children.push(node);
+    xmlSet(node, v);
   }
+}
+
+function childOf(parent: XmlNode, name: string): XmlNode {
+  let next = parent.children.find((c) => c.name === name);
+  if (!next) parent.children.push((next = { name, children: [], attributes: [] }));
+  return next;
+}
+
+function setAttribute(node: XmlNode, name: string, value: string) {
+  const existing = node.attributes.find(([n]) => n === name);
+  if (existing) existing[1] = value;
+  else node.attributes.push([name, value]);
 }
 
 function xmlWrite(node: XmlNode, indent: string, extraAttrs = ""): string {
@@ -258,7 +274,7 @@ function prefixesIn(node: XmlNode, out = new Set<string>()): Set<string> {
 
 interface Context {
   graph: Graph;
-  options: MaterializeOptions;
+  options: Omit<MaterializeOptions, "interactionId">;
   interaction: Interaction;
   observation?: Observation;
   state?: State;
@@ -418,6 +434,9 @@ function wireText(ctx: Context, slot: Slot): string | undefined {
   if (needs!.length < expressionsIn(expression).length) return String(renderTemplate(expression, ctx.options.scope ?? {}).value);
   return expression;
 }
+
+/** The value a slot puts in the request: its own, which may be null, or else placeholder text. */
+const sentValue = (ctx: Context, slot: Slot): JsonValue | undefined => (slot.value.value !== undefined ? slot.value.value : wireText(ctx, slot));
 
 function isSessionInput(scheme: AuthScheme | undefined, location: string | undefined, name: string): boolean {
   if (!scheme) return false;
@@ -584,7 +603,7 @@ function materializeHttp(ctx: Context, rep: RestRepresentation | DocumentReprese
   const b = new RequestBuilder(rep.path ?? "/");
   const body: Array<{ part: HttpPart; value: JsonValue | string }> = [];
   for (const part of parts) {
-    const v = part.slot.value.value ?? wireText(ctx, part.slot);
+    const v = sentValue(ctx, part.slot);
     if (v === undefined) continue;
     const repeats = part.repeatable && Array.isArray(v) && (part.location === "query" || (part.location === "body" && (encoding === "form" || encoding === "multipart")));
     for (const value of repeats ? v : [v]) {
@@ -646,27 +665,29 @@ function materializeGraphql(ctx: Context, rep: GraphqlRepresentation, scheme: Au
     const input = inputs.get(v.name);
     const value = input ? resolveValue(ctx, input, v.name, 0, { ref: v.shapeRef, entity: v.entityRef }) : resolveValue(ctx, {}, v.name);
     const slot = pushSlot(ctx, v.name, input ? "observation" : "parameter", varLocator(pointer), value, v);
-    const w = slot.value.value ?? wireText(ctx, slot);
+    const w = sentValue(ctx, slot);
     if (w !== undefined) setPointer(variables, pointer, w as JsonValue);
   }
   const docLocator: LocatorStep[] = inBody ? [{ in: "body" }, { decode: "json", pointer: "/query" }] : [{ in: "query", name: "query" }];
+  const written: SentArgument[] = [];
   for (const a of rep.arguments ?? []) {
     const input = inputs.get(a.name);
-    const value: SlotValue = input ? resolveValue(ctx, input, a.name, 0, { ref: a.shapeRef, entity: a.entityRef }) : { kind: "in-document" };
-    if (input && value.kind !== "in-document") {
-      ctx.diagnostics.push({
-        code: "graphql-argument-not-applied",
-        message: `Input for inline argument ${a.fieldPath}(${a.argument}) is recorded on the slot; the document is sent unchanged.`,
-        target: a.name,
-      });
-    }
-    pushSlot(ctx, a.name, input ? "observation" : "parameter", [...docLocator, { decode: "graphql-argument", fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}) }], value, a);
+    const supplied = ctx.options.values?.[a.name];
+    const value: SlotValue = input || supplied !== undefined ? resolveValue(ctx, input ?? {}, a.name, 0, { ref: a.shapeRef, entity: a.entityRef }) : { kind: "in-document" };
+    const slot = pushSlot(ctx, a.name, input ? "observation" : "parameter", [...docLocator, { decode: "graphql-argument", fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}) }], value, a);
+    const w = value.kind === "in-document" ? undefined : sentValue(ctx, slot);
+    if (w !== undefined) written.push({ fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}), value: w });
+  }
+  const { document, missing } = rep.document && written.length ? withGraphqlArguments(rep.document, rep.operationName, written) : { document: rep.document, missing: written };
+  for (const m of missing) {
+    const name = rep.arguments!.find((a) => a.fieldPath === m.fieldPath && a.argument === m.argument && (a.valuePath || "") === (m.valuePath || ""))!.name;
+    ctx.diagnostics.push({ code: "graphql-argument-not-applied", message: `The document has no inline argument ${m.fieldPath}(${m.argument}${m.valuePath ?? ""}), so its value is recorded on the slot only.`, target: name });
   }
 
   const persisted = rep.persistedQuery && rep.documentHash ? { persistedQuery: { version: 1, sha256Hash: rep.documentHash.replace(/^sha256:/, "") } } : undefined;
   if (rep.persistedQuery && !rep.documentHash) ctx.diagnostics.push({ code: "persisted-query-without-hash", message: "persistedQuery is set but documentHash is missing.", target: ctx.interaction.id });
   const payload: Record<string, JsonValue> = {};
-  if (rep.document && !persisted) payload.query = rep.document;
+  if (document && !persisted) payload.query = document;
   if (rep.operationName) payload.operationName = rep.operationName;
   if (Object.keys(variables).length) payload.variables = variables;
   if (persisted) payload.extensions = persisted;
@@ -692,10 +713,12 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
   const bodyPath = (elementPath: string) => `/Envelope/Body/${rep.operation}/${elementPath}`;
   const locator = (where: string, path: string): LocatorStep[] =>
     where === "http-header" ? [{ in: "header", name: path }] : [{ in: "body" }, { decode: "xml", path: where === "soap-header" ? `/Envelope/Header/${path}` : bodyPath(path) }];
-  const place = (where: string, path: string, value: string | undefined) => {
+  const place = (where: string, path: string, slot: Slot, repeat = false) => {
+    // An object or list is written as elements.
+    const value = sentValue(ctx, slot);
     if (value === undefined) return;
-    if (where === "http-header") b.header(path, value);
-    else xmlInsert(where === "soap-header" ? header : op, path, value);
+    if (where === "http-header") b.header(path, text(value));
+    else xmlInsert(where === "soap-header" ? header : op, path, value, repeat);
   };
 
   for (const input of ctx.state?.request?.inputs ?? []) {
@@ -708,7 +731,7 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
         ? isSessionInput(scheme, "header", name)
         : isSessionInput(scheme, "body", name) || isSessionInput(scheme, "body", name.split("/").pop()!);
     const slot = pushSlot(ctx, name, "state", locator(where, name), resolveValue(ctx, input, name), input, session);
-    place(where, name, wireText(ctx, slot));
+    place(where, name, slot);
   }
   for (const input of ctx.observation?.inputs ?? []) {
     const p = input.parameter ? byName.get(input.parameter) : undefined;
@@ -719,13 +742,13 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
     consumed.add(p.name);
     const path = p.elementPath ?? p.name;
     const slot = pushSlot(ctx, p.name, "observation", locator(p.in, path), resolveValue(ctx, input, p.name, 0, { ref: p.shapeRef, entity: p.entityRef }), p);
-    place(p.in, path, wireText(ctx, slot));
+    place(p.in, path, slot, p.repeatable);
   }
   for (const p of rep.parameters ?? []) {
     if (consumed.has(p.name)) continue;
     const path = p.elementPath ?? p.name;
     const slot = pushSlot(ctx, p.name, "parameter", locator(p.in, path), resolveValue(ctx, {}, p.name), p);
-    place(p.in, path, wireText(ctx, slot));
+    place(p.in, path, slot, p.repeatable);
   }
 
   const prefixes = new Set([...prefixesIn(header), ...prefixesIn(op)]);
@@ -733,17 +756,18 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
   const decls = [...prefixes]
     .sort()
     .map((prefix) => {
-      const ns = KNOWN_XML_PREFIXES[prefix];
+      const ns = { ...KNOWN_XML_PREFIXES, ...rep.namespaces }[prefix];
       if (!ns) ctx.diagnostics.push({ code: "unknown-xml-prefix", message: `XML prefix ${prefix} has no known namespace; declared as urn:wasms:prefix:${prefix}.`, target: prefix });
       return ` xmlns:${prefix}="${ns ?? `urn:wasms:prefix:${prefix}`}"`;
     })
     .join("");
   const envelope = [
     `<?xml version="1.0" encoding="utf-8"?>`,
-    `<${env}:Envelope xmlns:${env}="${SOAP_NS[rep.soapVersion]}"${decls}>`,
+    `<${env}:Envelope xmlns:${env}="${SOAP_NAMESPACES[rep.soapVersion]}"${decls}>`,
     ...(header.children.length ? [xmlWrite(header, "  ")] : []),
     `  <${env}:Body>`,
-    xmlWrite(op, "    ", ` xmlns="${escapeXml(rep.namespace)}"`),
+    // An unprefixed name is in the namespace that `xmlns` gives, so elements in none need a prefix on their parent instead.
+    rep.elementForm === "unqualified" ? xmlWrite({ ...op, name: `op:${op.name}` }, "    ", ` xmlns:op="${escapeXml(rep.namespace)}"`) : xmlWrite(op, "    ", ` xmlns="${escapeXml(rep.namespace)}"`),
     `  </${env}:Body>`,
     `</${env}:Envelope>`,
   ].join("\n");
@@ -761,10 +785,15 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
 
 export function materialize(graph: Graph, options: MaterializeOptions): RequestTemplate {
   const interaction = graph.get(options.interactionId) as Interaction | undefined;
-  const diagnostics: Diagnostic[] = [];
   if (!interaction || graph.typeOf(options.interactionId) !== "interaction") {
     throw new Error(`Interaction ${options.interactionId} is not in the graph`);
   }
+  return materializeInteraction(graph, interaction, options);
+}
+
+/** As `materialize`, for an Interaction that need not be the one in the graph. */
+export function materializeInteraction(graph: Graph, interaction: Interaction, options: Omit<MaterializeOptions, "interactionId">): RequestTemplate {
+  const diagnostics: Diagnostic[] = [];
   const observation = options.observationId ? interaction.observations?.find((o) => o.id === options.observationId) : undefined;
   if (options.observationId && !observation) diagnostics.push({ code: "unknown-id", message: `Observation ${options.observationId} is not on ${interaction.id}.`, target: options.observationId });
   const stateId = options.stateId ?? observation?.stateRef;

@@ -42,6 +42,11 @@ export function mergeShapes(a: Shape, b: Shape): Shape {
     const y = b.items?.shape;
     return { ...a, items: { shape: x && y ? mergeShapes(x, y) : (x ?? y ?? { kind: "opaque" }) } };
   }
+  if (a.kind === "xml-element") {
+    const members = (key: "attributes" | "children") => (a[key] || b[key] ? { [key]: mergeMembers(a[key] ?? [], b[key] ?? []) } : {});
+    const [x, y] = [a.textContent?.shape, b.textContent?.shape];
+    return { ...a, ...members("attributes"), ...members("children"), ...(x || y ? { textContent: { shape: x && y ? mergeShapes(x, y) : (x ?? y)! } } : {}) };
+  }
   if (a.kind === "string" && a.format !== b.format) {
     const { format: _f, ...rest } = a;
     return rest;
@@ -58,6 +63,7 @@ function mergeMembers(a: ChildEntry[], b: ChildEntry[]): ChildEntry[] {
     const nullable = x?.shape?.kind === "null" || y?.shape?.kind === "null" || x?.presence === "nullable" || y?.presence === "nullable";
     const shape = x?.shape && y?.shape ? mergeShapes(x.shape, y.shape) : (x?.shape ?? y?.shape);
     const entry: ChildEntry = { ...(x ?? y)!, ...(shape ? { shape } : {}) };
+    if (x?.repeatable || y?.repeatable) entry.repeatable = true;
     if (!x || !y || x.presence === "optional" || y.presence === "optional") entry.presence = "optional";
     else if (nullable && shape?.kind !== "null") entry.presence = "nullable";
     out.push(entry);

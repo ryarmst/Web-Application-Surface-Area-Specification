@@ -12,7 +12,7 @@ Last updated: 2026-12-31.
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
 | Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
-| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [five decisions](m6-plan.md#decisions-for-ryan) are open. L3 to L5 not started. |
+| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [five decisions](m6-plan.md#decisions-for-ryan) are open. Phase L3 (mapping traffic): design accepted, step 1 of 4 built ([l3-design.md](l3-design.md)). L4 and L5 not started. |
 | Burp extension (M8) | Not started. |
 
 ## Active work
@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L3, step 1: GraphQL, SOAP and JSON-RPC in the importer, renderer fixes, the mapping checks ([l3-design.md](l3-design.md)) | `claude/m6-l3-recognition` | Claude | In progress |
+| M6 phase L3, step 1: GraphQL, SOAP and JSON-RPC in the importer, renderer fixes, the mapping checks ([l3-design.md](l3-design.md)) | `claude/m6-l3-recognition` | Claude | Built, in review |
 
 ## Files
 

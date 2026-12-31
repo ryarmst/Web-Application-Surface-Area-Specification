@@ -20,6 +20,9 @@
       "path": "../core"
     },
     {
+      "path": "../materialize"
+    },
+    {
       "path": "../store"
     }
   ]

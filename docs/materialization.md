@@ -142,7 +142,7 @@ A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter wh
 | `session` | An expression in a session identifier or companion token. The runner fills it from the live session. |
 | `computed` | A [computed function](expressions.md#computed-values-computed) the runner evaluates per request. `afterInsertion: true` means an argument reads `$request`, such as an HMAC over the body, so the value must be computed after any payload is inserted. |
 | `generated`, `external`, `fuzz` | Generated at run time, supplied by a person, or an insertion point named in the spec. |
-| `in-document` | Already written in the request, such as a GraphQL inline argument. |
+| `in-document` | Already written in the request, such as a GraphQL inline argument without a value of its own. An Input with a value replaces what the document says. |
 | `missing` | No value is known. A required parameter appears as a placeholder. So does an input whose source leads nowhere, such as an undeclared variable or a `roleRelative` value that no Principal owns; `reason` says why. |
 
 Secrets are never resolved during materialization: `$secrets.…` stays in `needs` for the runner to resolve at run time.

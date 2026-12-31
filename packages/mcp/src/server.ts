@@ -154,7 +154,7 @@ export function createServer(source: ModelSource): McpServer {
     "check",
     {
       title: "Check a model",
-      description: "Lint and analysis results: broken references, missing information, untested authorization, suspicious results such as access to another user's data without a Finding, and evidence that contradicts what is recorded. Most serious first.",
+      description: "Lint and analysis results: broken references, missing information, untested authorization, suspicious results such as access to another user's data without a Finding, evidence that contradicts what is recorded, and captured requests that the model does not explain (WASMS-M rules). Most serious first.",
       inputSchema: z.object({
         app,
         about: z.string().optional().describe("Only results about this object."),

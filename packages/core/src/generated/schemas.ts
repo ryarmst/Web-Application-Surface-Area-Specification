@@ -5477,6 +5477,26 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "minLength": 1,
     "description": "Namespace URI of the operation element."
    },
+   "elementForm": {
+    "type": "string",
+    "enum": [
+     "qualified",
+     "unqualified"
+    ],
+    "default": "qualified",
+    "description": "Whether the elements inside the operation are in its namespace (qualified) or in none, as elementFormDefault in the service's XML Schema says."
+   },
+   "namespaces": {
+    "type": "object",
+    "propertyNames": {
+     "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+    },
+    "additionalProperties": {
+     "type": "string",
+     "minLength": 1
+    },
+    "description": "Namespace URIs by the prefix used in elementPath, for elements in another namespace than the operation's."
+   },
    "style": {
     "type": "string",
     "enum": [

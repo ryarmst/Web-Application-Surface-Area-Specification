@@ -173,7 +173,9 @@ One branch and pull request each:
 3. The trial on bookhive and ledgerline, with the results in m6-plan.md. It also compares the flags with the actual mistakes: which mistakes had a question, and which questions were worth asking.
 4. The review board in the explorer. It comes after the trial, which shows what a person needs on a card.
 
-The first adds the `graphql` package to `@wasms/import`, to parse operations properly.
+The first adds the `graphql` package to `@wasms/core`, to parse operations properly. The code that reads requests is there, because the importer and the checks both need it. The checks are in `@wasms/materialize`, beside the renderer that check 4 uses, and their rules are `WASMS-M002` to `WASMS-M007`.
+
+Building step 1 showed two limits that the design did not list: users who sign in with WS-Security in a SOAP header are not told apart, and two requests with one GraphQL operation name but different fields share one document (a warning).
 
 ## Needed from Ryan
 

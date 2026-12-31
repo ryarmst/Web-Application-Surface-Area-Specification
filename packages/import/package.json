@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@wasms/core": "0.6.0",
+    "@wasms/materialize": "0.6.0",
     "@wasms/store": "0.6.0",
     "@xmldom/xmldom": "^0.9.12",
     "yaml": "^2.8.1"

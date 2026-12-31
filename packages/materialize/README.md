@@ -21,4 +21,8 @@ From the command line:
 node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
 ```
 
+`materializeInteraction(graph, interaction, options)` does the same for an Interaction that is not in the graph, such as an edited copy.
+
+`checkMapping(graph, exchanges)` compares a model with the captured requests it was made from, and `describeMapping(report)` writes the result as text ([rules](../../docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007)).
+
 `toRawRequest(template)` and `toCurl(template)` write a template as text for Burp or a shell, for all four protocols; `openSlots(template)` lists the values still to supply. The explorer's Composer uses them.
