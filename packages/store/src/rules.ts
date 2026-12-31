@@ -17,10 +17,10 @@
 // Changing or deleting a fact that is verified or that a person wrote waits for review
 // when a language model does it (reviewOf; ADR 0030).
 //
-// A fact is a document or an object with a WASMS id inside one (an Observation). Its
-// verified flag is its own provenance's, or else the one it inherits. Ids in free-form
-// values and in links to other systems (externalTests) belong to the fact that holds them.
-import { canonicalJson, isId, type Provenance, type WasmsDocument } from "@wasms/core";
+// A fact is a document or an Observation inside one. Its verified flag is its own
+// provenance's, or else the one it inherits. Any other id in a document (in an example, an
+// extension or a link to another system) is part of the fact that holds it.
+import { canonicalJson, type Interaction, type Provenance, type WasmsDocument } from "@wasms/core";
 import type { ChangeSource } from "./types.js";
 
 export interface RuleViolation {
@@ -41,51 +41,25 @@ interface Fact {
   content: string;
 }
 
-/** Members that hold free-form values: an id inside one is data, not a fact's. */
-const FREE_FORM = new Set(["provenance", "extensions", "examples", "literal"]);
-
-/** Facts in a document by id: the document itself and every object with a WASMS id inside it. */
+/** Facts in a document by id: the document itself and its Observations. */
 function factsOf(doc: WasmsDocument): Map<string, Fact> {
   const out = new Map<string, Fact>();
-  const visit = (value: unknown, path: string, inherited: Partial<Provenance>, isFact: boolean) => {
-    if (Array.isArray(value)) {
-      value.forEach((v, i) => visit(v, `${path}/${i}`, inherited, false));
-      return;
-    }
-    if (!value || typeof value !== "object") return;
-    const obj = value as Record<string, unknown>;
-    const id = isId(obj.id) ? obj.id : undefined;
-    const own = obj.provenance as Provenance | undefined;
+  const { observations = [], ...rest } = doc as WasmsDocument & Pick<Interaction, "observations">;
+  const add = (id: string, path: string, value: { provenance?: Provenance }, inherited: Partial<Provenance>) => {
+    const own = value.provenance;
     // The provenance that holds here. Evidence and notes belong to the fact that lists them. A fact
     // that starts to spell out what it inherited has not changed.
     const { evidence: _evidence, corroboratedBy: _corroboratedBy, notes: _notes, ...holds } = own ?? inherited;
-    if (isFact || id) {
-      out.set(id ?? doc.id, {
-        path,
-        verified: holds.verified === true,
-        ...(holds.origin && { origin: holds.origin }),
-        content: canonicalJson({ ...(withoutNested(obj) as object), provenance: own ?? holds }),
-      });
-    }
-    for (const [k, v] of Object.entries(obj)) {
-      if (FREE_FORM.has(k)) continue;
-      visit(v, `${path}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`, holds, false);
-    }
+    const content = canonicalJson({ ...value, provenance: own ?? holds });
+    // The schema does not stop an id from being used twice. Both copies count, so that one cannot hide a change to the other.
+    const twin = out.get(id);
+    const origin = twin?.origin === "manual" ? twin.origin : holds.origin;
+    out.set(id, { path, verified: holds.verified === true || !!twin?.verified, ...(origin && { origin }), content: twin ? `${twin.content}\n${content}` : content });
+    return holds;
   };
-  visit(doc, "", {}, true);
+  const inherited = add(doc.id, "", rest as { provenance?: Provenance }, {});
+  observations.forEach((o, i) => add(o.id, `/observations/${i}`, o, inherited));
   return out;
-}
-
-/** A copy without the facts nested in it. Free-form values stay whole. */
-function withoutNested(obj: Record<string, unknown>): unknown {
-  const nested = (v: unknown) => !!v && typeof v === "object" && isId((v as { id?: unknown }).id);
-  const strip = (v: unknown, top: boolean): unknown => {
-    if (Array.isArray(v)) return v.filter((x) => !nested(x)).map((x) => strip(x, false));
-    if (!v || typeof v !== "object") return v;
-    if (!top && nested(v)) return undefined;
-    return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, FREE_FORM.has(k) ? x : strip(x, false)]));
-  };
-  return strip(obj, true);
 }
 
 /**

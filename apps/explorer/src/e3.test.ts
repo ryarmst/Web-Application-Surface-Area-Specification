@@ -162,7 +162,7 @@ describe("server backend", () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify({ error: "1 document does not match the schema (x/safety: bad)." }), { status: 422 }));
     vi.stubGlobal("fetch", fetch);
     await expect(new ServerBackend().saveDocuments("app", [{ id: "x" } as unknown as WasmsDocument])).rejects.toThrow("does not match the schema");
-    expect(fetch).toHaveBeenCalledWith("/api/apps/app/documents", expect.objectContaining({ method: "PUT", body: JSON.stringify({ documents: [{ id: "x" }] }) }));
+    expect(fetch).toHaveBeenCalledWith("/api/apps/app/changes", expect.objectContaining({ method: "POST", body: JSON.stringify({ put: [{ id: "x" }], delete: [] }) }));
   });
 
   it("treats a missing exchange as absent", async () => {

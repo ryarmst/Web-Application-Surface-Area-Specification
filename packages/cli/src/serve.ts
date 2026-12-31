@@ -9,9 +9,9 @@ import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Graph, OBJECT_TYPES, exportOrder, exportPathFor, hashEntry, isId, parseSuppressions, renderIndex, typeOfId, validateDocument, validateExchange, type Exchange, type WasmsDocument } from "@wasms/core";
+import { Graph, OBJECT_TYPES, canonicalJson, exportOrder, exportPathFor, hashEntry, isId, parseSuppressions, renderIndex, typeOfId, validateDocument, validateExchange, type Exchange, type WasmsDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
-import { HttpError, openEvents, readBody, send } from "./serve-http.js";
+import { HttpError, openEvents, readBody, readChange, send, type SavedChange } from "./serve-http.js";
 import { openStoreApi, type StoreApi } from "./serve-store.js";
 
 export interface ServeOptions {
@@ -312,6 +312,52 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     return documents as WasmsDocument[];
   }
 
+  /**
+   * Writes and deletes documents, once all of them are checked. With `base`, the versions the
+   * edits started from, a document whose file is different now is not overwritten (409).
+   */
+  async function saveChange(slug: string, dir: string, change: SavedChange) {
+    const put = checkDocuments(change.put);
+    if (change.delete.some((id) => !isId(id))) throw new HttpError(400, "Expected a list of ids.");
+    if (change.delete.some((id) => typeOfId(id) === "application")) throw new HttpError(422, "The Application document cannot be deleted.");
+    const known = await sourcesOf(slug, dir);
+    const files = new Map<string, { rel: string; file: string }>();
+    for (const id of [...put.map((d) => d.id), ...change.delete]) {
+      const rel = known.get(id) ?? exportPathFor(id);
+      const file = inside(dir, rel);
+      await realInside(dir, file);
+      files.set(id, { rel, file });
+    }
+    const stale: string[] = [];
+    for (const [id, { rel, file }] of files) {
+      if (!change.base || !Object.hasOwn(change.base, id)) continue;
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      let now: unknown = null;
+      try {
+        if (text !== undefined) now = JSON.parse(text);
+      } catch {
+        throw new HttpError(422, `${rel} is not valid JSON, perhaps because another program is editing it. Fix it before saving.`);
+      }
+      if (canonicalJson(now) !== canonicalJson(change.base[id] ?? null)) stale.push(id);
+    }
+    if (stale.length) throw new HttpError(409, `Changed on disk since you read ${stale.length === 1 ? "it" : "them"}: ${stale.join(", ")}.`, stale);
+    for (const id of change.delete) {
+      const { file } = files.get(id)!;
+      wrote(file, null);
+      await rm(file, { force: true });
+      known.delete(id);
+    }
+    for (const doc of put) {
+      const { rel, file } = files.get(doc.id)!;
+      const text = json(exportOrder(doc));
+      wrote(file, text);
+      await writeAtomic(file, text);
+      known.set(doc.id, rel);
+    }
+    refreshIndex(slug, dir);
+    return { saved: put.length, deleted: change.delete.length };
+  }
+
   async function checkExchange(value: unknown): Promise<Exchange> {
     const { errors } = validateExchange(value);
     if (errors.length) throw new HttpError(422, `The exchange does not match the schema (${errors[0]!.path}: ${errors[0]!.message}).`, errors);
@@ -604,39 +650,10 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     }
 
     const [what, arg] = rest;
-    if (what === "documents" && rest.length === 1) {
-      const body = await readBody(req);
-      if (method === "PUT") {
-        const docs = checkDocuments((body as { documents?: unknown } | undefined)?.documents);
-        const known = await sourcesOf(slug, dir);
-        for (const doc of docs) {
-          const rel = known.get(doc.id) ?? exportPathFor(doc.id);
-          const file = inside(dir, rel);
-          await realInside(dir, file);
-          const text = json(exportOrder(doc));
-          wrote(file, text);
-          await writeAtomic(file, text);
-          known.set(doc.id, rel);
-        }
-        refreshIndex(slug, dir);
-        return send(res, 200, { saved: docs.length });
-      }
-      if (method === "DELETE") {
-        const ids = (body as { ids?: unknown } | undefined)?.ids;
-        if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !isId(id))) throw new HttpError(400, "Expected a list of ids.");
-        const known = await sourcesOf(slug, dir);
-        for (const id of ids as string[]) {
-          if (typeOfId(id) === "application") throw new HttpError(422, "The Application document cannot be deleted.");
-          const file = inside(dir, known.get(id) ?? exportPathFor(id));
-          await realInside(dir, file);
-          wrote(file, null);
-          await rm(file, { force: true });
-          known.delete(id);
-        }
-        refreshIndex(slug, dir);
-        return send(res, 200, { deleted: ids.length });
-      }
-      throw new HttpError(405, "Method not allowed.");
+    if (what === "changes" && rest.length === 1) {
+      if (method !== "POST") throw new HttpError(405, "Method not allowed.");
+      const change = readChange(await readBody(req));
+      return send(res, 200, await saveChange(slug, dir, change));
     }
     if (what === "evidence") {
       if (!arg && method === "GET") return send(res, 200, await listEvidence(dir));

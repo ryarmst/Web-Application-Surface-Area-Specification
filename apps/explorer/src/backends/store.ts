@@ -1,6 +1,6 @@
 import type { Exchange, Sourced, Suppression, WasmsDocument } from "@wasms/core";
-import { call, ServerError, serverSession, watchEvents } from "./server";
-import { StaleSaveError, type AppDocuments, type AppImport, type AppSummary, type ChangeDetail, type ChangesetInfo, type ChangesetResult, type ChangesetStatus, type RevisionInfo, type SaveChange, type WorkspaceBackend } from "./types";
+import { call, postChange, ServerError, serverSession, watchEvents } from "./server";
+import type { AppDocuments, AppImport, AppSummary, ChangeDetail, ChangesetInfo, ChangesetResult, ChangesetStatus, RevisionInfo, SaveChange, WorkspaceBackend } from "./types";
 
 const path = (slug: string) => `store/apps/${encodeURIComponent(slug)}`;
 
@@ -43,13 +43,8 @@ export class StoreBackend implements WorkspaceBackend {
     await call("DELETE", path(slug));
   }
 
-  async saveChanges(slug: string, change: SaveChange, message?: string): Promise<void> {
-    try {
-      await call("POST", `${path(slug)}/changes`, { ...change, ...(message && { message }) });
-    } catch (err) {
-      if (err instanceof ServerError && err.status === 409) throw new StaleSaveError(err.message);
-      throw err;
-    }
+  saveChanges(slug: string, change: SaveChange, message?: string): Promise<void> {
+    return postChange(path(slug), { ...change, ...(message && { message }) });
   }
 
   saveDocuments(slug: string, documents: WasmsDocument[]): Promise<void> {

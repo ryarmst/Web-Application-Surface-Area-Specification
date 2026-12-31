@@ -134,6 +134,29 @@ test("an unsaved edit is kept when its file changes on disk", async () => {
   await expect.poll(async () => JSON.parse(await readFile(loginFile(), "utf8")).safety).toBe("state-changing");
 });
 
+test("two tabs on one folder: the second save does not overwrite the first", async () => {
+  // The server does not report its own writes, so the second tab hears of the first one's save only when it saves.
+  const second = await page.context().newPage();
+  await second.goto(`http://127.0.0.1:${server.port}/#/app/simple-spa/surface`);
+  await second.getByRole("row", { name: /auth\/login/ }).click();
+  const safety = second.locator('[data-pane="inspector"]').getByLabel("Safety");
+  await expect(safety).toHaveValue("state-changing");
+
+  await pane("inspector").getByLabel("Safety").selectOption("destructive");
+  await page.keyboard.press("Control+s");
+  await expect(saveButton()).toHaveText("Saved");
+
+  await safety.selectOption("safe");
+  await second.keyboard.press("Control+s");
+  const dialog = second.getByRole("dialog", { name: "Changed by another program" });
+  await expect(dialog).toContainText("destructive");
+  expect(JSON.parse(await readFile(loginFile(), "utf8")).safety).toBe("destructive");
+  await dialog.getByRole("button", { name: "Use the other version" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(safety).toHaveValue("destructive");
+  await second.close();
+});
+
 test("Open file in editor opens the object's file", async () => {
   await page.getByRole("row", { name: /auth\/login/ }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Open file in editor" }).click();

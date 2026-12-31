@@ -162,9 +162,9 @@ export interface WorkspaceBackend {
   /** Reads the given files again, for reloading only what changed. */
   readFiles?(slug: string, paths: string[]): Promise<{ files: FileRead[]; summary?: AppSummary }>;
 
-  // A store records every write (M5 S2). These exist only on the store backend.
-  /** Writes and deletes documents as one changeset. Preferred over saveDocuments and deleteDocuments where present. */
+  /** Writes and deletes documents in one step, refusing to overwrite newer versions. Preferred over saveDocuments and deleteDocuments where present. A store records it as one changeset with the message. */
   saveChanges?(slug: string, change: SaveChange, message?: string): Promise<void>;
+  // A store records every write (M5 S2). These exist only on the store backend.
   /** A document's applied revisions, newest first. */
   history?(slug: string, id: string): Promise<RevisionInfo[]>;
   listChangesets?(slug: string, status?: ChangesetStatus): Promise<ChangesetInfo[]>;

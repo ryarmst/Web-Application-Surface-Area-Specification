@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseSuppressions, typeOfId, type Exchange, type WasmsDocument, type WireRecord } from "@wasms/core";
 import { SqliteStore, StoreError, exportFolder, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
 import { defaultActor } from "./actor.js";
-import { HttpError, openEvents, readBody, send } from "./serve-http.js";
+import { HttpError, openEvents, readBody, readChange, send } from "./serve-http.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
@@ -231,15 +231,10 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
 
     const [what, arg, action] = rest;
     if (what === "changes" && rest.length === 1 && method === "POST") {
-      const body = ((await readBody(req)) ?? {}) as { put?: unknown; delete?: unknown; message?: unknown; base?: unknown };
-      const put = documentList(body.put, "documents") as WasmsDocument[];
-      const del = documentList(body.delete, "ids");
-      if (del.some((id) => typeof id !== "string")) throw new HttpError(400, "Expected a list of ids.");
+      const { put, delete: del, base, message } = readChange(await readBody(req));
       if (del.includes(app.applicationId)) throw new HttpError(422, "The Application document cannot be deleted.");
-      // The versions the edits started from: a document that has changed since is not overwritten (409).
-      if (body.base !== undefined && (typeof body.base !== "object" || !body.base || Array.isArray(body.base))) throw new HttpError(400, "Expected the base versions by id.");
-      const expected = body.base as Record<string, WasmsDocument | null> | undefined;
-      const result = await writing(slug, () => store.apply(slug, { put, delete: del as string[] }, meta(typeof body.message === "string" ? body.message : undefined), expected && { expected }));
+      // A document that has changed since the edits started is not overwritten (409).
+      const result = await writing(slug, () => store.apply(slug, { put, delete: del }, meta(message), base && { expected: base }));
       return send(res, 200, { ...(result.changeset && { changeset: result.changeset }), unchanged: result.unchanged });
     }
     if (what === "evidence") {

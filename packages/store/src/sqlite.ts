@@ -533,6 +533,12 @@ export class SqliteStore implements Store {
     return held;
   }
 
+  /** For writes that cannot wait in the queue (reverts, purges): a language model may not make one that changes facts needing review. */
+  private refuseHeld(slug: string, applicationId: string, planned: Planned[], meta: ChangeMeta): void {
+    const held = meta.source === "llm" ? this.review(slug, applicationId, planned, true) : [];
+    if (held.length) throw new StoreError("review", "This changes facts that need a person's agreement, so a person has to do it.", { held, free: [] });
+  }
+
   /**
    * Facts of a document that a person added or changed, from its history. The changeset that
    * created the application does not count: copying a model into the store is not writing it.
@@ -752,6 +758,7 @@ export class SqliteStore implements Store {
         planned.push({ id: c.doc_id, type: typeOfId(c.doc_id)!, body, path: before?.path ?? current.path, base: this.currentRevision(row.app, c.doc_id) });
       }
       if (refused.length) throw rulesError(meta.source, refused);
+      this.refuseHeld(row.app, applicationId, planned, meta);
       const changeset = this.record(row.app, planned, { ...meta, message: meta.message ?? `Revert ${id}` }, at, "applied", id);
       this.sql("UPDATE changesets SET status = 'reverted', reverted_by = ? WHERE id = ?").run(changeset?.id ?? null, id);
       return { ...(changeset && { changeset }), conflicts };
@@ -1021,7 +1028,8 @@ export class SqliteStore implements Store {
     return this.transaction(() => {
       const conflicts = plan.rewrites.map((r) => ({ id: r.id, expected: r.revision, current: this.currentRevision(slug, r.id) })).filter((c) => c.expected !== c.current);
       if (conflicts.length) throw new StoreError("conflict", `Documents changed while the purge was planned (${conflicts.map((c) => c.id).join(", ")}). Run it again.`, conflicts);
-      const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), []);
+      const planned = this.plan(slug, app.application_id, plan.rewrites.map((r) => r.document), [], meta.source);
+      this.refuseHeld(slug, app.application_id, planned, meta);
       const changeset = this.record(slug, planned, meta, at, "applied");
       // A write since the plan (another process, or while files were read) may have pinned or referenced one of these: it stays.
       const deleted = (table: "exchanges" | "wires", unused: string, hashes: string[]) =>

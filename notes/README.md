@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer | `m6-l2-write` | Claude | Done, not reviewed or merged |
+| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer; its review and a trial with language models | `claude/m6-l2-review` (holds `m6-l2-write`) | Claude | In progress |
 
 ## Files
 
