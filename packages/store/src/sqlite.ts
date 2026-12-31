@@ -30,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { changedFacts, checkWriteRules, mergeChange, reviewOf, type HeldFact } from "./rules.js";
+import { checkWriteRules, factsByPerson, mergeChange, reviewOf, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -539,24 +539,16 @@ export class SqliteStore implements Store {
   }
 
   /**
-   * Facts of a document that a person added or changed, from its history. The changeset that
-   * created the application does not count: copying a model into the store is not writing it.
+   * Facts of a document that a person added, changed or agreed to change, from its history.
+   * The changeset that created the application does not count.
    */
   private editedByPerson(slug: string, applicationId: string, id: string): Set<string> {
     const created = (this.sql("SELECT changeset FROM changes WHERE app = ? AND doc_id = ? AND revision = 1").get(slug, applicationId) as { changeset: string } | undefined)?.changeset;
     const rows = this.sql(
       "SELECT c.changeset, c.body, s.source FROM changes c JOIN changesets s ON s.id = c.changeset WHERE c.app = ? AND c.doc_id = ? AND c.revision IS NOT NULL ORDER BY c.revision",
-    ).all(slug, id) as Array<{ changeset: string; body: string | null; source: string }>;
-    const out = new Set<string>();
-    let previous: string | null = null;
-    for (const r of rows) {
-      if ((r.source === "explorer" || r.source === "manual") && r.changeset !== created) {
-        const parse = (body: string | null) => (body === null ? null : (JSON.parse(body) as WasmsDocument));
-        for (const fact of changedFacts(parse(previous), parse(r.body))) out.add(fact);
-      }
-      previous = r.body;
-    }
-    return out;
+    ).all(slug, id) as Array<{ changeset: string; body: string | null; source: ChangeSource }>;
+    // Copying a model into the store wrote its first version; who does that says nothing about who wrote the model.
+    return factsByPerson(rows.map((r) => ({ source: r.changeset === created ? "import" : r.source, document: r.body === null ? null : (JSON.parse(r.body) as WasmsDocument) })));
   }
 
   /**
