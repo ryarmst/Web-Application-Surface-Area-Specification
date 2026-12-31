@@ -54,6 +54,10 @@ describe("Workflow editor", () => {
       "steps/3.refreshToken>outputs.refreshToken",
     ]);
     expect(drawn.blocks[4]!.inputs.find((p) => p.name === "grant_type")).toMatchObject({ fallback: "Observation" });
+    // Without an Observation, the Interaction's own discriminator gives the value.
+    const bare = wfOf(graph, SIGN_IN);
+    for (const step of bare.steps) delete step.observationRef;
+    expect(blocksOf(graph, bare).blocks[4]!.inputs.find((p) => p.name === "grant_type")).toMatchObject({ required: true, fallback: "Interaction" });
     expect(faults(drawn.blocks, drawn.links)).toEqual([]);
   });
 

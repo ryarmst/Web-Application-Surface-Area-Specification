@@ -165,6 +165,18 @@ describe("answers", () => {
     expect(matrix(app, { limit: 2 })).toContain("6 more; continue with offset 2.");
   });
 
+  it("says when a value that an Observation names is not in the model", async () => {
+    const app = await edited("simple-spa", (g) => {
+      const i = g.get("int_01M8QEDC0W000000000000000W") as Interaction;
+      (i.representation as { parameters: object[] }).parameters.push({ name: "note", in: "query" });
+      i.observations![0]!.inputs!.push({ parameter: "note", variable: "gone" });
+    });
+    const text = renderRequest(app, { interaction: "Get order", observation: "Owner" });
+    expect(text).toContain("?note=${note} HTTP/1.1");
+    expect(text).toContain("- note (query): Variable gone is not declared on the Observation.");
+    expect(text).not.toContain("Left out");
+  });
+
   it("filters by method, tag and verification", async () => {
     const app = await edited("simple-spa", (g) => {
       const i = g.get("int_01M8QEDC0W000000000000000W") as Interaction;

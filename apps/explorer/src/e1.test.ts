@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { actionsFor, curlFor } from "./actions/actions";
 import { rank } from "./actions/CommandPalette";
-import { toCurl } from "./actions/curl";
 import { ancestorsOf, countLeaves, filterTree, flatten, reviewTree, siteTree, typeTree } from "./panes/explorer/trees";
 import { simpleSpa } from "./test/simpleSpa";
 import { fromElk, toElk } from "./views/graph/layout";
@@ -225,13 +224,10 @@ describe("actions", () => {
     expect(actionsFor(LOGIN, { ...ctx, graph: broken }).map((a) => a.id)).not.toContain("curl");
   });
 
-  it("builds a cURL command with shell quoting", () => {
-    expect(curlFor(graph, graph.get(LOGIN) as never)).toMatch(/^curl -X POST 'https:\/\/api\.acme-store\.test\/auth\/login' -H 'Content-Type: application\/json'/);
-    expect(toCurl({ method: "POST", url: "https://x.test/a", headers: [{ name: "Host", value: "x.test" }, { name: "X", value: "it's" }], body: "{}" })).toBe(
-      "curl -X POST 'https://x.test/a' -H 'X: it'\\''s' --data-raw '{}'",
-    );
-    // Unresolved placeholders would be read as URL globs without -g.
-    expect(toCurl({ method: "GET", url: "https://x.test/orders/{orderId}", headers: [] })).toBe("curl -g -X GET 'https://x.test/orders/{orderId}'");
+  it("builds a cURL command", () => {
+    const command = curlFor(graph, graph.get(LOGIN) as never)!;
+    expect(command.split(" \\\n  ").slice(0, 3)).toEqual(["curl --globoff --path-as-is", "-X 'POST'", "-H 'Content-Type: application/json'"]);
+    expect(command).toMatch(/--url 'https:\/\/api\.acme-store\.test\/auth\/login'$/);
   });
 });
 

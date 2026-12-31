@@ -160,6 +160,8 @@ export function parseCurl(command: string): ParsedRequest {
       const h = value();
       const colon = h.indexOf(":");
       if (colon > 0) headers.push({ name: h.slice(0, colon).trim(), value: h.slice(colon + 1).trim() });
+      // "Name;" is how curl is told to send an empty header.
+      else if (/^[^\s;]+;$/.test(h)) headers.push({ name: h.slice(0, -1), value: "" });
     } else if (["-d", "--data", "--data-raw", "--data-binary", "--data-ascii", "--data-urlencode", "--json"].includes(w)) {
       const d = value();
       data.push(w === "--data-urlencode" && d.includes("=") ? `${d.slice(0, d.indexOf("=") + 1)}${encodeURIComponent(d.slice(d.indexOf("=") + 1))}` : d);

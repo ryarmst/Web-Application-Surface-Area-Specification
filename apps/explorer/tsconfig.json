@@ -26,7 +26,7 @@
       "path": "../../packages/core"
     },
     {
-      "path": "../../packages/rest-transformer"
+      "path": "../../packages/materialize"
     }
   ]
 }

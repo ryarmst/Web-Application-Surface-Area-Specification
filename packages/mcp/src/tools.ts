@@ -569,6 +569,7 @@ function slotNeed(graph: Graph, s: Slot): string {
       case "fuzz":
         return `a test payload${v.fuzz?.payloadSet ? ` from set ${v.fuzz.payloadSet}` : ""}`;
       default:
+        if (v.reason) return oneLine(v.reason);
         return `no value is recorded${s.shapeRef ? `; its Shape is ${label(graph, s.shapeRef)}` : s.kind ? `; a ${s.kind}` : ""}`;
     }
   })();
@@ -601,7 +602,7 @@ function valueLines(graph: Graph, interaction: Interaction, slots: Slot[]): { va
     const shape = p?.shape ?? (s.shapeRef ? (graph.get(s.shapeRef) as Shape | undefined) : undefined);
     const about = [p?.description, shape?.description && `${shape.name ? `${oneLine(shape.name, 60)}: ` : ""}${shape.description}`].filter(Boolean).join(" ");
     if (s.value.value === undefined) {
-      if (s.value.kind === "missing" && s.presence !== "required") out.left.push(`- ${oneLine(s.parameter, 60)}${said(about)}`);
+      if (s.value.kind === "missing" && s.presence !== "required" && !s.value.reason) out.left.push(`- ${oneLine(s.parameter, 60)}${said(about)}`);
       continue;
     }
     const value = oneLine(JSON.stringify(s.value.value), 120);

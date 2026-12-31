@@ -21,7 +21,7 @@ export interface InputPort {
   required: boolean;
   binding?: Binding;
   /** What supplies the value when the step does not. */
-  fallback?: "Observation" | "State";
+  fallback?: "Observation" | "State" | "Interaction";
   /** What a computation uses when the value is not set. */
   otherwise?: string;
   /** The values it accepts, when there are only a few. */
@@ -117,7 +117,7 @@ function inputPorts(graph: Graph, step: WorkflowStep): InputPort[] {
     const sent = named(state?.request?.inputs);
     for (const p of composeRequest(graph, { interaction, observationId: observation?.id, stateId: state?.id })?.parameters ?? []) {
       if (ports.has(p.name)) continue;
-      const fallback = observed.has(p.name) ? "Observation" : sent.has(p.name) ? "State" : undefined;
+      const fallback = observed.has(p.name) ? "Observation" : sent.has(p.name) ? "State" : p.value !== undefined ? "Interaction" : undefined;
       ports.set(p.name, { name: p.name, where: p.where, required: p.required, ...(p.kind ? { kind: p.kind } : {}), ...(fallback ? { fallback } : {}) });
     }
   }

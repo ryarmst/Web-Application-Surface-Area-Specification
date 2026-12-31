@@ -77,6 +77,6 @@ export function openSlots(template: RequestTemplate): Slot[] {
   return template.slots.filter((s) => {
     if (s.origin === "child" || s.value.value !== undefined) return false;
     if (s.value.kind === "in-document") return false;
-    return s.value.kind !== "missing" || s.presence === "required";
+    return s.value.kind !== "missing" || s.presence === "required" || !!s.value.reason;
   });
 }
