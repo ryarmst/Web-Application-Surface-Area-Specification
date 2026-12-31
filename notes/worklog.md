@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-31 | `@wasms/rest-transformer` removed: nothing used it since the Composer builds its requests with `@wasms/materialize`. | (this commit) |
 | 2026-12-31 | Composer: REST and document requests are built by `@wasms/materialize`, as GraphQL and SOAP already were, so discriminators are sent. `materialize` gained what only `rest-transformer` did: repeated parameters, inputs whose value is not found, partly known expressions. | (this commit) |
 | 2026-12-31 | Discriminators: a draft whose discriminator is incomplete or malformed counts as one without, comes after finished Interactions in matching and leaks nothing into signatures and summaries. A `document` body without a type is written as a form. | (this commit) |
 | 2026-12-31 | Importer: refused sign-ins, sign-outs and other users' sessions told apart ([PR 10](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/10)). | `77e21c4` |
