@@ -73,11 +73,11 @@ export function checkWriteRules(source: ChangeSource, before: WasmsDocument | un
   for (const [id, fact] of factsOf(after)) {
     const prior = old.get(id);
     if (source === "llm" && fact.origin === "manual" && prior?.origin !== "manual") {
-      out.push({ id, path: fact.path, message: "a language-model write records it as entered by a person; set provenance.origin to inferred, observed or documented" });
+      out.push({ id, path: fact.path, message: "a language-model write records it as entered by a person; set provenance.origin to observed (what the person saw in testing), documented or inferred" });
     }
     if (!fact.verified) continue;
     if (source === "llm" && (!prior || prior.content !== fact.content || !prior.verified)) {
-      out.push({ id, path: fact.path, message: prior ? "a language-model write changes it and leaves it verified; set provenance.verified to false" : "a language-model write creates it as verified; set provenance.verified to false" });
+      out.push({ id, path: fact.path, message: prior && !prior.verified ? "a language model cannot verify a fact; a person can, in the explorer" : prior ? "a language-model write changes it and leaves it verified; set provenance.verified to false" : "a language-model write creates it as verified; set provenance.verified to false" });
     } else if (source === "scan" && !prior) {
       out.push({ id, path: fact.path, message: "a scan creates it as verified; a scan may verify only facts recorded before it" });
     }
@@ -123,4 +123,27 @@ export function changedFacts(before: WasmsDocument | null, after: WasmsDocument 
   const a = before ? factsOf(before) : new Map<string, Fact>();
   const b = after ? factsOf(after) : new Map<string, Fact>();
   return new Set([...a.keys(), ...b.keys()].filter((id) => a.get(id)?.content !== b.get(id)?.content));
+}
+
+/**
+ * A waiting change on top of a document that has changed since it was made, when the two changed
+ * different facts: `base` is the version the change was made from (null: absent), `after` what it
+ * makes of it, `now` the current one. Undefined when they conflict.
+ */
+export function mergeChange(base: WasmsDocument | null, after: WasmsDocument | null, now: WasmsDocument | null): WasmsDocument | null | undefined {
+  const theirs = changedFacts(base, now);
+  if (!theirs.size) return after;
+  if (!base || !after || !now) return undefined;
+  const mine = changedFacts(base, after);
+  if ([...mine].some((id) => theirs.has(id))) return undefined;
+  const list = (doc: WasmsDocument) => (doc as Pick<Interaction, "observations">).observations ?? [];
+  const [ours, current] = [new Map(list(after).map((o) => [o.id, o])), new Set(list(now).map((o) => o.id))];
+  const observations = [
+    ...list(now).filter((o) => theirs.has(o.id) || ours.has(o.id)).map((o) => (theirs.has(o.id) ? o : ours.get(o.id)!)),
+    ...list(after).filter((o) => mine.has(o.id) && !current.has(o.id)),
+  ];
+  const merged = { ...(theirs.has(base.id) ? now : after), ...((list(now).length || list(after).length) && { observations }) } as WasmsDocument;
+  // An Observation can inherit provenance that the other change replaced. Then the merge would change it too.
+  const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((id) => b.has(id));
+  return same(changedFacts(now, merged), mine) && same(changedFacts(after, merged), theirs) ? merged : undefined;
 }

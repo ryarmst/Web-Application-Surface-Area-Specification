@@ -55,9 +55,20 @@ function toErrors(errors: ErrorObject[] | null | undefined): SchemaError[] {
     if (e.keyword === "oneOf" && !matchedSeveral(e)) return all.length === 1;
     return true;
   });
-  return kept.map((e) => ({
+  // Alternatives that each lack one member (shape or shapeRef) are one error, not one per alternative.
+  const alternatives = new Map<string, ErrorObject[]>();
+  for (const e of kept) {
+    const at = /^(.*\/oneOf)\/\d+\/required$/.exec(e.schemaPath);
+    if (!at) continue;
+    const key = `${e.instancePath} ${at[1]}`;
+    alternatives.set(key, [...(alternatives.get(key) ?? []), e]);
+  }
+  const groups = [...alternatives.values()].filter((g) => g.length > 1 && new Set(g.map((e) => e.schemaPath)).size === g.length);
+  const later = new Set(groups.flatMap((g) => g.slice(1)));
+  const oneOf = new Map(groups.map((g) => [g[0]!, `needs one of ${g.map((e) => `'${String((e.params as Record<string, unknown>).missingProperty)}'`).join(", ")}`]));
+  return kept.filter((e) => !later.has(e)).map((e) => ({
     path: e.instancePath || "/",
-    message: describe(e),
+    message: oneOf.get(e) ?? describe(e),
     keyword: e.keyword,
     schemaPath: e.schemaPath,
   }));

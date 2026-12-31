@@ -232,6 +232,48 @@ describe("the review rule: ways around it", () => {
   });
 });
 
+describe("accepting a change to a document that has changed since", () => {
+  const O1 = "obs_01M8QEDC150000000000000015";
+  const O2 = "obs_01M8QEDC160000000000000016";
+  const O3 = "obs_01M8QEDC170000000000000017";
+  const seen = (id: string, disposition: string, provenance?: object) => ({ id, stateRef: "st_01M8QEDC0B000000000000000B", disposition, ...(provenance && { provenance }) });
+  const interaction = (observations: object[], extra: object = {}) =>
+    ({ $schema: "https://wasms.dev/schemas/0.6/core/interaction.json", id: LOGIN, interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Log in", protocol: "rest", representation: { method: "POST", path: "/auth/login" }, observations, provenance: prov(true), ...extra }) as unknown as WasmsDocument;
+  const now = async () => (await store.getDocument("rules", LOGIN))!.document;
+  // Its Observation inherited "verified", and keeps it although the Interaction loses it.
+  const tagged = interaction([seen(O1, "allowed", prov(true))], { tags: ["recheck"], provenance: prov(false) });
+
+  it("keeps an Observation that was added while a change to the Interaction waited", async () => {
+    await write("import", interaction([seen(O1, "allowed")]));
+    const { changeset } = await write("llm", tagged);
+    expect(changeset?.status).toBe("pending");
+    await write("llm", interaction([seen(O1, "allowed"), seen(O2, "denied", prov(false))]));
+    expect((await store.acceptChangeset(changeset!.id)).conflicts).toEqual([]);
+    const merged = interaction([seen(O1, "allowed", prov(true)), seen(O2, "denied", prov(false))], { tags: ["recheck"], provenance: prov(false) });
+    expect(await now()).toEqual(merged);
+    // The history shows what was accepted, not what was proposed.
+    expect((await store.history("rules", LOGIN))[0]!.document).toEqual(merged);
+    expect((await store.revertChangeset(changeset!.id, { source: "manual" })).conflicts).toEqual([]);
+    expect(await now()).toEqual(interaction([seen(O1, "allowed"), seen(O2, "denied", prov(false))]));
+  });
+
+  it("still conflicts when both changed the same fact, or when one deleted the document", async () => {
+    await write("import", interaction([seen(O1, "allowed"), seen(O3, "allowed", prov(true))]));
+    const both = (await store.apply("rules", { put: [interaction([seen(O1, "allowed"), seen(O3, "denied", prov(false))])] }, { source: "llm" })).changeset!;
+    const gone = (await store.apply("rules", { delete: [LOGIN] }, { source: "llm" })).changeset!;
+    await write("explorer", interaction([seen(O1, "allowed"), seen(O3, "partial", prov(true))]));
+    for (const c of [both, gone]) expect((await store.acceptChangeset(c.id)).conflicts).toEqual([{ id: LOGIN, expected: 1, current: 2 }]);
+  });
+
+  it("conflicts when an Observation added since would change its meaning with the Interaction's provenance", async () => {
+    await write("import", interaction([seen(O1, "allowed")]));
+    const { changeset } = await write("llm", tagged);
+    // It inherits "verified", which accepting would take from it.
+    await write("manual", interaction([seen(O1, "allowed"), seen(O2, "denied")]));
+    expect((await store.acceptChangeset(changeset!.id)).conflicts).toHaveLength(1);
+  });
+});
+
 describe("writes over a version that is no longer current", () => {
   it("are refused, unless nothing they change is stale", async () => {
     await write("import", shape(S1, false));

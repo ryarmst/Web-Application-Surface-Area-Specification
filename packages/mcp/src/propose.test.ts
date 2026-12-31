@@ -86,6 +86,15 @@ describe("propose_changes", () => {
     expect(after.observations!.at(-1)).toMatchObject({ name: "Deleted order", provenance: { origin: "inferred", verified: false } });
   });
 
+  it("adds the first Observation to a verified Interaction at once", async () => {
+    const { observations: _observations, ...bare } = await doc<Interaction>(GET_ORDER);
+    await store.apply("simple-spa", { put: [bare as unknown as WasmsDocument] }, { source: "cli" });
+    const { propose } = await connect();
+    const r = await propose([{ action: "create", type: "observation", in: GET_ORDER, document: { stateRef: CUSTOMER_A, disposition: "allowed", response: { status: 200 } } }]);
+    expect(r.text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(GET_ORDER)).provenance.verified).toBe(true);
+  });
+
   it("holds a change to a verified fact, and accepting it keeps the Observations verified", async () => {
     const { propose } = await connect();
     const before = await doc<Interaction>(LOGIN);
@@ -173,7 +182,16 @@ describe("propose_changes", () => {
       [[{ action: "edit", id: GET_ORDER, remove: ["/nothing"] }], /\/nothing does not exist/],
       [[{ action: "edit", id: GET_ORDER }], /needs set or remove/],
       [[{ action: "create", type: "role", document: { name: "X", provenance: { verified: true } } }], /creates it as verified/],
-      [[{ action: "create", type: "role", document: { name: "X", provenance: { origin: "manual" } } }], /as entered by a person/],
+      [[{ action: "create", type: "role", document: { name: "X", provenance: { origin: "manual" } } }], /as entered by a person; set provenance.origin to observed/],
+      // Two changes to one object, sent out of order, and a parameter with neither shape nor shapeRef: one line.
+      [
+        [
+          { action: "create", type: "observation", in: GET_ORDER, document: { stateRef: CUSTOMER_A, disposition: "allowed" } },
+          { action: "edit", id: GET_ORDER, set: [{ path: "/representation/parameters/0", value: { name: "orderId", in: "path", presence: "required" } }] },
+          { action: "edit", id: GET_ORDER, set: [{ path: "/description", value: "x" }] },
+        ],
+        /change 1, 2, 3, Get order \/representation\/parameters\/0: needs one of 'shapeRef', 'shape'$/,
+      ],
       // The same method and path on one Interface.
       [[{ action: "create", type: "interaction", document: { interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Again", protocol: "rest", representation: { method: "GET", path: "/orders/{id}", parameters: [{ name: "id", in: "path", presence: "required", shapeRef: "shp_01M8QEDC0N000000000000000N" }] } } }], /WASMS-L005/],
     ];
@@ -183,6 +201,16 @@ describe("propose_changes", () => {
       expect(r.text).toMatch(message);
     }
     expect(await store.listChangesets("simple-spa")).toHaveLength(count);
+  });
+
+  it("says that a person verifies, and does not report what it wrote out itself as missing", async () => {
+    await unverify(GET_ORDER);
+    const { propose } = await connect();
+    expect((await propose([{ action: "edit", id: GET_ORDER, set: [{ path: "/provenance/verified", value: true }] }])).text).toContain("a person can, in the explorer");
+    // Log in's Observations inherit their provenance, which the server writes out because the Interaction loses its flag.
+    expect((await propose([{ action: "edit", id: LOGIN, set: [{ path: "/description", value: "x" }] }])).text).not.toContain("WASMS-L206");
+    // One that the change adds is still reported.
+    expect((await propose([{ action: "create", type: "observation", in: LOGIN, document: { stateRef: CUSTOMER_A, disposition: "allowed", provenance: { origin: "observed" } } }])).text).toContain("WASMS-L206");
   });
 
   it("cannot reach an object's prototype through a path", async () => {

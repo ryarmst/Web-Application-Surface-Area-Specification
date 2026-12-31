@@ -51,7 +51,7 @@ await store.close();
 - **`apply`** validates every document against its schema and writes all of them or none. Documents that match the current state are skipped, and a write that changes nothing records no changeset.
 - **`{ expected }`** gives the documents as the caller last saw them, by id (null for one that did not exist). `apply` refuses with a `conflict` error when a document it would change is no longer the same. The explorer saves this way.
 - **`{ dryRun: true }`** runs every check and writes nothing.
-- **Pending changesets** wait in the review queue. `acceptChangeset` refuses one whose documents changed after it was made, and lists the conflicts. `{ force: true }` applies it anyway.
+- **Pending changesets** wait in the review queue. When a document changed after the changeset was made, `acceptChangeset` keeps both changes if they are to different facts (the document itself, or one of its Observations). Otherwise it refuses and lists the conflicts. `{ force: true }` applies the changeset over those.
 - **`revertChangeset`** restores what a changeset replaced: documents it created are deleted, and deleted ones come back. It refuses when a document has changed since, unless forced. The changeset that created the application cannot be reverted; delete the application instead.
 - **The Application document** cannot be deleted, and an application holds exactly one.
 - Each document keeps the path it was imported from, so a folder with its own layout exports unchanged.

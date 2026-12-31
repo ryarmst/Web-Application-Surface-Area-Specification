@@ -20,10 +20,11 @@ The store applies the review rule to every changeset with source `llm`, whicheve
 | Changes or deletes only facts that are verified or that a person wrote | Held: it becomes a pending changeset |
 | Mixes the two | Refused, with both lists, unless the caller asks for all of it to wait |
 
-- **A fact** is a document or an Observation inside one, as in ADR 0026. Adding an Observation to a verified Interaction changes no verified fact, so it is applied. This is how a model records something that contradicts a verified fact.
+- **A fact** is a document or an Observation inside one, as in ADR 0026. Anything else with an id, such as a link to an external test, is part of the fact that holds it. Adding an Observation to a verified Interaction changes no verified fact, so it is applied. This is how a model records something that contradicts a verified fact.
 - **Verified** is the fact's own flag, or the one it inherits. Writing out inherited provenance without changing it is not a change.
 - **A person wrote it** when its provenance has origin `manual`, or when a changeset with source `explorer` or `manual` changed it. The changeset that created the application does not count, because copying a model into a store is not writing it.
 - **An `llm` write may not record a new fact with origin `manual`.**
+- **Reverts and evidence purges** cannot wait in the queue, so one that a model makes is refused when it changes a fact that needs review.
 - `wasms mcp --review all` holds every write. `--read-only` removes the tool.
 
 ## Consequences
@@ -32,4 +33,5 @@ The store applies the review rule to every changeset with source `llm`, whicheve
 - Mixed changesets are refused, not split by the store, because the parts can depend on each other and only the caller knows whether they do.
 - Anything a person edits in the explorer needs review from then on, even if the edit was small.
 - A verified fact that is changed and accepted becomes unverified, and has to be verified again. Observations that inherited the flag keep it.
+- While a change waits, the document can go on changing, for example when the model adds an Observation. Accepting keeps both changes when they are to different facts, and reports a conflict when they are to the same one.
 - The rule covers `llm` writes only. Importers and scans are held only when asked (`--pending`).

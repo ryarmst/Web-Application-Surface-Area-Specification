@@ -165,8 +165,14 @@ test("the review queue lists pending changesets with diffs, and rejects one", as
   await expect(detail).toContainText("Scan write-back");
   await expect(detail).toContainText("http-engine");
   await expect(detail.locator(".diff-line.diff-add")).toContainText("Seen by the scanner");
-  // The login Interaction was saved and reverted since this was queued.
-  await expect(detail.locator(".tag", { hasText: "conflict" })).toBeVisible();
+  // The login Interaction was saved and reverted since this was queued, so accepting overwrites nothing.
+  const conflict = detail.locator(".tag", { hasText: "conflict" });
+  await expect(conflict).toHaveCount(0);
+  await withStore(async (s) => {
+    const login = (await s.getDocument("simple-spa", LOGIN))!.document;
+    await s.apply("simple-spa", { put: [{ ...login, description: "Signs in by hand" }] }, { source: "manual", actor: "someone", message: "Reword the description" });
+  });
+  await expect(conflict).toBeVisible();
   await detail.getByRole("button", { name: "Reject" }).click();
   await expect(view.locator("tbody tr")).toHaveCount(1);
   await expect(changes.locator(".tab-count")).toHaveText("1");
@@ -181,7 +187,7 @@ test("accepting a changeset over later changes shows the conflict and can be for
   await detail.getByRole("button", { name: "Accept", exact: true }).click();
   const note = detail.getByRole("alert");
   await expect(note).toContainText("changed since this changeset was made");
-  await expect(note).toContainText("revision 1 → 3");
+  await expect(note).toContainText("revision 1 → 4");
   await note.getByRole("button", { name: "Accept anyway" }).click();
   await expect(page.locator(".statusbar")).toContainText(`Accepted ${llm}`);
   await expect(view.getByText("Nothing is waiting for review.")).toBeVisible();

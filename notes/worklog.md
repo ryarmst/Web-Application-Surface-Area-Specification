@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2026-12-31 | Review of M6 phase L2: ways around the review rule closed, folder saves refuse stale changes, accepting a waiting change keeps later ones. `propose_changes` tried with two language models ([m6-plan.md](m6-plan.md#review-of-l2)). | (this commit) |
 | 2026-12-31 | `@wasms/rest-transformer` removed: nothing used it since the Composer builds its requests with `@wasms/materialize`. | (this commit) |
 | 2026-12-31 | Composer: REST and document requests are built by `@wasms/materialize`, as GraphQL and SOAP already were, so discriminators are sent. `materialize` gained what only `rest-transformer` did: repeated parameters, inputs whose value is not found, partly known expressions. | (this commit) |
 | 2026-12-31 | Discriminators: a draft whose discriminator is incomplete or malformed counts as one without, comes after finished Interactions in matching and leaks nothing into signatures and summaries. A `document` body without a type is written as a form. | (this commit) |

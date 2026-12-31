@@ -77,8 +77,9 @@ export interface ChangeDetail {
   path?: string;
   /** For a pending change, the document at its base revision; for an applied one, what it replaced. Null: absent. */
   before: WasmsDocument | null;
-  /** A pending change whose document has moved past `baseRevision` conflicts. */
   currentRevision: number;
+  /** A pending change to something that has changed since: accepting it would overwrite that. */
+  conflict?: boolean;
 }
 
 /** One version of a document from its history, newest first. */

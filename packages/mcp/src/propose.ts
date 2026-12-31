@@ -288,7 +288,7 @@ export async function proposeChanges(
 
     const problems: string[] = [];
     for (const [id, doc] of plan.put) {
-      for (const e of validateDocument(doc).errors) problems.push(`- change ${plan.by.get(id)!.join(", ")}, ${oneLine(String((doc as { name?: string }).name ?? id), 80)} ${e.path}: ${oneLine(e.message, 300)}`);
+      for (const e of validateDocument(doc).errors) problems.push(`- change ${[...new Set(plan.by.get(id))].sort((a, b) => a - b).join(", ")}, ${oneLine(String((doc as { name?: string }).name ?? id), 80)} ${e.path}: ${oneLine(e.message, 300)}`);
     }
     if (problems.length) throw new QueryError(capped(`Nothing was written: the result does not match the schema. describe_type shows it.\n${problems.slice(0, 60).join("\n")}`, "Send fewer changes at once."));
 
@@ -336,8 +336,15 @@ export async function proposeChanges(
     if (!args.dryRun && plan.minted.size) out.push(`New ids: ${[...plan.minted].map(([name, id]) => `${name} = ${id}`).join(", ")}`);
     const touched = new Set([...plan.put.keys(), ...plan.remove]);
     const others = ((await source.waiting?.(app.slug)) ?? []).filter((w) => w.id !== result.changeset?.id && w.documents.some((id) => touched.has(id)));
-    if (others.length) out.push(`Also waiting for review, for some of the same objects: ${others.map((w) => w.id).join(", ")}. Whichever is accepted second is reported as a conflict.`);
-    const notes = fresh.filter((f) => f.id && touched.has(f.id) && f.rule !== "WASMS-L103");
+    if (others.length) out.push(`Also waiting for review, for some of the same objects: ${others.map((w) => w.id).join(", ")}. If they change the same part, whichever is accepted second is reported as a conflict.`);
+    // An Observation that only had its inherited provenance written out (settleProvenance) lacks no more than before.
+    const spelledOut = (f: LintFinding) => {
+      const at = /^\/observations\/(\d+)\/provenance$/.exec(f.path ?? "");
+      const o = at && (plan.put.get(f.id!) as Partial<Interaction> | undefined)?.observations?.[Number(at[1])];
+      const was = o && graph.observation(o.id)?.observation;
+      return !!was && !was.provenance;
+    };
+    const notes = fresh.filter((f) => f.id && touched.has(f.id) && f.rule !== "WASMS-L103" && !spelledOut(f));
     if (notes.length) out.push("Still missing or worth checking:", ...notes.slice(0, 15).map((f) => say(f, !args.dryRun)), ...(notes.length > 15 ? [`… ${notes.length - 15} more; use check.`] : []));
     return capped(out.join("\n"), "");
   }

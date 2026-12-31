@@ -4,7 +4,7 @@
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseSuppressions, typeOfId, type Exchange, type WasmsDocument, type WireRecord } from "@wasms/core";
-import { SqliteStore, StoreError, exportFolder, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
+import { SqliteStore, StoreError, exportFolder, mergeChange, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
 import { defaultActor } from "./actor.js";
 import { HttpError, openEvents, readBody, readChange, send } from "./serve-http.js";
 
@@ -183,7 +183,9 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
         const before = (await store.documentAt(slug, c.id, at)) ?? null;
         const current = await store.getDocument(slug, c.id);
         const history = current ? current.revision : ((await store.history(slug, c.id))[0]?.revision ?? 0);
-        return { ...c, before, currentRevision: history };
+        // Only a waiting change to the same facts as a later one is a conflict.
+        const conflict = c.revision === undefined && history !== c.baseRevision && mergeChange(before, c.document ?? null, current?.document ?? null) === undefined;
+        return { ...c, before, currentRevision: history, ...(conflict && { conflict }) };
       }),
     );
     return { changeset: found.changeset, changes };

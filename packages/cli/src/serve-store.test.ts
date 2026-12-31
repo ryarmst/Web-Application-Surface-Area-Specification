@@ -162,7 +162,7 @@ describe("wasms serve --store", () => {
 
     // The role changes in between: accepting reports the conflict until forced.
     await call("/api/store/apps/oauth-flow/changes", { method: "POST", body: { put: [{ ...role, name: "Edited meanwhile" }] } });
-    expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}`)).json().changes[0].currentRevision).toBe(2);
+    expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}`)).json().changes[0]).toMatchObject({ currentRevision: 2, conflict: true });
     expect((await call(`/api/store/apps/oauth-flow/changesets/${first.id}/accept`, { method: "POST", body: {} })).json()).toEqual({ conflicts: [{ id: role.id, expected: 1, current: 2 }] });
     const accepted = (await call(`/api/store/apps/oauth-flow/changesets/${first.id}/accept`, { method: "POST", body: { force: true } })).json();
     expect(accepted.changeset.status).toBe("applied");

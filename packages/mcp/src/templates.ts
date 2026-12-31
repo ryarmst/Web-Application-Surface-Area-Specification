@@ -39,14 +39,21 @@ export const TEMPLATES: Record<string, ChangeRequest> = {
       description: "One order by its number.",
       group: "Orders",
       protocol: "rest",
-      representation: { method: "GET", path: "/orders/{orderId}", parameters: [{ name: "orderId", in: "path", presence: "required", shapeRef: "new:order-id" }] },
+      representation: {
+        method: "GET",
+        path: "/orders/{orderId}",
+        parameters: [
+          { name: "orderId", in: "path", presence: "required", shapeRef: "new:order-id" },
+          { name: "currency", in: "query", presence: "optional", shape: { kind: "string" } },
+        ],
+      },
     },
   },
   observation: {
     action: "create",
     type: "observation",
     in: "new:get-order",
-    document: { name: "Another customer's order", stateRef: "new:alice", disposition: "allowed", inputs: [{ parameter: "orderId", literal: 42 }], response: { status: 404 } },
+    document: { name: "Another customer's order", stateRef: "new:alice", disposition: "allowed", inputs: [{ parameter: "orderId", literal: 42 }], response: { status: 200 } },
   },
   workflow: { action: "create", type: "workflow", id: "new:view", document: { name: "View an order", steps: [{ stepId: "view", interactionRef: "new:get-order", stateRef: "new:alice", bindings: [{ target: "orderId", literal: 41 }] }] } },
   control: { action: "create", type: "control", id: "new:limit", document: { name: "Login rate limit", type: "rate-limiter", appliesTo: { targetScopeRefs: ["new:host"] } } },

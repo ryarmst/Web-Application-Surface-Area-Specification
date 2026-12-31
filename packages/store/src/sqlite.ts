@@ -30,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { changedFacts, checkWriteRules, reviewOf, type HeldFact } from "./rules.js";
+import { changedFacts, checkWriteRules, mergeChange, reviewOf, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -710,8 +710,24 @@ export class SqliteStore implements Store {
       const row = this.changesetRow(id);
       if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
       const rows = this.changeRows(id);
-      const conflicts = rows.map((c) => ({ id: c.doc_id, expected: c.base_revision, current: this.currentRevision(row.app, c.doc_id) })).filter((c) => c.expected !== c.current);
+      const conflicts: Conflict[] = [];
+      const parse = (body: string | null | undefined) => (body ? (JSON.parse(body) as WasmsDocument) : null);
+      for (const c of rows) {
+        const current = this.sql("SELECT revision, body FROM documents WHERE app = ? AND id = ?").get(row.app, c.doc_id) as { revision: number; body: string | null } | undefined;
+        if ((current?.revision ?? 0) === c.base_revision) continue;
+        // Changed since, but not in the same facts: both changes are kept, forced or not.
+        const base = this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision = ?").get(row.app, c.doc_id, c.base_revision) as { body: string | null } | undefined;
+        const merged = mergeChange(parse(base?.body), parse(c.body), parse(current?.body));
+        if (merged === undefined) {
+          conflicts.push({ id: c.doc_id, expected: c.base_revision, current: current?.revision ?? 0 });
+          continue;
+        }
+        c.body = merged && documentText(merged);
+        c.base_revision = current?.revision ?? 0;
+      }
       if (conflicts.length && !options.force) return { conflicts };
+      // The history shows what was written.
+      for (const c of rows) this.sql("UPDATE changes SET body = ?, base_revision = ? WHERE changeset = ? AND doc_id = ?").run(c.body, c.base_revision, id, c.doc_id);
       const planned = rows.map((c) => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: c.body, path: c.path!, base: c.base_revision }));
       this.makeCurrent(row.app, id, planned, at);
       this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);

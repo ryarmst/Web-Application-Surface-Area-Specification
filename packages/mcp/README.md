@@ -98,7 +98,7 @@ When `render_request` is not told which Observation to use, it takes one that wa
 
 **Review.** The store decides what waits for a person ([ADR 0030](../../docs/decisions/0030-review-rule.md)). New facts, and changes to unverified facts that no person wrote, apply at once. Changes to facts that are verified or that a person wrote wait in the explorer's **Changes** view, and the model is unchanged until someone accepts them. A call that mixes the two is refused with both lists. The model then sends them apart, or sends everything with `review: true` when they depend on each other.
 
-A changed fact stops being verified. The history names the client as the author. If another program changes a document between reading and writing, the edit is applied again to the new version.
+A changed fact stops being verified, and a model cannot verify one: a person does that in the explorer. The history names the client as the author. If another program changes a document between reading and writing, the edit is applied again to the new version.
 
 In the example above, "Get order" is verified in the Acme Store example, so the call is refused until the edit is sent on its own.
 

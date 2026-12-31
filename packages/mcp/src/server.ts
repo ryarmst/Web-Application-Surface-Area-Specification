@@ -184,7 +184,7 @@ export function createServer(source: ModelSource): McpServer {
       "propose_changes",
       {
         title: "Change a model",
-        description: `Create, edit or delete objects of a model, all in one changeset or not at all. It is checked first; on an error nothing is written and the answer says what to correct. A changeset applies at once, unless it changes or deletes facts that are verified or that a person wrote: those wait for a person, and have to be sent apart from other changes.${source.reviewAll ? " This server sends every change to review." : ""} To contradict a verified fact, add an Observation instead. Before creating a type for the first time, see describe_type.`,
+        description: `Create, edit or delete objects of a model, all in one changeset or not at all. It is checked first; on an error nothing is written and the answer says what to correct. A changeset applies at once, unless it changes or deletes facts that are verified or that a person wrote: those wait for a person, and have to be sent apart from other changes.${source.reviewAll ? " This server sends every change to review." : ""} To contradict a verified fact, add an Observation instead. You cannot mark anything verified: a person does that in the explorer. Before creating a type for the first time, see describe_type.`,
         inputSchema: z.object({
           app,
           message: z.string().trim().min(1).max(500).describe("What the change does and why, for the history."),
@@ -195,7 +195,7 @@ export function createServer(source: ModelSource): McpServer {
                 type: z.enum(CREATABLE as [string, ...string[]]).optional().describe("create: the type."),
                 id: z.string().optional().describe("edit, delete: the object, Observations included, by id, slug or exact name. create: optionally a name such as new:orders, to use as its id elsewhere in this call."),
                 in: z.string().optional().describe("create an observation: the Interaction it belongs to."),
-                document: z.record(z.string(), z.unknown()).optional().describe("create: its members, without id, $schema, applicationRef and provenance, which are filled in. Give provenance.origin observed or documented when that is where it comes from, with evidence."),
+                document: z.record(z.string(), z.unknown()).optional().describe("create: its members, without id, $schema, applicationRef and provenance, which are filled in. Give provenance.origin observed for what was seen in testing, also when the user tells you so, or documented; each Observation has its own provenance. Name evidence only when it is stored already."),
                 set: z
                   .array(z.object({ path: z.string().describe("JSON Pointer in the object, such as /description. End a list's path with /- to add to it."), value: z.unknown() }))
                   .optional()

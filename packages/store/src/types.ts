@@ -212,7 +212,10 @@ export interface Store {
   apply(slug: string, change: ChangeInput, meta: ChangeMeta, options?: ApplyOptions): Promise<ApplyResult>;
   listChangesets(slug: string, filter?: { status?: ChangesetStatus; limit?: number }): Promise<Changeset[]>;
   getChangeset(id: string): Promise<{ changeset: Changeset; changes: Change[] } | undefined>;
-  /** Applies a pending changeset. Refused with conflicts unless `force`. */
+  /**
+   * Applies a pending changeset. A document that changed since keeps both changes when they are to
+   * different facts; otherwise it is a conflict, refused unless `force`.
+   */
   acceptChangeset(id: string, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
   rejectChangeset(id: string): Promise<Changeset>;
   /** Restores what an applied changeset replaced, as a new changeset. Refused with conflicts unless `force`. */
