@@ -292,7 +292,7 @@ describe("sources a language model names", () => {
   const interaction = (provenance: Provenance, observed?: Provenance, extra: object = {}) =>
     ({ $schema: "https://wasms.dev/schemas/0.6/core/interaction.json", id: LOGIN, interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Log in", protocol: "rest", representation: { method: "POST", path: "/auth/login" }, observations: [{ id: O1, stateRef: "st_01M8QEDC0B000000000000000B", disposition: "allowed", ...(observed && { provenance: observed }) }], provenance, ...extra }) as unknown as WasmsDocument;
   const har = prov(false, { origin: "observed", source: "har-import" });
-  const verified = async () => (await verifyApp(store, "rules")).report.verified.map((f) => f.id);
+  const verified = async () => (await verifyApp(store, "rules", { dryRun: true })).report.verified.map((f) => f.id);
 
   it("cannot be added to a fact as corroboration", async () => {
     const err = await refused(write("llm", interaction({ ...har, corroboratedBy: [spec] })));
@@ -320,6 +320,57 @@ describe("sources a language model names", () => {
     const doc = interaction(har, har) as unknown as { observations: object[] };
     await write("llm", { ...doc, observations: [...doc.observations, invented] } as unknown as WasmsDocument);
     expect(await verified()).toEqual([]);
+  });
+
+  describe("and sources that recorded a fact before it changed it", () => {
+    const both = { ...har, corroboratedBy: [spec] };
+    const DELETE = { representation: { method: "DELETE", path: "/auth/login" } };
+
+    it("do not verify its version", async () => {
+      await write("import", interaction(both, har));
+      expect(await verified()).toEqual([LOGIN]);
+      expect((await write("llm", interaction(both, har, DELETE))).changeset?.status).toBe("applied");
+      expect(await verified()).toEqual([]);
+      // Nor after someone else's edit to the rest, or with a result seen in traffic before the change.
+      await write("explorer", interaction(both, har, { ...DELETE, safety: "destructive" }));
+      expect(await verified()).toEqual([]);
+      const seenBefore = interaction(prov(false, spec), har) as unknown as { id: string };
+      await store.createApp("other", { documents: [application, seenBefore as unknown as WasmsDocument] }, { source: "import" });
+      await store.apply("other", { put: [interaction(prov(false, spec), har, DELETE)] }, { source: "llm" });
+      expect((await verifyApp(store, "other")).report.verified).toEqual([]);
+    });
+
+    it("count again once its change is undone, and a source that comes later counts", async () => {
+      await write("import", interaction(both, har));
+      const { changeset } = await write("llm", interaction(both, har, DELETE));
+      await store.revertChangeset(changeset!.id, { source: "cli" });
+      expect(await verified()).toEqual([LOGIN]);
+      await write("llm", interaction(both, har, DELETE));
+      expect(await verified()).toEqual([]);
+      await write("scan", interaction({ ...both, corroboratedBy: [spec, { origin: "observed", source: "http-engine" }] }, har, DELETE));
+      expect((await verifyApp(store, "rules")).report.verified).toMatchObject([{ id: LOGIN, detail: "recorded by llm (inferred) and http-engine (observed)" }]);
+    });
+
+    it("still count when it only named, described, tagged or grouped it, or added an Observation", async () => {
+      await write("import", interaction(both, har));
+      await write("llm", interaction(both, har, { name: "Sign in", description: "Signs a customer in.", tags: ["recheck"], group: "Accounts" }));
+      const doc = (await store.getDocument("rules", LOGIN))!.document as unknown as { observations: object[] };
+      await write("llm", { ...doc, observations: [...doc.observations, { ...doc.observations[0], id: O2, provenance: prov(false) }] } as unknown as WasmsDocument);
+      expect((await verifyApp(store, "rules")).report.verified).toMatchObject([{ id: LOGIN, detail: "recorded by har-import (observed) and openapi-import (documented)" }]);
+    });
+
+    it("are told apart for each Observation", async () => {
+      const seenTwice = { ...har, corroboratedBy: [{ origin: "observed" as const, source: "http-engine" }] };
+      const doc = (disposition: string) => {
+        const d = interaction(har, seenTwice) as unknown as { observations: Array<{ disposition: string }> };
+        d.observations[0]!.disposition = disposition;
+        return d as unknown as WasmsDocument;
+      };
+      await write("import", doc("allowed"));
+      expect(await verified()).toEqual([O1]);
+      await write("llm", doc("denied"));
+      expect(await verified()).toEqual([]);
+    });
   });
 
   it("leaves real sources counting, also for what it recorded or worked on", async () => {

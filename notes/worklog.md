@@ -4,7 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
-| 2026-12-31 | Three gaps in the review rule and verification closed: the request of verified Observations, changes after an acceptance, and sources a language model names (ADR 0026 and 0030 amended). | (this commit) |
+| 2026-12-31 | Four gaps in the review rule and verification closed: the request of verified Observations, changes after an acceptance, sources a language model names, and sources of a fact it changed (ADR 0026 and 0030 amended). | (this commit) |
 | 2026-12-31 | Review of M6 phase L2: ways around the review rule closed, folder saves refuse stale changes, accepting a waiting change keeps later ones. `propose_changes` tried with two language models ([m6-plan.md](m6-plan.md#review-of-l2)). | (this commit) |
 | 2026-12-31 | `@wasms/rest-transformer` removed: nothing used it since the Composer builds its requests with `@wasms/materialize`. | (this commit) |
 | 2026-12-31 | Composer: REST and document requests are built by `@wasms/materialize`, as GraphQL and SOAP already were, so discriminators are sent. `materialize` gained what only `rest-transformer` did: repeated parameters, inputs whose value is not found, partly known expressions. | (this commit) |

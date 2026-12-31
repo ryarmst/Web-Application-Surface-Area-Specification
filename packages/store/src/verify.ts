@@ -1,6 +1,6 @@
 // `wasms verify` on a store: offline verification (core's verifyGraph) written as one changeset.
 import { Graph, verifyGraph, type Exchange, type VerifyReport, type WasmsDocument } from "@wasms/core";
-import { factsNamedByModel } from "./rules.js";
+import { unreliableRecords } from "./rules.js";
 import type { ApplyResult, ChangeMeta, Store } from "./types.js";
 
 export interface VerifyAppOptions {
@@ -30,14 +30,14 @@ export async function verifyApp(store: Store, slug: string, options: VerifyAppOp
     if (e) exchanges.set(hash, e);
   }
   let { documents, report } = verifyGraph(graph, { exchanges });
-  // A language model may give any source. The history tells which ones it wrote, and those are no second source.
+  // A language model may name any source, or change a fact that others recorded. The history tells which records still hold.
   const corroborated = [...report.verified, ...report.confirmed].filter((f) => f.rule === "corroboration").map((f) => f.doc);
-  const namedByModel = new Set<string>();
+  const unreliable = new Set<string>();
   for (const id of new Set(corroborated)) {
     const versions = (await store.history(slug, id)).reverse().map((r) => ({ source: r.source, document: r.document ?? null }));
-    for (const fact of factsNamedByModel(versions)) namedByModel.add(fact);
+    for (const record of unreliableRecords(versions)) unreliable.add(record);
   }
-  if (namedByModel.size) ({ documents, report } = verifyGraph(graph, { exchanges, namedByModel }));
+  if (unreliable.size) ({ documents, report } = verifyGraph(graph, { exchanges, unreliable }));
   if (options.dryRun || !documents.length) return { report, documents };
   const meta: ChangeMeta = options.meta ?? { source: "cli", tool: "wasms verify" };
   const result = await store.apply(

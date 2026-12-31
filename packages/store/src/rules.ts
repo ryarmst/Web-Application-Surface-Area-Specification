@@ -22,7 +22,7 @@
 // A fact is a document or an Observation inside one. Its verified flag is its own
 // provenance's, or else the one it inherits. Any other id in a document (in an example, an
 // extension or a link to another system) is part of the fact that holds it.
-import { canonicalJson, typeOfId, type Interaction, type Provenance, type WasmsDocument } from "@wasms/core";
+import { canonicalJson, recordKey, typeOfId, type Corroboration, type Interaction, type Provenance, type WasmsDocument } from "@wasms/core";
 import type { ChangeSource } from "./types.js";
 
 export interface RuleViolation {
@@ -38,7 +38,7 @@ interface Fact {
   /** Own or inherited. */
   verified: boolean;
   /** Own or inherited. */
-  origin?: string;
+  origin?: Provenance["origin"];
   /** Own or inherited. */
   source?: string;
   /** Other sources said to have recorded it: its own list only. */
@@ -160,21 +160,45 @@ export function factsByPerson(versions: Version[]): Set<string> {
   return out;
 }
 
-/** Facts whose origin and source a language model wrote, from all versions of their document, oldest first. */
-export function factsNamedByModel(versions: Version[]): Set<string> {
-  const out = new Set<string>();
-  let previous = new Map<string, Fact>();
-  for (const { source, document } of versions) {
-    const facts = document ? factsOf(document) : new Map<string, Fact>();
-    for (const [id, fact] of facts) {
-      const before = previous.get(id);
-      if (before && before.origin === fact.origin && before.source === fact.source) continue;
-      if (source === "llm") out.add(id);
-      else out.delete(id);
-    }
-    previous = facts;
+/** What a source vouches for: a fact without its results, its bookkeeping and the words that only describe it. */
+function claimOf(fact: object, isInteraction: boolean): string {
+  const { provenance: _p, observations: _o, evidence: _e, detection: _d, description: _t, tags: _g, group: _r, slug: _s, extensions: _x, externalTests: _l, name, ...claim } = fact as Record<string, unknown>;
+  return canonicalJson(isInteraction ? claim : { ...claim, name });
+}
+
+/** Every record of a document: which source says it recorded which fact (recordKey), and what the fact says. */
+function recordsOf(doc: WasmsDocument): Map<string, string> {
+  const out = new Map<string, string>();
+  const add = (key: string, claim: string) => out.set(key, out.has(key) ? `${out.get(key)}\n${claim}` : claim);
+  const facts = factsOf(doc);
+  const { observations = [] } = doc as Pick<Interaction, "observations">;
+  const claim = claimOf(doc, typeOfId(doc.id) === "interaction");
+  for (const [fact, says] of [[doc, claim], ...observations.map((o) => [o, claimOf(o, true)])] as Array<[{ id: string }, string]>) {
+    const { origin, source, corroboratedBy } = facts.get(fact.id)!;
+    add(recordKey(fact.id, { origin, source }), says);
+    // An Observation is also a record of its Interaction.
+    if (fact !== doc) add(recordKey(doc.id, { origin, source }, fact.id), claim);
+    for (const c of corroboratedBy) add(recordKey(fact.id, JSON.parse(c) as Corroboration), says);
   }
   return out;
+}
+
+/**
+ * The records of a document that its current version cannot rely on, as recordKeys, from all its
+ * versions, oldest first: those a language model wrote, whatever source it named, and those made
+ * before a language model changed what the fact says. Undoing its change makes these good again.
+ */
+export function unreliableRecords(versions: Version[]): Set<string> {
+  // What each record vouches for. One that a language model wrote vouches for nothing.
+  const vouched = new Map<string, string>();
+  let before = new Map<string, string>();
+  for (const { source, document } of versions) {
+    const now = document ? recordsOf(document) : new Map<string, string>();
+    for (const key of vouched.keys()) if (!now.has(key)) vouched.delete(key);
+    if (source !== "llm") for (const [key, claim] of now) if (!before.has(key) || vouched.get(key) === before.get(key)) vouched.set(key, claim);
+    before = now;
+  }
+  return new Set([...before].filter(([key, claim]) => vouched.get(key) !== claim).map(([key]) => key));
 }
 
 /** Ids of the facts that differ between two versions of a document (null: it did not exist). */

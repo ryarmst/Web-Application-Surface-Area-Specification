@@ -276,12 +276,12 @@ Cases in which a model gets past what the review rule or `wasms verify` is for. 
 - **1. Method and path.** An Interaction can be unverified while its Observations are verified. A model could change `GET` to `DELETE` under them. Now held.
 - **2. After an acceptance.** A verified fact that a person let a model change was open to the model's next change. It now counts as that person's.
 - **5. Corroboration.** An endpoint a model invented with two source names was marked verified. A model can no longer add to `corroboratedBy`, and sources it names do not count.
+- **6. Real sources, changed fact.** Traffic and a specification both recorded `GET /orders`, and a model changed the method before anyone ran `wasms verify`, which then marked the model's version verified. Only sources that recorded the fact after such a change count now.
 
 **Open:**
 
 - **3. `wasms store revert`.** A person undoes a model's change on the command line, and the model can make it again. A revert in the explorer is protected. *Recommended:* protect both.
 - **4. Folder edits.** A file edited by hand and brought in with `wasms store import --update` does not count as written by a person, because an import does not say who wrote what. *Recommended:* leave it, as documented.
-- **6. Real sources, changed fact.** Traffic and a specification both recorded `GET /orders`, nobody has run `wasms verify` yet, and a model changes the method. `wasms verify` then marks the model's version verified, because both sources are still listed. *Recommended:* only sources that recorded the fact after the model's change count.
 - **7. Evidence a model maps.** An Observation with origin `observed` is not verified by the exchange it was recorded from. A model that calls the same Observation `inferred` gets it verified by that exchange. *Recommended:* settle this in the L3 design, where models map exchanges.
 
 ## Decisions
