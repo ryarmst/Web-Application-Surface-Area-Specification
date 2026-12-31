@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L2: writing through `wasms mcp`, the review rule, stale saves in the explorer; its review and a trial with language models | `claude/m6-l2-review` (holds `m6-l2-write`) | Claude | Done, waiting for Ryan to merge |
+| M6 phase L3, design only: mapping traffic ([l3-design.md](l3-design.md)) | `claude/m6-l3-design` | Claude | Waiting for Ryan's decisions and the captures |
 
 ## Files
 
@@ -30,6 +30,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | [plan-0.6.md](plan-0.6.md) | The 0.6 decision log and milestones M0–M8. Still active for M5, M6 and M8. |
 | [m5-plan.md](m5-plan.md) | The M5 plan. |
 | [m6-plan.md](m6-plan.md) | The M6 plan and the state of its phases. |
+| [l3-design.md](l3-design.md) | The design of M6 phase L3, with the decisions it needs. |
 | [worklog.md](worklog.md) | One entry per finished piece of work, with its commits. |
 | [archive/](archive/) | Finished plans and reviews whose outcomes are already in the plans, docs or code. Kept for history; do not plan from them. |
 
