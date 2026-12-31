@@ -1,9 +1,9 @@
 // Applies an import plan: to a store as one `import` changeset, or to a plain
 // application folder when there is no store.
-import { readFile, rm, stat } from "node:fs/promises";
-import { basename, join, relative, resolve } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { Graph, type Exchange, type HarEntry, type WasmsDocument } from "@wasms/core";
-import { exportPathFor, loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
+import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
 import { ImportError, parseHar } from "./har.js";
 import { parseBurpXml } from "./burp.js";
@@ -112,23 +112,21 @@ export async function importIntoFolder(dir: string, entries: HarEntry[], options
   );
   let existing: WasmsDocument[] = [];
   let evidence = new Map<string, Exchange>();
-  const files = new Map<string, string>(); // where each document is, relative to the folder
+  let previous: Graph | undefined;
   if (exists) {
     const { graph, problems } = await loadFolder(dir);
     evidence = await loadEvidence(dir, problems);
     const all = [...problems, ...graph.problems];
     if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
     existing = graph.all();
-    for (const [id, { source }] of graph.documents) if (source) files.set(id, source);
+    previous = graph;
   }
   const plan = await planImport(existing, entries, { ...options, slug: options.slug ?? basename(resolve(dir)) });
   if (!plan.documents.length && !plan.deleted.length && plan.exchanges.every((e) => evidence.has(e.hash))) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
   const deleted = new Set(plan.deleted);
   const graph = new Graph([...existing.filter((d) => !changed.has(d.id) && !deleted.has(d.id)), ...plan.documents]);
-  const written = await writeFolder(graph, dir, { exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
-  // Every document is now in the file named by its id. A file with another name would be a second copy of it.
-  for (const [id, file] of files) if (deleted.has(id) || relative(exportPathFor(id), file)) await rm(join(dir, file), { force: true });
+  const written = await writeFolder(graph, dir, { ...(previous && { previous }), exchanges: plan.exchanges.filter((e) => !evidence.has(e.hash)) });
   return { report: plan.report, written };
 }
 
@@ -177,23 +175,24 @@ export async function importOpenApiIntoStore(store: Store, slug: string, spec: O
 
 /** Imports an OpenAPI document into an application folder, creating it when it does not exist. */
 export async function importOpenApiIntoFolder(dir: string, spec: OpenApiDocument, options: OpenApiImportOptions & { slug?: string } = {}): Promise<{ report: OpenApiReport; written: string[] }> {
-  const existing = await readModel(dir);
+  const previous = await readModel(dir);
+  const existing = previous?.all() ?? [];
   const plan = planOpenApi(existing, spec, { ...options, slug: options.slug ?? basename(resolve(dir)) });
   if (!plan.documents.length) return { report: plan.report, written: [] };
   const changed = new Map(plan.documents.map((d) => [d.id, d]));
   const graph = new Graph([...existing.filter((d) => !changed.has(d.id)), ...plan.documents]);
-  return { report: plan.report, written: await writeFolder(graph, dir) };
+  return { report: plan.report, written: await writeFolder(graph, dir, previous && { previous }) };
 }
 
-/** The documents of an application folder; none when the folder holds no application yet. */
-async function readModel(dir: string): Promise<WasmsDocument[]> {
+/** The model in an application folder; undefined when the folder holds no application yet. */
+async function readModel(dir: string): Promise<Graph | undefined> {
   const exists = await stat(join(dir, "application.json")).then(
     () => true,
     () => false,
   );
-  if (!exists) return [];
+  if (!exists) return undefined;
   const { graph, problems } = await loadFolder(dir);
   const all = [...problems, ...graph.problems];
   if (all.length) throw new StoreError("invalid", `${dir}: ${all.map((p) => p.message).join("; ")}`, all);
-  return graph.all();
+  return graph;
 }

@@ -113,7 +113,7 @@ npx wasms import openapi api.json --app shop --base-url https://shop.test/api   
 npx wasms export openapi --app shop --out shop.openapi.yaml  # or a folder: wasms export openapi models/shop
 ```
 
-`wasms import openapi` takes `--store`, `--out`, `--pending`, `--name`, `--actor` and `--message` as the traffic importers do. `planOpenApi(documents, spec, options)` is pure, like `planImport`. `importOpenApiIntoStore` and `importOpenApiIntoFolder` apply it, and `parseOpenApi` reads the file.
+`wasms import openapi` takes `--store`, `--out`, `--pending`, `--name`, `--actor` and `--message` as the traffic importers do. `planOpenApi(documents, spec, options)` is pure, like `planImport`. `importOpenApiIntoStore` and `importOpenApiIntoFolder` apply it, and `parseOpenApi` reads the file. When an import (of traffic too) or `wasms verify` changes a folder, every document ends up in the file named by its id, and a file with another name is removed once its document is written.
 
 **What an import produces.** Everything is written with `origin: documented` and `verified: false`.
 

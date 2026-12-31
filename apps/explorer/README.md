@@ -126,7 +126,7 @@ Unit and component tests (Vitest, jsdom) run with the rest of the repository's t
 npm test -w @wasms/explorer
 ```
 
-The Playwright tests run against the production build (`e2e/serve.spec.ts` starts `wasms serve` from the built CLI) and need the scale fixture (1,008 Interactions, about 4,900 objects), which is generated rather than checked in. The scale test logs load, table-scroll, edit, layout and graph-pan timings against the targets in the plan (F7):
+The Playwright tests run against the production build (`e2e/serve.spec.ts` starts `wasms serve` from the built CLI) and need the scale fixture (1,008 Interactions, about 4,900 objects), which is generated rather than checked in. The scale test logs load, table-scroll, edit, layout and graph-pan timings against the targets in the plan (F7). It runs alone, after the other tests, because a test beside it would take the processor from it. To run only it, use `npx playwright test --project=speed --no-deps`. All of them:
 
 ```bash
 npm run build && npm run scale-fixture -w @wasms/explorer && npm run e2e -w @wasms/explorer
