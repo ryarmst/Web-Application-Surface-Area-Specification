@@ -1,6 +1,6 @@
 # L3 design: mapping traffic
 
-Status: decisions 1 to 7 accepted by Ryan (2026-12-31). **Decision 8 is open**, and nothing is built. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
+Status: accepted by Ryan (2026-12-31). Step 1 of the [build order](#build-order) is under way. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
 
 **Goal.** Given only the bookhive (GraphQL) and ledgerline (SOAP) captures, an agent maps both with no generator script, and every exchange passes the four error checks.
 
@@ -78,13 +78,36 @@ Code can read what a request says, such as the name of a GraphQL operation. What
 
 | Flag | How it is given | Where it goes |
 | --- | --- | --- |
-| **Unsure.** Two readings are possible. | A `question` on any decision: "Is 404 here 'not yours' or 'does not exist'?" | On the fact itself (decision 8) |
+| **Unsure.** Two readings are possible. | A `question` on any decision: "Is 404 here 'not yours' or 'does not exist'?" | On the fact itself, as its review status |
 | **No existing type fits.** | The `no-fit` decision, with the closest protocol and what does not fit | Beside the `skip` decisions. The exchanges stay unresolved in check 2, so the mapping does not pass. L5 starts from these. |
 | **Odd behaviour** of the application | A Finding with `kind: "behavior"`, through `propose_changes` | Findings, as today |
 
 - Code raises questions too, because a model can be wrong without being unsure. One example is the same request by the same State with two different results.
-- Questions appear in the check results and in the explorer's Validator, which is where a person already looks for things to fix.
-- A person answers by correcting or confirming the fact. That removes the question, and the fact then counts as theirs, so a model cannot change it without review.
+- Questions appear in the check results, and on the review board below.
+
+### Review by a person
+
+`verified` says that evidence matched a fact. It does not say that a person has looked at it, and a mapping can match every exchange and still be misnamed or split wrongly. So a fact also has a review status, in one optional field, `provenance.review`:
+
+| `state` | Set by | Meaning |
+| --- | --- | --- |
+| (absent) | | Nobody has reviewed it |
+| `question` | Anyone, usually an agent | The `note` asks a person something |
+| `rework` | A person | The `note` tells an agent what to change |
+| `accepted` | A person | Correct as it is |
+
+- **Accepting protects a fact.** It counts as the person's own, so the review rule holds a model's changes to it.
+- **An acceptance covers what the person saw.** If an import or a scan later changes what the fact says, the status is cleared. Naming another exchange as evidence does not clear it.
+- **An agent answers `rework`** by changing the fact. That clears the status, so the fact is unreviewed again, or it asks a question back.
+- **Nothing waits for a review.** Unreviewed facts are used like any other, as decided on 2026-12-22.
+- Earlier notes and who said what are in the history of changesets, not in the field.
+
+**The review board** is a tab in the explorer beside Changes, because both are lists of things that want a person. It has one card per document. An Interaction's Observations are on its card, so that accepting 30 Interactions does not take 80 clicks.
+
+- **Order:** questions first, then `no-fit` traffic and failed checks, then low confidence, then the rest.
+- **Card:** what identifies the object (for an Interaction: method, path or operation, parameters, and results by State), its source, its confidence, and the requests and responses it came from. An Interface shows one exchange for each of its Interactions.
+- **Buttons:** *Accept*, *Edit* (the existing form; saving it accepts the result), and *Comment* (sets `rework`). Several cards can be accepted at once.
+- A model finds its comments with `find`, by review status.
 
 ### Checks
 
@@ -106,7 +129,7 @@ The renderer needs two fixes for check 4. It sends the GraphQL document unchange
 
 ## Decisions for Ryan
 
-Ryan accepted the recommendations for 1 to 7 on 2026-12-31, and asked for the flags above.
+Ryan accepted the recommendations on 2026-12-31, and asked for the flags and the review status above.
 
 **1. Where do mapping decisions live?** They must survive, so that the next capture is mapped the same way.
 *Recommended:* in the model where it has a place for them (a path template, an Auth Scheme, an Interface's default signatures). The rest go under the `x-wasms-import` extension the importer already uses. Nothing new to learn, and they are exported, reviewed and reverted with everything else.
@@ -131,9 +154,7 @@ Ryan accepted the recommendations for 1 to 7 on 2026-12-31, and asked for the fl
 **7. Store the State name a recording gives an exchange?** A `.context.jsonl` file beside a HAR says which State sent each request. The name is not stored, so a rebuild guesses from the session and repeats Observations under other States: 2 extra when five shopfront requests were named, 9 extra when all were.
 *Recommended:* one optional field on the Exchange. It is a small schema change, and does not alter the hash, which covers only the request and response.
 
-**8. Where is an agent's question stored?**
-*Recommended:* one optional field, `provenance.question`. Provenance already says who recorded a fact and how sure they were, and every document and Observation can have it.
-*Instead:* `provenance.notes` exists, but it also holds other remarks, so open questions could not be listed or cleared reliably.
+**8. Where is an agent's question stored?** In `provenance.review`, together with a person's answer. `provenance.notes` exists, but it also holds other remarks, so open questions could not be listed or cleared reliably.
 
 ## Not in L3
 
@@ -148,12 +169,12 @@ WASMS still sends no traffic, and captures are stored as captured.
 One branch and pull request each:
 
 1. Recognition in the importer, the renderer fixes, and the checks. Useful without a model.
-2. `ingest_capture`, `map_traffic`, the flags, and decision 2 in `wasms verify`, with an ADR.
+2. `ingest_capture`, `map_traffic`, the flags with `provenance.review`, State names on exchanges, and decision 2 in `wasms verify`, with an ADR.
 3. The trial on bookhive and ledgerline, with the results in m6-plan.md. It also compares the flags with the actual mistakes: which mistakes had a question, and which questions were worth asking.
+4. The review board in the explorer. It comes after the trial, which shows what a person needs on a card.
 
 The first adds the `graphql` package to `@wasms/import`, to parse operations properly.
 
 ## Needed from Ryan
 
-- Decision 8, and the go-ahead to build.
-- The bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML.
+For step 3: the bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML.

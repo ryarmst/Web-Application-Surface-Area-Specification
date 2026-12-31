@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L3, design only: mapping traffic ([l3-design.md](l3-design.md)) | `claude/m6-l3-design` | Claude | Decisions 1 to 7 accepted; waiting for decision 8, the go-ahead and the captures |
+| M6 phase L3, step 1: GraphQL, SOAP and JSON-RPC in the importer, renderer fixes, the mapping checks ([l3-design.md](l3-design.md)) | `claude/m6-l3-recognition` | Claude | In progress |
 
 ## Files
 
