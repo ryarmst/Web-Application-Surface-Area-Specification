@@ -99,7 +99,13 @@ export function settleReview(source: ChangeSource, before: WasmsDocument | undef
     return { ...fact, provenance };
   };
   const doc = settle(after as WasmsDocument & { provenance?: Provenance } & Pick<Interaction, "observations">);
-  const observations = doc.observations?.map(settle);
+  const observations = doc.observations?.map((o) => {
+    const [prior, holds] = [old.get(o.id), doc.provenance];
+    if (o.provenance || holds?.review?.state !== "accepted" || prior?.review?.state !== "accepted" || prior.says === now.get(o.id)!.says) return settle(o);
+    // It was accepted only through its Interaction, which stays accepted. So it gets provenance of its own.
+    const { review: _review, evidence: _evidence, corroboratedBy: _corroboratedBy, notes: _notes, ...provenance } = holds;
+    return { ...o, provenance };
+  });
   if (doc === after && (!observations || observations.every((o, i) => o === doc.observations![i]))) return after;
   return { ...doc, ...(observations && { observations }) } as WasmsDocument;
 }

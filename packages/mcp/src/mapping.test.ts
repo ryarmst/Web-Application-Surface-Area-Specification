@@ -251,6 +251,33 @@ describe("map_traffic", () => {
     expect((await map([])).text).toMatch(/^Nothing to change/);
   });
 
+  it("says that a decision may depend on one that waits", async () => {
+    const { map } = await ingested([{ url: `${S}/me`, cookie: A }]);
+    const session = /Session ([0-9a-f]{8}) /.exec((await map([{ kind: "session", carriedBy: { in: "cookie", name: "sid" } }], { dryRun: true })).text)![1]!;
+    // The scheme is a person's, so that naming its cookie waits. The session can only be found with it.
+    const scope = (await model()).application!.id;
+    await store.apply("shop", { put: [{ $schema: "https://wasms.dev/schemas/0.6/core/auth-scheme.json", id: "auth_01M8QEDC0000000000000000A1", applicationRef: scope, name: "Login", type: "session-cookie", provenance: { origin: "manual", verified: false, confidence: 1 } } as unknown as WasmsDocument] }, { source: "manual" });
+    for (const dryRun of [true, false]) {
+      const r = await map([{ kind: "session", carriedBy: { in: "cookie", name: "sid" } }, { kind: "session", session, state: "Alice" }], { dryRun });
+      expect(r.text).toMatch(/2\. Not applied: .*It may depend on a decision that waits\./);
+      expect(r.text).toMatch(/1\. cookie sid carries the session: 1 exchange\n +W/);
+    }
+  });
+
+  it("find puts every fact in one review state, and a result under an accepted Interaction in accepted", async () => {
+    const { call } = await ingested([{ url: `${S}/me` }]);
+    const { id } = await byName("GET /me");
+    const counts = async () => {
+      const out: Record<string, number> = {};
+      for (const review of ["accepted", "question", "rework", "none"]) out[review] = Number(/^(\d+)/.exec((await call("find", { type: "observation", review })).text)?.[1] ?? 0);
+      return out;
+    };
+    for (const [review, state] of [[{ state: "accepted" }, "accepted"], [{ state: "question", note: "?" }, "none"], [{ state: "rework", note: "!" }, "none"]] as const) {
+      await byHand(id, (i: Interaction) => { delete i.observations![0]!.provenance; i.provenance!.review = review; });
+      expect(await counts(), review.state).toEqual({ accepted: 0, question: 0, rework: 0, none: 0, [state]: 1 });
+    }
+  });
+
   it("a dry run writes nothing, and says the same as the call", async () => {
     const { map } = await ingested();
     const before = await latest();

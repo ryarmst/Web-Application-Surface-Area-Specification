@@ -205,15 +205,15 @@ export async function mapTraffic(source: ModelSource, open: () => Promise<Loaded
         lines[n] = [...effects(plan, n + 1), `   ${(await settle(documents, plan, [decision], held ?? [])).line}`];
         return undefined;
       });
+    const needs = new Map<number, HeldFact[]>();
     const attempt = async (n: number, run: () => Promise<void>) => {
       try {
         await run();
       } catch (err) {
         if (!(err instanceof QueryError)) throw err;
-        lines[n] = [`${n + 1}. Not applied: ${err.message}${waiting.length ? " It may depend on a decision that waits." : ""}`];
+        lines[n] = [`${n + 1}. Not applied: ${err.message}${[...needs.keys()].some((k) => k < n) ? " It may depend on a decision that waits." : ""}`];
       }
     };
-    const needs = new Map<number, HeldFact[]>();
     for (const n of decisions.keys())
       await attempt(n, async () => {
         const held = await one(n);

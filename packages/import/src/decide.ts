@@ -62,7 +62,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Plans the decisions over the stored exchanges of captures. Without decisions it only plans these again. Throws ImportError with the decision that cannot be applied. */
 export async function planDecisions(documents: WasmsDocument[], stored: Iterable<Exchange>, decisions: Decision[]): Promise<MappingPlan> {
-  const exchanges = [...stored].filter((e) => /^wasms import (har|burp)$/.test(e.source ?? ""));
+  const exchanges = [...stored].filter((e) => /^wasms import (har|burp)$/.test(e.source ?? "") && URL.canParse(e.entry.request.url));
   const options = { stored: exchanges, format: exchanges.some((e) => /har$/.test(e.source!)) ? ("har" as const) : ("burp" as const) };
   const entries = exchanges.map((e) => e.entry);
   const { readings } = await planImport(documents, entries, { ...options, unchecked: true });
@@ -262,12 +262,16 @@ async function decideSession(graph: Graph, d: Extract<Decision, { kind: "session
   if (d.session && d.state) {
     const label = d.session.trim().toLowerCase().replace(/^sha256:/, "");
     if (!/^[0-9a-f]{6,64}$/.test(label)) throw new ImportError("session is the name that the open points give it, such as 5afb80c1.");
-    const identifiers = graph.authSchemes.flatMap((s) => s.sessionIdentifiers ?? []);
+    // The scheme that this decision names comes first.
+    const schemes = graph.authSchemes.filter((s) => s.sessionIdentifiers?.length).sort((a, b) => Number(b.id === about) - Number(a.id === about));
     const carriers = new Map<string, string[]>();
+    const schemeOf = new Map<string, AuthScheme>();
     for (const e of exchanges) {
-      const values = new Set(identifiers.flatMap((id) => carriedValues(e.entry, new URL(e.entry.request.url), id)));
-      for (const v of values) {
+      const values = new Map<string, AuthScheme>();
+      for (const s of schemes) for (const id of s.sessionIdentifiers!) for (const v of carriedValues(e.entry, new URL(e.entry.request.url), id)) if (!values.has(v)) values.set(v, s);
+      for (const [v, scheme] of values) {
         const hash = await hashText(v);
+        if (!schemeOf.has(hash)) schemeOf.set(hash, scheme);
         if (hash.slice(7).startsWith(label)) carriers.set(hash, [...(carriers.get(hash) ?? []), e.hash]);
       }
     }
@@ -282,8 +286,7 @@ async function decideSession(graph: Graph, d: Extract<Decision, { kind: "session
       state = named[0];
     }
     if (!state) {
-      const scheme = graph.authSchemes.find((s) => s.sessionIdentifiers?.length);
-      state = { $schema: schemaUrl("core/state.json"), id: newId("state"), applicationRef: graph.application!.id, name: wanted, description: `Requests that carry the session ${sessionLabel(hash)}.`, ...(scheme && { authSchemeRef: scheme.id }), provenance: inferred([sent[0]!]) } as State;
+      state = { $schema: schemaUrl("core/state.json"), id: newId("state"), applicationRef: graph.application!.id, name: wanted, description: `Requests that carry the session ${sessionLabel(hash)}.`, authSchemeRef: schemeOf.get(hash)!.id, provenance: inferred([sent[0]!]) } as State;
       graph.add(state);
     }
     const mine = state;

@@ -70,7 +70,7 @@ const open = (path: string, names: Map<number, string>) => (names.size ? path.sp
 
 /** What an import writes to an Observation. */
 const IMPORTED_RESULT = new Set(["id", "name", "stateRef", "inputs", "response", "disposition", "evidence", "provenance"]);
-const untouchedResult = (o: Observation) => /^wasms import (har|burp)$/.test(o.provenance?.source ?? "") && !o.provenance?.verified && !o.provenance?.review && Object.keys(o).every((k) => IMPORTED_RESULT.has(k));
+const untouchedResult = (o: Observation) => /^wasms import (har|burp)$/.test(o.provenance?.source ?? "") && !o.provenance?.verified && !o.provenance?.review && !o.evidence?.some((e) => e.pinned) && Object.keys(o).every((k) => IMPORTED_RESULT.has(k));
 
 /** Keeps one of the Observations with the same result that are left for different values of one parameter. Returns which one replaces each that is gone. */
 function foldObservations(i: Interaction, words: PathWords): Map<string, string> {

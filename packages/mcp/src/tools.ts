@@ -245,8 +245,9 @@ export function find(app: LoadedApp, args: FindArgs): string {
     }
     if (args.review) {
       const own = doc?.provenance ?? found?.observation.provenance;
-      const state = (own ?? (args.review === "none" ? found?.interaction.provenance : undefined))?.review?.state;
-      if ((state ?? "none") !== args.review) return false;
+      // Accepting an Interaction covers its results. A question or a comment is about the Interaction alone.
+      const inherited = found?.interaction.provenance?.review?.state === "accepted" ? "accepted" : undefined;
+      if (((own ? own.review?.state : inherited) ?? "none") !== args.review) return false;
     }
     if (args.tag && !doc?.tags?.some((t) => t.toLowerCase() === args.tag!.toLowerCase())) return false;
     if (onlyInteractions) {

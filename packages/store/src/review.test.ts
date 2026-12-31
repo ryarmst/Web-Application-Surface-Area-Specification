@@ -123,6 +123,21 @@ describe("the review status of a fact", () => {
     await refused(write("llm", interaction([observation(), observation({ id: OBS.replace(/15$/, "16") })], accepted)), /only a person/);
   });
 
+  it("an Observation that changes under an accepted Interaction loses the acceptance, and nothing else does", async () => {
+    const other = OBS.replace(/15$/, "16");
+    const both = (disposition: string) => interaction([observation({ disposition }), observation({ id: other, disposition: "denied" })], accepted);
+    for (const source of ["import", "scan", "llm"] as const) {
+      await write("explorer", both("allowed"));
+      const { changeset } = await write(source, both("error"));
+      if (source === "llm") await store.acceptChangeset(changeset!.id);
+      const doc = await now<Interaction>(INT);
+      expect(doc.provenance!.review, source).toEqual(accepted);
+      expect(doc.observations![0], source).toMatchObject({ disposition: "error", provenance: prov() });
+      expect(doc.observations![0]!.provenance, source).not.toHaveProperty("review");
+      expect(doc.observations![1], source).not.toHaveProperty("provenance");
+    }
+  });
+
   it("a review made while a change to another fact waits is kept when that change is accepted", async () => {
     const own = (extra: object, review?: Review) => observation({ ...extra, provenance: prov(review) });
     await write("llm", interaction([own({})]));

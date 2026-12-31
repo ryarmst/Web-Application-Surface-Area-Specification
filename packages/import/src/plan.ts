@@ -11,6 +11,7 @@ import {
   classifyResult,
   decidedOperation,
   decidedSegments,
+  effectiveMethod,
   dispositionForStatus,
   findInteraction,
   hashText,
@@ -468,10 +469,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   if (!items.length) return { documents: [], deleted: [], exchanges: [], readings, placed: places, report };
   const first = items[0]!;
   const setAside = new Set<string>(); // exchanges that are not modelled, by decision
+  const isSetAside = (scope: TargetScope | undefined, method: string, path: string) => {
+    const { skip, noFit } = scopeDecisions(scope);
+    return [...skip, ...noFit].some((d) => matchesPattern(d, method, path));
+  };
   for (const { exchange, raw } of items) {
     const at = addressOf(graph, raw.request.url);
-    const { skip, noFit } = scopeDecisions(at?.scope);
-    if (at && [...skip, ...noFit].some((d) => matchesPattern(d, raw.request.method, at.path))) setAside.add(exchange.hash);
+    if (at && isSetAside(at.scope, raw.request.method, at.path)) setAside.add(exchange.hash);
   }
   items = items.filter((i) => !setAside.has(i.exchange.hash));
   report.leftOut = report.imported - items.length;
@@ -1128,28 +1132,40 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         if (go.length === refs.length) leaving.push({ from, o, hashes: go });
         else {
           const stays = groupOf.get(refs.find((h) => !go.includes(h))!)!;
-          relink(o, stays, (e) => !refs.includes(e.ref));
+          relink(o, stays, (e) => !refs.includes(e.ref) || (!!e.pinned && !go.includes(e.ref)));
           report.observations.updated++;
         }
       }
     }
     for (const { from, o, hashes } of leaving) {
-      from.observations = from.observations!.filter((x) => x !== o);
       const to = hashes.map((h) => groupOf.get(h)).filter((g) => g !== undefined);
+      // Evidence that is not a stored exchange of a capture any more says nothing against the move.
+      const unseen = (o.evidence ?? []).filter((e) => !hashes.includes(e.ref));
+      const rep = from.representation as { path?: string };
+      if (!to.length && unseen.length && !isSetAside(graph.get((graph.get(from.interfaceRef) as Interface).targetScopeRef) as TargetScope, effectiveMethod(from) ?? "", rep.path ?? "")) {
+        // Only some requests of the Interaction were set aside. Nobody can tell whether the one behind this was.
+        o.evidence = unseen;
+        if (o.provenance?.evidence) o.provenance.evidence = [...new Set(unseen.map((e) => e.ref))];
+        report.observations.updated++;
+        continue;
+      }
+      from.observations = from.observations!.filter((x) => x !== o);
+      const pinnedIn = (g: Group) => (o.evidence ?? []).filter((e) => e.pinned && groupOf.get(e.ref) === g);
       const free = to.find((g) => !kept.has(g) && !existingFor(g));
       if (free) {
         const next = observe(free, o.id);
         const state = graph.get(o.stateRef) as State | undefined;
         const { review } = o.provenance ?? {};
-        // Evidence that is not stored any more says nothing against the move.
-        const unseen = (o.evidence ?? []).filter((e) => !hashes.includes(e.ref));
-        const moved: Observation = { ...o, ...next, ...(o.name && !o.name.startsWith(`${state?.name}, `) ? { name: o.name } : {}), evidence: [...unseen, ...next.evidence!], provenance: { ...next.provenance!, ...(review?.state === "question" && { review }) } };
+        const links = [...unseen, ...pinnedIn(free)];
+        const moved: Observation = { ...o, ...next, ...(o.name && !o.name.startsWith(`${state?.name}, `) ? { name: o.name } : {}), evidence: [...links, ...next.evidence!.filter((e) => !links.some((l) => l.ref === e.ref))], provenance: { ...next.provenance!, ...(review?.state === "question" && { review }) } };
         (free.interaction.observations ??= []).push(moved);
         kept.set(free, moved);
         report.observations.updated++;
       } else if (to[0]) {
         const into = (kept.get(to[0]) ?? existingFor(to[0]))!;
         folded.set(o.id, into.id);
+        const pinned = pinnedIn(to[0]);
+        into.evidence = [...(into.evidence ?? []).filter((e) => !pinned.some((p) => p.ref === e.ref)), ...pinned];
         relink(into, to[0], (e) => !groupOf.has(e.ref) || !!e.pinned);
       }
     }

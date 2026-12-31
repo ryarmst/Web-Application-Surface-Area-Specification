@@ -19,6 +19,8 @@ const as = (id: string) => ({ Cookie: `sid=${id.repeat(20)}` });
 interface Model {
   documents: WasmsDocument[];
   exchanges: Exchange[];
+  /** Hashes of evidence that is not stored any more. */
+  purged?: string[];
 }
 const merge = (documents: WasmsDocument[], plan: { documents: WasmsDocument[]; deleted: string[] }) => {
   const changed = new Set([...plan.documents.map((d) => d.id), ...plan.deleted]);
@@ -34,7 +36,7 @@ async function decide(model: Model, ...decisions: Decision[]): Promise<Model & {
   const documents = merge(model.documents, plan);
   for (const d of documents) expect(validateDocument(d).errors, d.id).toEqual([]);
   const graph = new Graph(documents);
-  expect(lintGraph(graph, { level: "error", evidence: new Set(model.exchanges.map((e) => e.hash)) })).toEqual([]);
+  expect(lintGraph(graph, { level: "error", evidence: new Set([...model.exchanges.map((e) => e.hash), ...(model.purged ?? [])]) })).toEqual([]);
   for (const again of [decisions, []]) {
     const second = await planDecisions(documents, model.exchanges, again);
     expect({ documents: second.documents, deleted: second.deleted }).toEqual({ documents: [], deleted: [] });
@@ -183,6 +185,21 @@ describe("session", () => {
     expect(results(model)).toEqual(["GET /me: Anonymous 200 allowed ×1", "GET /me: Anonymous 401 unauthenticated ×1", "GET /me: Bob 200 allowed ×1"]);
   });
 
+  it("gives a new State the Auth Scheme that carries its session", async () => {
+    const both = await decide(await capture([entry("GET", `${S}/me`, undefined, {}, as("a")), entry("GET", `${S}/api`, undefined, {}, { "X-Key": "key-of-the-robot" })]), { kind: "session", carriedBy: { in: "cookie", name: "sid" } }, { kind: "session", carriedBy: { in: "header", name: "X-Key" } });
+    const label = (carrier: string) => both.plan.report.sessions.find((s) => s.carriedBy === carrier)!.session;
+    const model = await decide(both, { kind: "session", session: label("header X-Key"), state: "Robot" }, { kind: "session", session: label("cookie sid"), state: "Alice" });
+    const type = (name: string) => (model.graph.get(model.graph.states.find((s) => s.name === name)!.authSchemeRef!) as AuthScheme).type;
+    expect([type("Robot"), type("Alice")]).toEqual(["api-key", "session-cookie"]);
+  });
+
+  it("passes over a stored request whose URL cannot be read", async () => {
+    const model = await capture(traffic());
+    const broken = await toExchange(entry("GET", "http://[bad/x", undefined, {}, as("c")), { source: "wasms import har" });
+    const plan = await planDecisions(model.documents, [...model.exchanges, broken], [{ kind: "session", carriedBy: { in: "cookie", name: "sid" } }]);
+    expect(plan.effects).toEqual(["cookie sid carries the session: 2 exchanges"]);
+  });
+
   it("in a header is no parameter any more, and its value leaves the model", async () => {
     const before = await capture([entry("GET", `${S}/me`, undefined, {}, { "X-Acting": "alice-session-1" })]);
     expect(JSON.stringify(before.documents)).toContain("alice-session-1");
@@ -279,6 +296,58 @@ describe("after a purge", () => {
     const after = { documents: merge(model.documents, await planDecisions(model.documents, model.exchanges, [{ kind: "template", path: "/b/{slug}" }])) };
     expect(names(after)).toEqual(["GET /b/{slug}", "GET /find", "GET /gone"]);
     expect((interactions(after).find((i) => i.name === "GET /find")!.representation as { parameters: unknown[] }).parameters).toHaveLength(2);
+  });
+});
+
+describe("evidence", () => {
+  const pin = (m: Model, id: string, url: string) => {
+    const { hash } = m.exchanges.find((e) => e.entry.request.url === url)!;
+    return { hash, model: edited(m, id, (i: Interaction) => { const o = i.observations![0]!; o.evidence = [...o.evidence!.filter((e) => e.ref !== hash), { ref: hash, pinned: true }]; }) };
+  };
+  const pinned = (m: { documents: WasmsDocument[] }) => interactions(m).flatMap((i) => i.observations ?? []).flatMap((o) => o.evidence ?? []).filter((e) => e.pinned).map((e) => e.ref);
+
+  it("that is not stored any more keeps its result when a skip covers only other requests of the Interaction", async () => {
+    const model = await capture([entry("GET", `${S}/b/1`), entry("GET", `${S}/b/2`), entry("GET", `${S}/about`)]);
+    const [first, ...rest] = model.exchanges;
+    const purged = { ...model, exchanges: rest, purged: [first!.hash] };
+    const one = await decide(purged, { kind: "skip", path: "/b/2", reason: "Not ours" });
+    const o = interactions(one).find((i) => i.name!.startsWith("GET /b/"))!.observations![0]!;
+    expect(o.evidence!.map((e) => e.ref)).toEqual([first!.hash]);
+    expect(o.provenance!.evidence).toEqual([first!.hash]);
+    // One that covers the whole Interaction covers that request too.
+    expect(names(await decide(purged, { kind: "skip", path: "/b/*", reason: "Not ours" }))).toEqual(["GET /about"]);
+  });
+
+  it("that a person pinned stays linked, whether its result is split, moves or is replaced", async () => {
+    const refusal = { error: "Not yours" };
+    const when = [{ context: "$response.body", type: "jsonpath" as const, condition: "$.error == 'Not yours'" }];
+    const orders = await capture([1, 2, 3, 4].map((n) => entry("GET", `${S}/orders/${n}`, undefined, { body: n === 4 ? refusal : { id: n } })));
+    const { id } = interactions(orders)[0]!;
+    const split = pin(orders, id, `${S}/orders/2`);
+    expect(pinned(await decide(split.model, { kind: "disposition", on: id, when, means: "denied" }))).toEqual([split.hash]);
+
+    const actions = await capture([1, 2, 3].map((n) => entry("POST", `${S}/rpc?n=${n}`, { action: "add" })));
+    const moves = pin(actions, interactions(actions)[0]!.id, `${S}/rpc?n=2`);
+    expect(pinned(await decide(moves.model, { kind: "operation", path: "/rpc", in: "body", name: "/action" }))).toEqual([moves.hash]);
+
+    const shelf = await capture(["dune", "dune?again", "dune?more", "emma", "emma?again", "emma?more"].map((x) => entry("GET", `${S}/b/${x}`)));
+    for (const [name, url] of [["GET /b/dune", `${S}/b/dune?again`], ["GET /b/emma", `${S}/b/emma?again`]] as const) {
+      const one = pin(shelf, interactions(shelf).find((i) => i.name === name)!.id, url);
+      const plan = await planDecisions(one.model.documents, one.model.exchanges, [{ kind: "template", path: "/b/{slug}" }]);
+      expect(pinned({ documents: merge(one.model.documents, plan) }), name).toEqual([one.hash]);
+    }
+  });
+
+  it("that a person pinned stays linked when its session turns out to be somebody else's", async () => {
+    const me = await capture([..."aaabbb"].map((s, n) => entry("GET", `${S}/me?n=${n}`, undefined, {}, as(s))));
+    const named = await decide(me, { kind: "session", carriedBy: { in: "cookie", name: "sid" } });
+    const [a, b] = named.plan.report.sessions;
+    const model = await decide(named, { kind: "session", session: a!.session, state: "Alice" }, { kind: "session", session: b!.session, state: "Bob" });
+    const [i] = interactions(model);
+    const { hash } = model.exchanges.find((e) => e.entry.request.url === `${S}/me?n=1`)!;
+    const alices = model.graph.states.find((s) => s.name === "Alice")!.id;
+    const pinnedModel = edited(model, i!.id, (x: Interaction) => { x.observations!.find((o) => o.stateRef === alices)!.evidence!.push({ ref: hash, pinned: true }); });
+    expect(pinned(await decide(pinnedModel, { kind: "session", session: a!.session, state: "Bob" }))).toEqual([hash]);
   });
 });
 

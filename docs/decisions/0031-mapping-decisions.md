@@ -37,6 +37,7 @@ Each decision in a list is a fact of its own when a waiting change is merged wit
 
 - An accepted fact counts as the person's, so a model's change to it waits.
 - When an import, a scan or a model changes what an accepted fact says, the status is cleared. A model's change to a fact also clears `rework`. Linking other evidence clears neither.
+- Accepting an Interaction covers its Observations that have no provenance of their own. One that changes gets its own, without the acceptance, and the Interaction stays accepted.
 - Nothing waits for a review. Unreviewed facts are used like any other.
 
 **An exchange can name its State.** The optional `state` of an Exchange is the name that a recording gave it. It is outside the hash, so the same request keeps its identity. The store keeps it per application, not in the shared evidence file.
@@ -45,7 +46,8 @@ Each decision in a list is a fact of its own when a waiting change is merged wit
 
 ## Consequences
 
-- A rebuild never removes a parameter or an Observation because its exchange was purged. It removes only what a decision leaves without requests and an importer made.
+- A rebuild never removes a parameter or an Observation because its exchange was purged. It removes only what a decision leaves without requests and an importer made. An Observation with purged evidence goes when a `skip` or `no-fit` covers its whole Interaction, and stays when it covers only some paths of it.
+- Evidence that a person pinned stays linked when a decision moves, splits or merges Observations.
 - A decision can change facts that a person wrote. It then waits as a whole, and the other decisions in the call are applied.
 - A `results` entry applies to one Interaction. An Interface has room for one signature per disposition, so a second one has to go on Interactions.
 - A folder has no history, so `wasms verify` on a folder cannot tell who linked an exchange, and does not apply that rule.
