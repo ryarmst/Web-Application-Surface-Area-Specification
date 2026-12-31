@@ -82,7 +82,11 @@ describe("reloading changes made on disk (plan E3)", () => {
     const original = doc(LOGIN);
     s().edit("Rename", { upsert: [{ ...original, name: "Mine" }], removed: [] });
     await outside([{ ...original, name: "Theirs" }]);
+    expect(await s().save()).toBe(false);
+    expect(s().saveStatus).toBe("error");
     s().keepTheirs();
+    // Nothing is left to save, so nothing is wrong with saving either.
+    expect(s()).toMatchObject({ saveStatus: "idle", saveError: undefined });
     expect(doc(LOGIN).name).toBe("Theirs");
     expect(s().unsaved.size).toBe(0);
     expect(s().conflicts.size).toBe(0);

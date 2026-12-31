@@ -292,6 +292,14 @@ describe("writes over a version that is no longer current", () => {
     expect((await save({ [S1]: null }, shape(S1, false, "Later"))).changeset?.status).toBe("applied");
   });
 
+  it("are reported as stale even when they would also break a write rule on the current version", async () => {
+    await write("import", shape(S1, true));
+    const seenDoc = (await store.getDocument("rules", S1))!.document;
+    await write("import", shape(S1, false, "Theirs"));
+    await expect(store.apply("rules", { put: [shape(S1, true)] }, { source: "llm" }, { expected: { [S1]: seenDoc } })).rejects.toMatchObject({ code: "conflict", details: [S1] });
+    await refused(store.apply("rules", { put: [shape(S1, true)] }, { source: "llm" }));
+  });
+
   it("a dry run checks the same things and writes nothing", async () => {
     await write("import", shape(S1, true));
     const count = (await store.listChangesets("rules")).length;

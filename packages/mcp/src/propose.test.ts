@@ -247,6 +247,49 @@ describe("propose_changes", () => {
     expect(await doc(GET_ORDER)).toMatchObject({ group: "From an import", description: "Mine" });
   });
 
+  it("applies an edit again when a fact it keeps stopped being verified in between", async () => {
+    // The Observation it leaves alone is verified by itself, on an Interaction that is not.
+    const d = structuredClone(await doc<Interaction>(GET_ORDER));
+    const own = (verified: boolean) => ({ origin: "observed" as const, verified, confidence: 0.5, source: "wasms import har" });
+    const version = (verified: boolean) => ({ ...d, provenance: own(false), observations: d.observations!.map((o) => ({ ...o, provenance: own(verified) })) }) as unknown as WasmsDocument;
+    await store.apply("simple-spa", { put: [version(true)] }, { source: "import" });
+    const source = storeSource(store, [], { write: true });
+    let once = true;
+    const { propose } = await connect({
+      ...source,
+      write: async (...args) => {
+        if (once) {
+          once = false;
+          await store.apply("simple-spa", { put: [version(false)] }, { source: "import" });
+        }
+        return source.write!(...args);
+      },
+    });
+    expect((await propose([{ action: "edit", id: GET_ORDER, set: [{ path: "/description", value: "Mine" }] }])).text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(GET_ORDER)).observations!.every((o) => !o.provenance!.verified)).toBe(true);
+  });
+
+  it("removes exactly the items named: a path given twice, and list items among other paths", async () => {
+    await unverify(GET_ORDER);
+    const { propose } = await connect();
+    const tags = { path: "/tags", value: ["a", "b", "c", "d"] };
+    const left = async () => (await doc<{ tags: string[] }>(GET_ORDER)).tags;
+    await propose([{ action: "edit", id: GET_ORDER, set: [tags] }, { action: "edit", id: GET_ORDER, remove: ["/tags/0", "/tags/0", "/tags/00"] }]);
+    expect(await left()).toEqual(["b", "c", "d"]);
+    await propose([{ action: "edit", id: GET_ORDER, set: [tags, { path: "/description", value: "x" }] }, { action: "edit", id: GET_ORDER, remove: ["/tags/0", "/description", "/tags/1"] }]);
+    expect(await left()).toEqual(["c", "d"]);
+  });
+
+  it("does not take members in another order for a change to a verified fact", async () => {
+    const { propose } = await connect();
+    const first = (await doc<Interaction>(GET_ORDER)).observations![0]!;
+    const input = Object.fromEntries(Object.entries(first.inputs![0]!).reverse());
+    expect(Object.keys(input).length).toBeGreaterThan(1);
+    const r = await propose([{ action: "edit", id: first.id, set: [{ path: "/inputs/0", value: input }] }]);
+    expect(r.text).not.toContain("Waiting");
+    expect((await doc<Interaction>(GET_ORDER)).observations![0]!.provenance).toEqual(first.provenance);
+  });
+
   it("lists what a change leaves missing, and says when nothing changes", async () => {
     const { propose } = await connect();
     const r = await propose([{ action: "create", type: "interaction", document: { interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Cancel order", protocol: "rest", representation: { method: "POST", path: "/orders/cancel" } } }]);

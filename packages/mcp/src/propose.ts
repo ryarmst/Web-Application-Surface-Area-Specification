@@ -1,6 +1,6 @@
 // propose_changes: turns a model's short description of a change into documents, checks
 // them, and writes them as one changeset. The store decides what waits for a person.
-import { Graph, OBJECT_TYPES, expectedSchemaFor, lintGraph, nameOf, newId, objectTypeInfo, typeOfId, validateDocument, type Interaction, type LintFinding, type Observation, type ObjectType, type Provenance, type WasmsDocument } from "@wasms/core";
+import { Graph, OBJECT_TYPES, canonicalJson, expectedSchemaFor, lintGraph, nameOf, newId, objectTypeInfo, typeOfId, validateDocument, type Interaction, type LintFinding, type Observation, type ObjectType, type Provenance, type WasmsDocument } from "@wasms/core";
 import { StoreError, type ApplyResult, type HeldFact } from "@wasms/store";
 import type { LoadedApp, ModelSource } from "./source.js";
 import { capped, count, label, oneLine } from "./text.js";
@@ -74,11 +74,13 @@ function removeAll(root: Obj, paths: string[]): void {
     if (Array.isArray(at.holder) ? !/^\d+$/.test(at.key) || Number(at.key) >= at.holder.length : !Object.hasOwn(at.holder, at.key)) throw new QueryError(`${path} does not exist.`);
     return at;
   });
-  // The last items of a list first, so that the others keep their place.
-  for (const { holder, key } of found.sort((a, b) => Number(b.key) - Number(a.key) || 0)) {
-    if (Array.isArray(holder)) holder.splice(Number(key), 1);
+  const items = new Map<unknown[], Set<number>>();
+  for (const { holder, key } of found) {
+    if (Array.isArray(holder)) items.set(holder, (items.get(holder) ?? new Set()).add(Number(key)));
     else delete holder[key];
   }
+  // The last items of a list first, so that the others keep their place.
+  for (const [list, at] of items) for (const n of [...at].sort((a, b) => b - a)) list.splice(n, 1);
 }
 
 /** Provenance for something a language model adds, unless it says otherwise. */
@@ -88,7 +90,8 @@ const holds = (own: Provenance | undefined, inherited: Provenance | undefined): 
   const { evidence: _e, corroboratedBy: _c, notes: _n, ...rest } = (own ?? inherited ?? {}) as Provenance;
   return rest;
 };
-const text = (v: unknown) => JSON.stringify(v);
+/** As the review rule compares facts: the order of members does not count. */
+const text = (v: unknown) => canonicalJson(v);
 
 /**
  * Fills in what the write rules need: a new Observation gets provenance of its own, a changed

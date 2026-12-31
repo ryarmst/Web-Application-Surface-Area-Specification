@@ -490,8 +490,7 @@ export class SqliteStore implements Store {
     const app = this.requireApp(slug);
     const at = this.now().toISOString();
     return this.transaction(() => {
-      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source);
-      if (options.expected) this.checkExpected(slug, planned, options.expected);
+      const planned = this.plan(slug, app.application_id, change.put ?? [], change.delete ?? [], meta.source, options.expected);
       const held = meta.source === "llm" ? this.review(slug, app.application_id, planned, !!options.pending) : [];
       const given = (change.put?.length ?? 0) + (change.delete?.length ?? 0);
       const changeset = options.dryRun ? undefined : this.record(slug, planned, meta, at, options.pending || held.length ? "pending" : "applied");
@@ -500,7 +499,7 @@ export class SqliteStore implements Store {
   }
 
   /** Refuses a write over documents that changed since the writer saw them. Inside a transaction. */
-  private checkExpected(slug: string, planned: Planned[], expected: NonNullable<ApplyOptions["expected"]>): void {
+  private checkExpected(slug: string, planned: Array<{ id: string }>, expected: NonNullable<ApplyOptions["expected"]>): void {
     const stale = planned
       .filter((p) => Object.hasOwn(expected, p.id))
       .filter((p) => {
@@ -562,9 +561,10 @@ export class SqliteStore implements Store {
 
   /**
    * Validates the input and works out what actually changes. Throws StoreError("invalid") with every problem.
-   * With a source, the provenance write rules (rules.ts) apply too.
+   * With a source, the provenance write rules (rules.ts) apply too. With `expected`, stale documents
+   * are reported before those rules, which a write made from an old version can break by accident.
    */
-  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource): Planned[] {
+  private plan(slug: string, applicationId: string, put: DocumentInput[], del: string[], source?: ChangeSource, expected?: ApplyOptions["expected"]): Planned[] {
     const invalid: DocumentErrors[] = [];
     const refused: DocumentErrors[] = [];
     const seen = new Set<string>();
@@ -624,6 +624,7 @@ export class SqliteStore implements Store {
       if (!row?.body) continue; // already gone
       planned.push({ id, type: row.type, body: null, path: row.path, base: row.revision });
     }
+    if (expected && !invalid.length) this.checkExpected(slug, [...planned, ...refused], expected);
     if (refused.length && !invalid.length) throw rulesError(source!, refused);
     if (invalid.length) {
       invalid.push(...refused);

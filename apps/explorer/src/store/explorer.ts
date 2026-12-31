@@ -195,6 +195,8 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
       baseline,
       unsaved: new Set(baseline.keys()),
       conflicts: new Set([...conflicts].filter((id) => baseline.has(id))),
+      // With nothing left to save, an earlier refusal no longer matters.
+      ...(!baseline.size && get().saveStatus === "error" && { saveStatus: "idle" as const, saveError: undefined }),
     });
     const onResult = (result: FromWorker) => {
       if (result.type === "failed") set({ validation: { ...get().validation, status: "failed", message: result.message } });
