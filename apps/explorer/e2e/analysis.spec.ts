@@ -123,6 +123,19 @@ test.describe("matrix and composer (plan 8)", () => {
     await page.screenshot({ path: "test-results/matrix-filters.png" });
   });
 
+  test("the composer sends what tells two Interactions at one address apart", async ({ page }) => {
+    await page.goto("./#/app/oauth-flow/composer/int_01M8Z5KH0Q000000000000000Q");
+    const raw = page.locator(".raw-editor textarea");
+    await expect(raw).toHaveValue(/\r?\n\r?\ngrant_type=refresh_token&/);
+    const field = page.locator(".composer-form").getByLabel("grant_type");
+    await expect(field).toHaveAttribute("placeholder", "refresh_token (from the Interaction)");
+    await field.fill("password");
+    await expect(raw).toHaveValue(/\ngrant_type=password&/);
+    await page.screenshot({ path: "test-results/composer-discriminator.png" });
+    await field.fill("");
+    await expect(raw).toHaveValue(/\ngrant_type=refresh_token&/);
+  });
+
   test("the composer builds GraphQL requests and copies them as cURL", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("./#/app/graphql-api/surface");
@@ -133,7 +146,7 @@ test.describe("matrix and composer (plan 8)", () => {
     await expect(page.locator(".request-url")).toHaveText(/graphql\.bookshelf\.test\/graphql/);
     await expect(page.locator(".raw-editor textarea")).toHaveValue(/operationName/);
     await page.getByRole("button", { name: "Copy as cURL" }).click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl -X POST 'https:\/\/graphql\.bookshelf\.test\/graphql'/);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^curl [^]*-X 'POST'[^]*--url 'https:\/\/graphql\.bookshelf\.test\/graphql'$/);
     await page.screenshot({ path: "test-results/composer-graphql.png" });
   });
 });

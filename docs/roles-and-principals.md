@@ -81,7 +81,7 @@ When two Principals (Alice and Bob) both list their owned `Order` IDs in `owns`,
 | Customer A (Alice) | `{ "ownership": "other", "entityRef": "ent_…0H" }` | Bob's order | `denied` (`404`) |
 | Admin | `{ "ownership": "any", "entityRef": "ent_…0H" }` | Any order | `allowed` (`200`) |
 
-`@wasms/rest-transformer` resolves `roleRelative` inputs directly from `Principal.owns` when composing requests.
+`@wasms/materialize` resolves `roleRelative` inputs directly from `Principal.owns` when it builds requests ([Materialization](materialization.md)).
 
 ---
 

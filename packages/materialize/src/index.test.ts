@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Graph, type WasmsDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
 import { describe, expect, it } from "vitest";
-import { materialize, TEMPLATE_FORMAT, type RequestTemplate } from "./index.js";
+import { materialize, openSlots, TEMPLATE_FORMAT, type MaterializeOptions, type RequestTemplate } from "./index.js";
 
 const examples = join(__dirname, "../../../examples");
 const load = async (name: string) => (await loadFolder(join(examples, name))).graph;
@@ -110,6 +110,69 @@ describe("form bodies", () => {
     expect(t.request.body!.text).toContain("redirect_uri=https%3A%2F%2Fapp.acme.test%2Fcallback");
     expect(t.request.body!.text).toContain("code=${code}");
     expect(slot(t, "code").locator).toEqual([{ in: "body" }, { decode: "form", name: "code" }]);
+  });
+});
+
+describe("values on the wire", () => {
+  const ref = (type: string) => `${type}_01KC0000000000000000000002`;
+  const build = (representation: object, inputs: object[], { baseUrl = "https://p.test", state = [] as object[], ...options }: { baseUrl?: string; state?: object[] } & Partial<MaterializeOptions> = {}) => {
+    const docs = [
+      { id: ref("tgt"), applicationRef: ref("app"), baseUrl },
+      { id: ref("ifc"), applicationRef: ref("app"), targetScopeRef: ref("tgt"), name: "Pages" },
+      { id: ref("st"), applicationRef: ref("app"), name: "S", request: { inputs: state } },
+      { id: ref("int"), interfaceRef: ref("ifc"), name: "I", protocol: "rest", representation: { method: "GET", path: "/a", ...representation }, observations: [{ id: ref("obs"), stateRef: ref("st"), inputs }] },
+    ];
+    return materialize(new Graph(docs as unknown as WasmsDocument[]), { interactionId: ref("int"), observationId: ref("obs"), ...options });
+  };
+  const q = (extra: object = {}) => ({ parameters: [{ name: "q", in: "query", ...extra }] });
+
+  it("repeats a repeatable parameter for each value of a list", () => {
+    const list = [{ parameter: "q", literal: ["a b", 2] }];
+    expect(build(q({ repeatable: true }), list).request.url).toBe("https://p.test/a?q=a%20b&q=2");
+    expect(build(q(), list).request.url).toBe("https://p.test/a?q=%5B%22a%20b%22%2C2%5D");
+    const form = { method: "POST", requestContentType: "application/x-www-form-urlencoded", parameters: [{ name: "q", in: "body", repeatable: true }] };
+    expect(build(form, list).request.body!.text).toBe("q=a%20b&q=2");
+    expect(build({ ...form, requestContentType: "multipart/form-data" }, list).request.body!.text.match(/name="q"/g)).toHaveLength(2);
+    expect(build({ ...form, requestContentType: "application/json", parameters: [{ name: "q", in: "body", bodyPath: "/q", repeatable: true }] }, list).request.body!.text).toBe('{"q":["a b",2]}');
+  });
+
+  it("keeps an input whose value was not found, and says why", () => {
+    const cases: Array<[object, RegExp]> = [
+      [{ variable: "v" }, /Variable v is not declared/],
+      [{ roleRelative: { ownership: "other", entityRef: ref("ent") } }, /No Principal owns a value for q \(ownership: other\)/],
+      [{ roleRelative: { ownership: "self" } }, /Nothing says which value/],
+    ];
+    for (const [source, reason] of cases) {
+      const t = build(q(), [{ parameter: "q", ...source }]);
+      expect(t.request.url).toBe("https://p.test/a?q=${q}");
+      expect(openSlots(t).map((s) => s.value)).toEqual([{ kind: "missing", reason: expect.stringMatching(reason) }]);
+    }
+    // One that nothing gives a value stays out.
+    const t = build(q(), []);
+    expect(t.request.url).toBe("https://p.test/a");
+    expect(openSlots(t)).toEqual([]);
+  });
+
+  it("fills in the parts of an expression that are known", () => {
+    const inputs = [{ parameter: "q", expression: "{$session.a}-{$session.b}" }];
+    expect(build(q(), inputs).request.url).toBe("https://p.test/a?q={$session.a}-{$session.b}");
+    const t = build(q(), inputs, { scope: { session: { a: "one" } } });
+    expect(t.request.url).toBe("https://p.test/a?q=one-{$session.b}");
+    expect(t.slots[0]!.value).toEqual({ kind: "expression", expression: "{$session.a}-{$session.b}", needs: ["$session.b"] });
+  });
+
+  it("lets the caller write unknown values in another way", () => {
+    const placeholder: MaterializeOptions["placeholder"] = (s) => (s.value.kind === "fuzz" ? `§${s.parameter}§` : undefined);
+    expect(build(q(), [{ parameter: "q", fuzz: {} }], { placeholder }).request.url).toBe("https://p.test/a?q=§q§");
+    expect(build(q(), [{ parameter: "q", external: {} }], { placeholder }).request.url).toBe("https://p.test/a?q=${q}");
+  });
+
+  it("writes a URL and cookies that stay one request", () => {
+    expect(build({ path: "/a b/é/{my id}/../c", parameters: [{ name: "my id", in: "path" }] }, [{ parameter: "my id", literal: "x/y" }]).request.url).toBe("https://p.test/a%20b/%C3%A9/x%2Fy/../c");
+    expect(build({ path: "/a?x=1", ...q() }, [{ parameter: "q", literal: "2" }], { baseUrl: "https://p.test/app/?y=1#z" }).request.url).toBe("https://p.test/app/a?x=1&q=2");
+    const t = build({}, [], { state: [{ name: "c", location: "cookie", literal: 'a=b; "c"' }, { name: "d", literal: "1" }] });
+    expect(t.request.headers).toEqual([{ name: "Cookie", value: 'c=a=b%3B "c"' }]);
+    expect(t.diagnostics).toEqual([{ code: "unknown-parameter", message: "State input d has no HTTP location.", target: "d" }]);
   });
 });
 
