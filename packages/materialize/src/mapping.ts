@@ -78,6 +78,8 @@ export interface MappingReport {
 }
 
 const fromCapture = (e: Exchange) => /^wasms import /.test(e.source ?? "");
+/** The request that opened a WebSocket. Its Interactions are messages, which these checks do not read. */
+const isSocket = (e: Exchange) => /^wss?:/i.test(e.entry.request.url) || e.entry._resourceType === "websocket";
 const incomplete = (e: Exchange) => [e.truncated ?? []].flat().some((t) => t.part === "request-body") || (!!e.entry.request.postData && e.entry.request.postData.text === undefined && !!e.bodyOmitted);
 
 interface Read {
@@ -116,7 +118,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
   const sessionQuery = sessionNames(graph, "query");
 
   const all = new Map<string, Exchange>();
-  for (const e of exchanges) if (fromCapture(e)) all.set(e.hash, e);
+  for (const e of exchanges) if (fromCapture(e) && !isSocket(e)) all.set(e.hash, e);
   const members = new Map<Interaction, Read[]>();
   const leftOut = new Set<string>();
   let notChecked = 0;
@@ -404,7 +406,8 @@ function differences(graph: Graph, interaction: Interaction, read: Read, inputs:
   const { request: rebuilt } = template;
   if (!URL.canParse(rebuilt.url)) return [{ rule: "WASMS-M004", message: "Rebuilt from the model, the request has no complete address" }];
   const to = new URL(rebuilt.url);
-  const segments = (u: URL) => canonicalJson(u.pathname.split("/").map(decoded));
+  // A slash at the end does not count, as for signatures: /orders and /orders/ are one Interaction.
+  const segments = (u: URL) => canonicalJson(u.pathname.replace(/(.)\/$/, "$1").split("/").map(decoded));
   if (segments(url) !== segments(to)) differs("another path");
   const again: CapturedRequest = { method: rebuilt.method, url: rebuilt.url, headers: rebuilt.headers, ...(rebuilt.body ? { body: rebuilt.body.text } : {}) };
   // The model does not hold session values, so they are not in the rebuilt request.

@@ -21,6 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
+| Importer: requests that found nothing, ids that look like words, order of the files, WebSocket messages | `claude/rehearsal-fixes` | Claude Code (wasms-constructor session) | In review. Overlaps with PR 20 in `packages/import`. |
 
 ## Files
 

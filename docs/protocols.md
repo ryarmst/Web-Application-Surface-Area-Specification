@@ -179,6 +179,8 @@ Regardless of protocol, every Interaction supports:
 
 Each WebSocket Interaction models **one message type** with `path`, `direction` (`client-to-server`, `server-to-client`, or `bidirectional`), `messageName`, optional `subprotocol`, `contentType`, `discriminator` (`{ bodyPath, value }`), and `parameters`.
 
+Traffic imports make them from the messages in a HAR file ([packages/import](../packages/import/README.md#what-an-import-produces)). An answer to a client message goes into `response.body` of its Observation. `$response.body` in the signature means that answer.
+
 ### 5. Document / Browser Surface (`protocol: "document"`)
 
 The `document` protocol models browser-level HTML traffic: page loads, redirects, HTML form posts, and OAuth callbacks.

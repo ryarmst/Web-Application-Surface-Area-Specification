@@ -10,6 +10,7 @@ Requires Node.js 22.13 or later.
 
 ```bash
 npx wasms import har capture.har --app shop            # creates "shop" on first import
+npx wasms import har alice.har bob.har --app shop      # the recordings of several States as one changeset
 npx wasms import burp history.xml --app shop --pending  # queue the changeset for review
 npx wasms store accept chg_01MA…                        # then apply it
 npx wasms import har capture.har --out models/shop      # write an application folder instead of a store
@@ -19,7 +20,8 @@ npx wasms import har capture.har --out models/shop      # write an application f
 | --- | --- |
 | `--pending` | Queue the changeset instead of applying it (store only). |
 | `--keep-static` | Also import images, fonts, stylesheets, scripts and media, which are skipped by default. |
-| `--state <name>` | The State that sent every request in the file. |
+| `--keep-not-found` | Also make Interactions of requests that got only 404 or 410 (see [below](#requests-that-found-nothing)). |
+| `--state <name>` | The State that sent every request in the files. |
 | `--name <name>` | Application name when the import creates the application (default: the `--app` slug, or for `--out` the folder name; the description records the host). |
 | `--actor <name>`, `--message <text>` | Recorded on the changeset. The default actor is the user name. |
 
@@ -40,15 +42,21 @@ The command prints what it read and changed, including how many requests went to
 
 Earlier versions put all operations at one address into one `rest` Interaction. An import that has all the requests it was made from replaces it, unless somebody has worked on it or something refers to it. Then it stays, and the report says so.
 
-**Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. A template made that way takes no plain word for an id (`/issues/gantt` is not an issue), unless the server answers 400, 404, 410 or 422. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. New Interactions get a `safety` guessed from the method.
+**Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. A template made that way takes no plain word for an id (`/issues/gantt` is not an issue), unless the server answers 400, 404, 410 or 422. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. Shapes and optional parameters keep growing with later imports until somebody verifies, renames or describes the Interaction. From then on its Shapes stay, and the mapping checks report what does not fit. A change to a Shape alone does not stop it, so verify an Interaction whose Shapes you edited. New Interactions get a `safety` guessed from the method.
 
 A `POST` that asks for another method, in a field or query parameter `_method` or a header such as `X-HTTP-Method-Override`, gets a `discriminator` with it, and the `safety` of the method it asks for. An edit form and a delete button at one address thus become two Interactions. An Interaction in the model that has any other discriminator, such as `grant_type`, matches the requests that carry its value. One without a discriminator, from an import before 2026-12-29, stays as it is and may mix both.
+
+<a id="requests-that-found-nothing"></a>**Requests that found nothing.** Whoever explores an application tries addresses that do not exist. An address whose every request got 404 or 410 makes no Interaction, its exchanges are not stored, and the report lists it. It does count:
+
+- when any State got another answer there, in the same import or in the model. Import the recordings of all States together, or else a 404 is lost that comes before the file in which another State finds the page;
+- when the 404 may be about an id in the path and not about the address, because the same State got no other answer for that id. `/orders/42/invoice` stays when Bob gets 404 for order 42 as well, and is left out when he can read the order.
 
 **Words that name a thing.** `/projects/shop/issues` and `/projects/vault/issues` are one Interaction with the parameter `projectId`, but neither path shows that `shop` is a value. The importer finds out from the pages below:
 
 | | |
 | --- | --- |
 | Two words are values when | They follow the same segment and share at least three names below them, such as `issues` and `wiki`, and at least half of the names of the word that has fewer. If the segment before them is no plural (`admin`, `settings`), five. |
+| A word is a value also when | The answer to its own path has it as an id, as `/t/acme` that answers `{"id": "acme"}`, or it follows a plural and any answer has it as an id, as in `/members/u_marco`. Ids are members such as `id`, `uuid`, `slug`, `sku` or `orderId`, on their own or in `data`. |
 | Another word joins them when | Half of the names below it are below them too. |
 | Never values | Names that any collection has (`new`, `edit`, `search`), stand-ins (`me`, `current`) and versions (`v2`). They do not count as shared names either. |
 | Each value has | Its own Observation per State, disposition and status, with the word as an Input and in the name. So the model shows that Rita reads one project and is refused another. |
@@ -56,6 +64,15 @@ A `POST` that asks for another method, in a field or query parameter `_method` o
 The words are kept on the Target Scope, under `extensions["x-wasms-import"].pathWords`. The evidence often comes with a later capture. The import then gives the Interactions of earlier ones the parameter, and combines those that become the same: one stays, the others are deleted, and references to them follow. Interactions that somebody has edited or verified stay as they are. The report names the words, so check them there.
 
 Not found: words with fewer pages in common (wiki pages, say), words directly below the base URL, and values with a file extension (`/issues/12.atom`).
+
+**WebSockets.** HAR 1.2 has no place for WebSocket messages. Chrome's developer tools and `wasms-constructor` write them as `_webSocketMessages` beside the request that opened the connection, and the importer reads those. They go to a `websocket` Interface on the Target Scope of the pages, since `wss://shop.test` and `https://shop.test` are one server.
+
+- There is one Interaction for each kind of message and direction. The kind is the value of a member such as `type`, `event` or `action`, which becomes the `discriminator`. JSON without one is `message`, and other messages are `text` or `binary`. The other members become parameters.
+- An Interaction in the model is the same one when its path, direction and discriminator agree, whatever its `messageName`.
+- A message from the client gets an Observation for each State and result. The result is read from the next message of the server: an error (its type says so, or it has `error`, `ok: false` or `success: false`) is `denied`, `not-found`, `invalid` or `error` by its words, and anything else is `allowed`. That is a guess, since nothing ties an answer to a message. Without an answer it is `other`.
+- A message from the server is `allowed` for each State that received it.
+- The evidence is the request that opened the connection, with up to 256 KB of its messages. Its query, which often holds a ticket, is in the evidence only.
+- The mapping checks leave WebSockets out. A connection without messages in the capture, or one that the server refused, is skipped, and the report says so.
 
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
@@ -120,7 +137,8 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 
 ## Limits
 
-- WebSocket messages are not read (HAR 1.2 has no place for them).
+- WebSocket messages that are not JSON objects are told apart by direction only, as `text` or `binary`. That includes the packets of Socket.IO.
+- A Burp XML export has no WebSocket messages.
 - Several GraphQL operations in one request, GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions, and the mapping checks report the batches.
 - When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
 - Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
