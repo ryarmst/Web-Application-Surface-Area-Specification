@@ -84,3 +84,18 @@ it("refuses what it cannot serve, on standard error", async () => {
   expect(await run("--store", store, join(EXAMPLES, "simple-spa"))).toBe(1);
   expect(out.at(-1)).toContain("Two applications are named simple-spa");
 });
+
+it("imports captures from one folder and maps them, only with --captures", async () => {
+  const store = join(dir, "store");
+  await storeCommand(["init", "--store", store], () => {});
+  const captures = fileURLToPath(new URL("../../import/test/fixtures", import.meta.url));
+  const input = { app: "shopfront", file: "shopfront-session.har" };
+  await expect(ask(["--store", store], "ingest_capture", input)).rejects.toThrow(/ingest_capture/);
+  expect((await ask(["--store", store, "--captures", captures], "ingest_capture", input)).text).toMatch(/mapping: 59 of 59 exchanges pass/);
+  expect((await ask(["--store", store], "map_traffic", { decisions: [{ kind: "skip", path: "/api/debug/*", reason: "Test only" }] })).text).toMatch(/^Applied as chg_[\s\S]*Test only/);
+  const said: string[] = [];
+  const fails = async (args: string[]) => [await mcpCommand(args, (s) => said.push(s)), said.at(-1)];
+  expect(await fails(["--store", store, "--captures", captures, "--read-only"])).toEqual([2, expect.stringContaining("does not go with --read-only")]);
+  expect(await fails([join(EXAMPLES, "simple-spa"), "--captures", captures])).toEqual([2, expect.stringContaining("give --store too")]);
+  expect(await fails(["--store", store, "--captures", join(dir, "none")])).toEqual([2, expect.stringContaining("is not a folder")]);
+});

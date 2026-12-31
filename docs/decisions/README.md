@@ -34,3 +34,4 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0028](0028-computation-steps.md) | A Workflow step can be a computation |
 | [0029](0029-technologies.md) | Technology is an object |
 | [0030](0030-review-rule.md) | Which language-model writes wait for review |
+| [0031](0031-mapping-decisions.md) | Mapping decisions live in the model, and review status is separate from `verified` |

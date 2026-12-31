@@ -17,12 +17,15 @@
 //
 // Changing or deleting a fact that is verified or that a person wrote waits for review
 // when a language model does it, and so does changing the request such a result belongs to
-// (reviewOf; ADR 0030).
+// (reviewOf; ADR 0030). The same holds for a fact that a person accepted (ADR 0031).
+//
+// `provenance.review` says whether a person has looked at a fact. It is no part of what the fact
+// says: setting it changes nothing else, and only a person may set `rework` or `accepted`.
 //
 // A fact is a document or an Observation inside one. Its verified flag is its own
 // provenance's, or else the one it inherits. Any other id in a document (in an example, an
 // extension or a link to another system) is part of the fact that holds it.
-import { canonicalJson, recordKey, typeOfId, type Corroboration, type Interaction, type Provenance, type WasmsDocument } from "@wasms/core";
+import { IMPORT_EXTENSION, canonicalJson, interactionSignature, linkKey, recordKey, typeOfId, type Corroboration, type Interaction, type Provenance, type Review, type WasmsDocument } from "@wasms/core";
 import type { ChangeSource } from "./types.js";
 
 export interface RuleViolation {
@@ -43,8 +46,14 @@ interface Fact {
   source?: string;
   /** Other sources said to have recorded it: its own list only. */
   corroboratedBy: string[];
-  /** The fact's content without the facts nested in it. */
+  /** The fact's content without the facts nested in it and without its review status. */
   content: string;
+  /** What the fact says of the application: its content without provenance, evidence and what importers keep in it. */
+  says: string;
+  /** Own or inherited. */
+  review?: Review;
+  /** It has provenance of its own. */
+  own: boolean;
 }
 
 /** Facts in a document by id: the document itself and its Observations. */
@@ -56,16 +65,43 @@ function factsOf(doc: WasmsDocument): Map<string, Fact> {
     // The provenance that holds here. Evidence and notes belong to the fact that lists them. A fact
     // that starts to spell out what it inherited has not changed.
     const { evidence: _evidence, corroboratedBy: _corroboratedBy, notes: _notes, ...holds } = own ?? inherited;
-    const content = canonicalJson({ ...value, provenance: own ?? holds });
+    const { review, ...record } = own ?? holds;
+    const content = canonicalJson({ ...value, provenance: record });
+    const { provenance: _provenance, evidence: _links, extensions, ...rest } = value as Record<string, unknown>;
+    const { [IMPORT_EXTENSION]: _import, ...others } = (extensions ?? {}) as Record<string, unknown>;
+    const says = canonicalJson({ ...rest, ...(Object.keys(others).length && { extensions: others }) });
     // The schema does not stop an id from being used twice. Both copies count, so that one cannot hide a change to the other.
     const twin = out.get(id);
     const origin = twin?.origin === "manual" ? twin.origin : holds.origin;
-    out.set(id, { path, verified: holds.verified === true || !!twin?.verified, ...(origin && { origin }), ...(holds.source && { source: holds.source }), corroboratedBy: [...(twin?.corroboratedBy ?? []), ...(own?.corroboratedBy ?? []).map(canonicalJson)], content: twin ? `${twin.content}\n${content}` : content });
+    out.set(id, { path, verified: holds.verified === true || !!twin?.verified, ...(origin && { origin }), ...(holds.source && { source: holds.source }), corroboratedBy: [...(twin?.corroboratedBy ?? []), ...(own?.corroboratedBy ?? []).map(canonicalJson)], content: twin ? `${twin.content}\n${content}` : content, says: twin ? `${twin.says}\n${says}` : says, ...((twin?.review ?? review) && { review: twin?.review ?? review }), own: !!own || !!twin?.own });
     return holds;
   };
   const inherited = add(doc.id, "", rest as { provenance?: Provenance }, {});
   observations.forEach((o, i) => add(o.id, `/observations/${i}`, o, inherited));
   return out;
+}
+
+/**
+ * The document as it is written: a review status that no longer holds is taken off. An acceptance covers what the
+ * person saw, so it goes when an import, a scan or a language model changes what the fact says. A model answers
+ * `rework` by changing the fact. A question stays until somebody answers it.
+ */
+export function settleReview(source: ChangeSource, before: WasmsDocument | undefined, after: WasmsDocument): WasmsDocument {
+  if (!before || (source !== "import" && source !== "scan" && source !== "llm")) return after;
+  const old = factsOf(before);
+  const now = factsOf(after);
+  const settle = <T extends { id: string; provenance?: Provenance }>(fact: T): T => {
+    const status = fact.provenance?.review;
+    const prior = old.get(fact.id);
+    if (!status || !prior || canonicalJson(prior.review) !== canonicalJson(status) || prior.says === now.get(fact.id)!.says) return fact;
+    if (status.state !== "accepted" && !(status.state === "rework" && source === "llm")) return fact;
+    const { review: _review, ...provenance } = fact.provenance!;
+    return { ...fact, provenance };
+  };
+  const doc = settle(after as WasmsDocument & { provenance?: Provenance } & Pick<Interaction, "observations">);
+  const observations = doc.observations?.map(settle);
+  if (doc === after && (!observations || observations.every((o, i) => o === doc.observations![i]))) return after;
+  return { ...doc, ...(observations && { observations }) } as WasmsDocument;
 }
 
 /**
@@ -84,6 +120,15 @@ export function checkWriteRules(source: ChangeSource, before: WasmsDocument | un
     if (source === "llm" && fact.corroboratedBy.some((c) => !prior?.corroboratedBy.includes(c))) {
       out.push({ id, path: fact.path, message: "a language-model write adds a source that corroborates it; leave provenance.corroboratedBy out" });
     }
+    const who = source === "llm" ? "a language model" : "a scan";
+    const status = canonicalJson(fact.review ?? null);
+    const [was, is] = [prior?.review?.state, fact.review?.state];
+    if ((is === "accepted" || (is === "rework" && fact.own)) && status !== canonicalJson(prior?.review ?? null)) {
+      out.push({ id, path: fact.path, message: `${who} marks it ${is === "accepted" ? "accepted" : "for rework"}; only a person does that. A question is allowed` });
+    } else if (prior && prior.content === fact.content && (prior.own || fact.own)) {
+      if (was === "accepted" && is !== "accepted") out.push({ id, path: fact.path, message: `a person accepted it, and ${who} cannot take that back` });
+      if (was === "rework" && !is) out.push({ id, path: fact.path, message: `a person asked for a change to it; make the change, or ask a question back` });
+    }
     if (!fact.verified) continue;
     if (source === "llm" && (!prior || prior.content !== fact.content || !prior.verified)) {
       out.push({ id, path: fact.path, message: prior && !prior.verified ? "a language model cannot verify a fact; a person can, in the explorer" : prior ? "a language-model write changes it and leaves it verified; set provenance.verified to false" : "a language-model write creates it as verified; set provenance.verified to false" });
@@ -95,20 +140,20 @@ export function checkWriteRules(source: ChangeSource, before: WasmsDocument | un
 }
 
 /** Why a language model's change to a fact waits for a person. */
-export type ReviewReason = "verified" | "manual" | "edited";
+export type ReviewReason = "verified" | "manual" | "accepted" | "edited";
 
 export interface HeldFact {
   /** The fact: a document or an Observation. */
   id: string;
   /** The document it is in. */
   doc: string;
-  /** `verified`: it is verified. `manual`: its origin is a person. `edited`: a person changed it in the explorer, or accepted a change to it. */
+  /** `verified`: it is verified. `manual`: its origin is a person. `accepted`: a person reviewed it and accepted it. `edited`: a person changed it in the explorer, or accepted a change to it. */
   reason: ReviewReason;
 }
 
 /**
  * Sorts what a write does to one existing document. `held`: facts it changes or deletes that
- * are verified or that a person wrote. `free`: every other fact it adds, changes or deletes.
+ * are verified, or that a person wrote or accepted. `free`: every other fact it adds, changes or deletes.
  * `editedByPerson` answers from the document's history. Deleting a document is one act, so
  * a held fact in it holds the whole. Changing the request of an Interaction changes what its
  * Observations say, so the ones a person has to be asked about hold it.
@@ -121,7 +166,7 @@ export function reviewOf(before: WasmsDocument, after: WasmsDocument | undefined
   const otherRequest = !!after && requestOf(before) !== requestOf(after);
   for (const [id, fact] of old) {
     if (!otherRequest && next.get(id)?.content === fact.content) continue;
-    const reason: ReviewReason | undefined = fact.verified ? "verified" : fact.origin === "manual" ? "manual" : editedByPerson(id) ? "edited" : undefined;
+    const reason: ReviewReason | undefined = fact.verified ? "verified" : fact.origin === "manual" ? "manual" : fact.review?.state === "accepted" ? "accepted" : editedByPerson(id) ? "edited" : undefined;
     if (reason) held.push({ id, doc: before.id, reason });
     else if (next.get(id)?.content !== fact.content) free.push(id);
   }
@@ -189,11 +234,16 @@ function recordsOf(doc: WasmsDocument): Map<string, string> {
  * before a language model changed what the fact says. Undoing its change makes these good again.
  */
 export function unreliableRecords(versions: Version[]): Set<string> {
+  return unvouched(versions, recordsOf);
+}
+
+/** The keys of the last version that nothing but a language model stands behind. `read` gives the keys of a version, each with what it vouches for. */
+function unvouched(versions: Version[], read: (doc: WasmsDocument) => Map<string, string>): Set<string> {
   // What each record vouches for. One that a language model wrote vouches for nothing.
   const vouched = new Map<string, string>();
   let before = new Map<string, string>();
   for (const { source, document } of versions) {
-    const now = document ? recordsOf(document) : new Map<string, string>();
+    const now = document ? read(document) : new Map<string, string>();
     for (const key of vouched.keys()) if (!now.has(key)) vouched.delete(key);
     if (source !== "llm") for (const [key, claim] of now) if (!before.has(key) || vouched.get(key) === before.get(key)) vouched.set(key, claim);
     before = now;
@@ -201,11 +251,27 @@ export function unreliableRecords(versions: Version[]): Set<string> {
   return new Set([...before].filter(([key, claim]) => vouched.get(key) !== claim).map(([key]) => key));
 }
 
-/** Ids of the facts that differ between two versions of a document (null: it did not exist). */
-export function changedFacts(before: WasmsDocument | null, after: WasmsDocument | null): Set<string> {
+/**
+ * The links from Observations to exchanges that verify nothing (linkKeys), from all versions of an Interaction, oldest
+ * first: those a language model made, and those made before it changed the result or the request it is a result of.
+ */
+export function modelLinks(versions: Version[]): Set<string> {
+  return unvouched(versions, (doc) => {
+    const out = new Map<string, string>();
+    if (typeOfId(doc.id) !== "interaction") return out;
+    const { observations = [], ...interaction } = doc as unknown as Interaction;
+    const request = `${interaction.interfaceRef} ${interactionSignature(interaction)}`;
+    for (const o of observations) for (const { ref } of o.evidence ?? []) out.set(linkKey(o.id, ref), `${request}\n${claimOf(o, true)}`);
+    return out;
+  });
+}
+
+/** Ids of the facts that differ between two versions of a document (null: it did not exist). With `review`, also those whose own review status differs. */
+export function changedFacts(before: WasmsDocument | null, after: WasmsDocument | null, review = false): Set<string> {
   const a = before ? factsOf(before) : new Map<string, Fact>();
   const b = after ? factsOf(after) : new Map<string, Fact>();
-  return new Set([...a.keys(), ...b.keys()].filter((id) => a.get(id)?.content !== b.get(id)?.content));
+  const text = (f: Fact | undefined) => f && `${f.content}${review && f.own && f.review ? canonicalJson(f.review) : ""}`;
+  return new Set([...a.keys(), ...b.keys()].filter((id) => text(a.get(id)) !== text(b.get(id))));
 }
 
 /**
@@ -214,10 +280,55 @@ export function changedFacts(before: WasmsDocument | null, after: WasmsDocument 
  * makes of it, `now` the current one. Undefined when they conflict.
  */
 export function mergeChange(base: WasmsDocument | null, after: WasmsDocument | null, now: WasmsDocument | null): WasmsDocument | null | undefined {
-  const theirs = changedFacts(base, now);
+  // A person can have reviewed a fact while the change waited. That stays.
+  const theirs = changedFacts(base, now, true);
   if (!theirs.size) return after;
   if (!base || !after || !now) return undefined;
-  const mine = changedFacts(base, after);
+  const notes = mergeNotes(importNotes(base), importNotes(after), importNotes(now));
+  if (notes === CONFLICT) return undefined;
+  return mergeFacts(...([base, after, now].map((d) => withNotes(d, notes as Notes)) as [WasmsDocument, WasmsDocument, WasmsDocument]));
+}
+
+type Notes = Record<string, unknown>;
+const importNotes = (doc: WasmsDocument): Notes => ((doc as { extensions?: Record<string, Notes> }).extensions?.[IMPORT_EXTENSION] ?? {});
+function withNotes(doc: WasmsDocument, notes: Notes): WasmsDocument {
+  const { [IMPORT_EXTENSION]: _old, ...others } = (doc as { extensions?: Record<string, Notes> }).extensions ?? {};
+  const extensions = { ...others, ...(Object.keys(notes).length && { [IMPORT_EXTENSION]: notes }) };
+  const { extensions: _all, ...rest } = doc as WasmsDocument & { extensions?: unknown };
+  return { ...rest, ...(Object.keys(extensions).length && { extensions }) } as WasmsDocument;
+}
+
+const CONFLICT = Symbol("conflict");
+/**
+ * What both sides make of the import notes. Each mapping decision in them (ADR 0031) is a fact of its own, although one
+ * document holds many: without this, a decision that waits would go stale with the next one.
+ */
+function mergeNotes(base: unknown, after: unknown, now: unknown): unknown {
+  const text = (v: unknown) => (v === undefined ? "" : canonicalJson(v));
+  if (text(after) === text(base) || text(after) === text(now)) return now;
+  if (text(now) === text(base)) return after;
+  const all = [base, after, now].filter((v) => v !== undefined);
+  const lists = all.every(Array.isArray);
+  if (!lists && !all.every((v) => typeof v === "object" && v && !Array.isArray(v))) return CONFLICT;
+  // A decision in a list is known by what it is about.
+  const about = (x: unknown) => (typeof x === "object" && x ? canonicalJson([(x as Notes).method ?? null, (x as Notes).path ?? null, (x as Notes).when ?? null]) : text(x));
+  const entries = (v: unknown) => new Map<string, unknown>(lists ? ((v ?? []) as unknown[]).map((x) => [about(x), x]) : Object.entries(v ?? {}));
+  const [was, mine, theirs] = [entries(base), entries(after), entries(now)];
+  const result = new Map<string, unknown>();
+  for (const key of new Set([...theirs.keys(), ...mine.keys()])) {
+    const [b, a, n] = [was.get(key), mine.get(key), theirs.get(key)];
+    // Two decisions about the same requests are not combined.
+    const value = lists && text(a) !== text(b) && text(n) !== text(b) && text(a) !== text(n) ? CONFLICT : mergeNotes(b, a, n);
+    if (value === CONFLICT) return CONFLICT;
+    if (value !== undefined) result.set(key, value);
+  }
+  if (lists) return [...result.values()];
+  return Object.fromEntries(result);
+}
+
+function mergeFacts(base: WasmsDocument, after: WasmsDocument, now: WasmsDocument): WasmsDocument | undefined {
+  const theirs = changedFacts(base, now, true);
+  const mine = changedFacts(base, after, true);
   if ([...mine].some((id) => theirs.has(id))) return undefined;
   const list = (doc: WasmsDocument) => (doc as Pick<Interaction, "observations">).observations ?? [];
   const [ours, current] = [new Map(list(after).map((o) => [o.id, o])), new Set(list(now).map((o) => o.id))];
@@ -228,5 +339,5 @@ export function mergeChange(base: WasmsDocument | null, after: WasmsDocument | n
   const merged = { ...(theirs.has(base.id) ? now : after), ...((list(now).length || list(after).length) && { observations }) } as WasmsDocument;
   // An Observation can inherit provenance that the other change replaced. Then the merge would change it too.
   const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((id) => b.has(id));
-  return same(changedFacts(now, merged), mine) && same(changedFacts(after, merged), theirs) ? merged : undefined;
+  return same(changedFacts(now, merged, true), mine) && same(changedFacts(after, merged, true), theirs) ? merged : undefined;
 }

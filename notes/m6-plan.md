@@ -1,6 +1,6 @@
 # M6 plan: LLM access
 
-Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22, L2 done 2026-12-29** and reviewed 2026-12-31 ([decisions for Ryan](#decisions-for-ryan)); L3 to L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
+Status: **accepted 2026-12-22** with the recommended answers (see the end). **L1 done 2026-12-22, L2 done 2026-12-29** and reviewed 2026-12-31 ([decisions for Ryan](#decisions-for-ryan)); L3 is under way ([design](l3-design.md)); L4 and L5 not started. The scope comes from milestone M6 in [plan-0.6.md](plan-0.6.md) and F23. It builds on the M5 store and the write rules in [ADR 0026](../docs/decisions/0026-offline-verification-and-write-rules.md).
 
 ## What it is for
 
@@ -280,9 +280,9 @@ Cases in which a model gets past what the review rule or `wasms verify` is for. 
 
 **Open:**
 
-- **3. `wasms store revert`.** A person undoes a model's change on the command line, and the model can make it again. A revert in the explorer is protected. *Recommended:* protect both.
-- **4. Folder edits.** A file edited by hand and brought in with `wasms store import --update` does not count as written by a person, because an import does not say who wrote what. *Recommended:* leave it, as documented.
-- **7. Evidence a model maps.** An Observation with origin `observed` is not verified by the exchange it was recorded from. A model that calls the same Observation `inferred` gets it verified by that exchange. *Recommended:* settle this in the L3 design, where models map exchanges.
+- **3. `wasms store revert`** ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18)). A person undoes a model's change on the command line, and the model can make it again. A revert in the explorer is protected. *Recommended:* protect both.
+- **4. Folder edits** ([issue 19](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/19)). A file edited by hand and brought in with `wasms store import --update` does not count as written by a person, because an import does not say who wrote what. *Recommended:* leave it, as documented.
+- **7. Evidence a model maps.** Settled in the L3 design and built ([ADR 0031](../docs/decisions/0031-mapping-decisions.md)). An Observation with origin `observed` is not verified by the exchange it was recorded from. A model that calls the same Observation `inferred` gets it verified by that exchange.
 
 ## Decisions
 

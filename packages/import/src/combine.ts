@@ -1,6 +1,6 @@
 // Combines Interactions that an earlier import made for one page each of several things, such as
 // /projects/shop/issues and /projects/vault/issues, once it is known that "shop" and "vault" are values.
-import { inferPathTemplate, inferShape, interactionSignature, type HttpParameter, type Interaction, type Observation } from "@wasms/core";
+import { canonicalJson, decidedSegments, inferPathTemplate, inferShape, interactionSignature, safeDecode, type HttpParameter, type Interaction, type Observation, type TemplateDecision } from "@wasms/core";
 import { mergeShapes } from "./shapes.js";
 import { prefixOf, wordsIn, type PathWords } from "./words.js";
 
@@ -12,8 +12,11 @@ const IMPORTED = new Set(["$schema", "id", "interfaceRef", "name", "protocol", "
 /** Whether an import made this Interaction from traffic. */
 export const fromTraffic = (i: Interaction) => /^wasms import (har|burp)$/.test(i.provenance?.source ?? "");
 
+/** Whether a person said something about it: accepted it, or asked for a change. */
+const reviewed = (x: Pick<Observation, "provenance">) => !!x.provenance?.review && x.provenance.review.state !== "question";
+
 /** Whether it is still as an import made it, apart from its Observations. The name says so, because it has the path. */
-export const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && Object.keys(i).every((k) => IMPORTED.has(k)) && nameHasPath(i);
+export const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && !reviewed(i) && Object.keys(i).every((k) => IMPORTED.has(k)) && nameHasPath(i);
 const nameHasPath = (i: Interaction) => {
   const path = (i.representation as PathRepresentation).path ?? "";
   const named = (i.name ?? "").replace(/^\S+ /, "").replace(/ \([^()]*\)$/, "");
@@ -21,24 +24,31 @@ const nameHasPath = (i: Interaction) => {
 };
 
 /**
- * Gives the Interactions their path parameters for the words, and combines those that are then the same.
- * Changes the Interactions in place, and returns which one replaces each that is gone.
+ * Gives the Interactions their path parameters for the words, and for the segments that were decided to be values, and
+ * combines those that are then the same. Changes the Interactions in place, and returns which one replaces each that is
+ * gone, and the same for Observations. Those that somebody has worked on change only with `all`.
  */
-export function combineInteractions(interactions: Interaction[], words: PathWords): { replaced: Map<string, string>; kept: number } {
+export function combineInteractions(interactions: Interaction[], words: PathWords, options: { decided?: TemplateDecision[]; all?: boolean } = {}): { replaced: Map<string, string>; folded: Map<string, string>; kept: number } {
+  const folded = new Map<string, string>();
+  const byDecision = new Set<Interaction>();
   const replaced = new Map<string, string>();
   const changed: Interaction[] = [];
   let kept = 0;
   for (const i of interactions) {
     const rep = i.representation as PathRepresentation;
-    const found = rep.path ? wordsIn(rep.path, words) : [];
-    if (!found.length) continue;
-    if (!untouched(i)) {
+    const names = rep.path ? decidedSegments(options.decided ?? [], rep.path) : new Map<number, string>();
+    const found = rep.path ? wordsIn(open(rep.path, names), words) : [];
+    if (!found.length && !names.size) continue;
+    if (!options.all && !untouched(i)) {
       kept++;
       continue;
     }
-    generalise(i, found, words);
+    generalise(i, [...found, ...[...names.keys()].map((n): [number, string] => [n, safeDecode(rep.path!.split("/")[n]!)])].sort(([a], [b]) => a - b), words, names);
     changed.push(i);
+    if (names.size) byDecision.add(i);
   }
+  // The one that somebody has worked on stays.
+  changed.sort((a, b) => Number(untouched(a)) - Number(untouched(b)));
   // Those that had the parameter before come first, so that their ids stay.
   const bySignature = new Map<string, Interaction>();
   const key = (i: Interaction) => `${i.interfaceRef} ${interactionSignature(i)}`;
@@ -49,23 +59,51 @@ export function combineInteractions(interactions: Interaction[], words: PathWord
     else {
       merge(into, i);
       replaced.set(i.id, into.id);
+      if (byDecision.has(i)) byDecision.add(into);
     }
   }
-  return { replaced, kept };
+  for (const i of byDecision) if (!replaced.has(i.id)) for (const [from, to] of foldObservations(i, words)) folded.set(from, to);
+  return { replaced, folded, kept };
 }
 
-function generalise(i: Interaction, found: Array<[number, string]>, words: PathWords): void {
+const open = (path: string, names: Map<number, string>) => (names.size ? path.split("/").map((s, n) => (names.has(n) ? `{${names.get(n)}}` : s)).join("/") : path);
+
+/** What an import writes to an Observation. */
+const IMPORTED_RESULT = new Set(["id", "name", "stateRef", "inputs", "response", "disposition", "evidence", "provenance"]);
+const untouchedResult = (o: Observation) => /^wasms import (har|burp)$/.test(o.provenance?.source ?? "") && !o.provenance?.verified && !o.provenance?.review && Object.keys(o).every((k) => IMPORTED_RESULT.has(k));
+
+/** Keeps one of the Observations with the same result that are left for different values of one parameter. Returns which one replaces each that is gone. */
+function foldObservations(i: Interaction, words: PathWords): Map<string, string> {
+  const gone = new Map<string, string>();
+  const template = (i.representation as PathRepresentation).path ?? "";
+  const byResult = new Map<string, Observation>();
+  for (const o of i.observations ?? []) {
+    const key = canonicalJson([o.stateRef, o.disposition, o.response?.status, wordValues(o, template, words)]);
+    const have = byResult.get(key);
+    if (!have) byResult.set(key, o);
+    else if (untouchedResult(o)) {
+      gone.set(o.id, have.id);
+      const last = o.evidence?.at(-1);
+      if (last && !have.evidence?.some((e) => e.ref === last.ref)) have.evidence = [...(have.evidence ?? []).filter((e) => e.role !== "latest" || e.pinned), { ref: last.ref, role: "latest" }];
+      if (have.provenance?.evidence && have.evidence) have.provenance.evidence = [...new Set(have.evidence.map((e) => e.ref))];
+    }
+  }
+  if (gone.size) i.observations = i.observations!.filter((o) => !gone.has(o.id));
+  return gone;
+}
+
+function generalise(i: Interaction, found: Array<[number, string]>, words: PathWords, given: Map<number, string>): void {
   const rep = i.representation as PathRepresentation;
   const before = rep.path!;
   const segments = before.split("/");
-  const used = new Set(segments.flatMap((s) => [...s.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]!)));
+  const used = new Set([...segments.flatMap((s) => [...s.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]!)), ...given.values()]);
   // Names as for a new Interaction, but one that is taken gets a number.
   const names = new Map<number, string>();
   const inferred = inferPathTemplate(before, found.map(([n]) => n)).template.split("/");
   for (const [n] of found) {
     const base = inferred[n]!.slice(1, -1).replace(/\d+$/, "");
-    let name = base;
-    for (let k = 2; used.has(name); k++) name = `${base}${k}`;
+    let name = given.get(n) ?? base;
+    for (let k = 2; !given.has(n) && used.has(name); k++) name = `${base}${k}`;
     used.add(name);
     names.set(n, name);
     segments[n] = `{${name}}`;
@@ -120,6 +158,8 @@ function merge(into: Interaction, from: Interaction): void {
   const inPath = new Set(theirs);
   for (const o of from.observations ?? []) for (const x of o.inputs ?? []) if (x.parameter && inPath.has(x.parameter)) x.parameter = renamed.get(x.parameter)!;
   into.observations = [...(into.observations ?? []), ...(from.observations ?? [])];
+  // What somebody wrote on the one that goes is kept where the other has nothing.
+  for (const [k, v] of Object.entries(from)) if (!(k in into)) (into as unknown as Record<string, unknown>)[k] = v;
 }
 
 /**
@@ -127,7 +167,7 @@ function merge(into: Interaction, from: Interaction): void {
  * keeps the first, because lists of references allow each only once.
  */
 export function withReplaced<T>(value: T, replaced: Map<string, string>): T {
-  if (typeof value === "string") return value.replace(/\bint_[0-9A-HJKMNP-TV-Z]{26}\b/g, (id) => replaced.get(id) ?? id) as T;
+  if (typeof value === "string") return value.replace(/\b(int|obs)_[0-9A-HJKMNP-TV-Z]{26}\b/g, (id) => replaced.get(id) ?? id) as T;
   if (value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) {
     const next = value.map((v: unknown) => withReplaced(v, replaced));

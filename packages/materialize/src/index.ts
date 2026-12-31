@@ -36,7 +36,7 @@ import {
   type ExpressionScope,
 } from "@wasms/core";
 
-export { MAPPING_RULES, checkMapping, describeMapping, type MappingProblem, type MappingReport, type MappingRule } from "./mapping.js";
+export { MAPPING_RULES, addressOf, checkMapping, describeMapping, type MappingProblem, type MappingReport, type MappingRule } from "./mapping.js";
 export { hasBrokenLines, openSlots, toCurl, toRawRequest, type RawRequestOptions } from "./render.js";
 
 export const TEMPLATE_FORMAT = "wasms-request-template/1";

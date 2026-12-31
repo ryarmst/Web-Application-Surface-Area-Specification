@@ -2,8 +2,9 @@
 // Only applications in a store can be changed, and only when the store source allows it.
 import { readFile, readdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { Graph, parseSuppressions, type Exchange, type Suppression } from "@wasms/core";
+import { Graph, parseSuppressions, type Exchange, type HarEntry, type Suppression } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
+import { importIntoStore, type ImportCommonOptions, type ImportFormat, type StoreImportResult } from "@wasms/import";
 import type { ApplyOptions, ApplyResult, ChangeInput, ChangeMeta, Store } from "@wasms/store";
 
 export interface LoadedApp {
@@ -31,6 +32,10 @@ export interface ModelSource {
   waiting?(slug: string): Promise<Array<{ id: string; documents: string[] }>>;
   /** Every write waits for a person. */
   readonly reviewAll?: boolean;
+  /** The folder that ingest_capture reads captures from. Absent when it may read none. */
+  readonly captures?: string;
+  /** Imports a capture into an application, and creates that when there is none of this name. */
+  ingest?(slug: string, entries: HarEntry[], options: ImportCommonOptions & { format: ImportFormat }): Promise<StoreImportResult>;
 }
 
 export interface StoreSourceOptions {
@@ -38,6 +43,8 @@ export interface StoreSourceOptions {
   write?: boolean;
   /** Queue every change, not only those the review rule holds (ADR 0030). */
   reviewAll?: boolean;
+  /** A folder with captures that a model may import (ingest_capture). Needs `write`. */
+  captures?: string;
 }
 
 /** Applications in a store, optionally only the named ones. */
@@ -76,6 +83,13 @@ export function storeSource(store: Store, only?: string[], options: StoreSourceO
         if (!allowed(slug)) throw new Error(`There is no application ${slug}.`);
         return store.apply(slug, change, meta, { ...given, ...(options.reviewAll && { pending: true }) });
       },
+      ...(options.captures && {
+        captures: options.captures,
+        ingest: async (slug: string, entries: HarEntry[], given: ImportCommonOptions & { format: ImportFormat }) => {
+          if (!allowed(slug)) throw new Error(`This server serves only ${only!.join(", ")}.`);
+          return importIntoStore(store, slug, entries, { ...given, ...(options.reviewAll && { pending: true }) });
+        },
+      }),
     }),
   };
 }
@@ -156,6 +170,7 @@ export async function combineSources(sources: ModelSource[]): Promise<ModelSourc
     return undefined;
   };
   const list = async () => (await Promise.all(sources.map((s) => s.list()))).flat();
+  const importer = sources.find((s) => s.ingest);
   const seen = new Set<string>();
   for (const { slug } of await list()) {
     if (seen.has(slug)) throw new Error(`Two applications are named ${slug}. Leave one out with --app, or rename the folder.`);
@@ -177,6 +192,14 @@ export async function combineSources(sources: ModelSource[]): Promise<ModelSourc
         if (!source?.write) throw new Error(`${slug} is served read-only.`);
         return source.write(slug, change, meta, options);
       },
+      ...(importer && {
+        captures: importer.captures!,
+        ingest: async (slug: string, entries: HarEntry[], options: ImportCommonOptions & { format: ImportFormat }) => {
+          const source = await owner(slug);
+          if (source && source !== importer) throw new Error(`${slug} is served read-only.`);
+          return importer.ingest!(slug, entries, options);
+        },
+      }),
     }),
   };
 }

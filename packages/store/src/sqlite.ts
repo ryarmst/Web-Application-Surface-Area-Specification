@@ -30,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { checkWriteRules, factsByPerson, mergeChange, reviewOf, type HeldFact } from "./rules.js";
+import { checkWriteRules, factsByPerson, mergeChange, reviewOf, settleReview, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -55,7 +55,7 @@ import {
   type StoredDocument,
 } from "./types.js";
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
 const STORED_TYPES = new Set(OBJECT_TYPES.filter((t) => t.exportPath).map((t) => t.type));
@@ -113,6 +113,7 @@ CREATE TABLE exchanges (
   started TEXT,
   wire TEXT,
   pinned INTEGER NOT NULL DEFAULT 0,
+  state TEXT,
   PRIMARY KEY (app, hash)
 );
 CREATE TABLE wires (
@@ -344,6 +345,7 @@ export class SqliteStore implements Store {
       const store = new SqliteStore(dir, db, options.now ?? (() => new Date()));
       if (version === 1) store.migrateFrom1();
       if (version === 1 || version === 2) store.migrateFrom2();
+      if (version >= 1 && version <= 3) store.migrateFrom3();
       return store;
     } catch (err) {
       db.close();
@@ -372,6 +374,14 @@ export class SqliteStore implements Store {
     this.transaction(() => {
       this.db.exec(DDL_SETTINGS);
       this.db.exec("PRAGMA user_version = 3");
+    });
+  }
+
+  /** Schema 3 to 4: adds the State name that a recording gives an exchange. */
+  private migrateFrom3(): void {
+    this.transaction(() => {
+      this.db.exec("ALTER TABLE exchanges ADD COLUMN state TEXT");
+      this.db.exec("PRAGMA user_version = 4");
     });
   }
 
@@ -452,7 +462,7 @@ export class SqliteStore implements Store {
     const wires = (contents.wires ?? []).map((w) => this.checkWire(w));
     const at = this.now().toISOString();
     // Files first: content-addressed, so a failed transaction leaves only unreferenced files.
-    for (const e of exchanges) await this.writeEvidence("evidence", e.hash, e);
+    for (const e of exchanges) await this.writeExchange(e);
     for (const w of wires) await this.writeEvidence("wire", w.hash, w);
     const changeset = this.transaction(() => {
       this.sql("INSERT INTO applications (slug, application_id, created_at, updated_at) VALUES (?, ?, ?, ?)").run(slug, applicationId, at, at);
@@ -563,7 +573,7 @@ export class SqliteStore implements Store {
     const planned: Planned[] = [];
     const current = (id: string) => this.sql("SELECT id, type, revision, body, path FROM documents WHERE app = ? AND id = ?").get(slug, id) as DocRow | undefined;
     for (const input of put) {
-      const doc = unwrap(input);
+      let doc = unwrap(input);
       const requested = !("id" in input) && "document" in input ? input.path : undefined;
       const id = (doc as { id?: unknown })?.id;
       const type = typeof id === "string" ? typeOfId(id) : undefined;
@@ -592,10 +602,12 @@ export class SqliteStore implements Store {
         invalid.push({ id, errors: [{ path: "", message: (err as Error).message }] });
         continue;
       }
-      const body = documentText(doc);
       const row = current(id);
+      const before = row?.body ? (JSON.parse(row.body) as WasmsDocument) : undefined;
+      if (source) doc = settleReview(source, before, doc);
+      const body = documentText(doc);
       if (row?.body === body && row.path === path) continue;
-      const violations = source ? checkWriteRules(source, row?.body ? (JSON.parse(row.body) as WasmsDocument) : undefined, doc) : [];
+      const violations = source ? checkWriteRules(source, before, doc) : [];
       if (violations.length) {
         refused.push({ id, errors: violations.map((v) => ({ path: v.path, message: v.id === id ? v.message : `${v.id}: ${v.message}` })) });
         continue;
@@ -839,10 +851,15 @@ export class SqliteStore implements Store {
     await writeAtomic(file, fileText(value));
   }
 
+  /** Applications share the file, so the name of a State, which is one application's, is only in the database. */
+  private async writeExchange({ state: _state, ...exchange }: Exchange): Promise<void> {
+    await this.writeEvidence("evidence", exchange.hash, exchange);
+  }
+
   private linkExchange(slug: string, e: Exchange): void {
-    // Putting an exchange again with pinned or wireRef set records them; nothing takes them away here.
+    // Putting an exchange again with pinned, wireRef or state set records them; nothing takes them away here.
     this.sql(
-      "INSERT INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (app, hash) DO UPDATE SET pinned = max(pinned, excluded.pinned), wire = coalesce(excluded.wire, wire)",
+      "INSERT INTO exchanges (app, hash, method, url, status, mime, started, wire, pinned, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (app, hash) DO UPDATE SET pinned = max(pinned, excluded.pinned), wire = coalesce(excluded.wire, wire), state = coalesce(excluded.state, state)",
     ).run(
       slug,
       e.hash,
@@ -853,26 +870,29 @@ export class SqliteStore implements Store {
       e.entry.startedDateTime ?? null,
       e.wireRef ?? null,
       e.pinned ? 1 : 0,
+      e.state ?? null,
     );
   }
 
   async putExchange(slug: string, exchange: Exchange): Promise<void> {
     this.requireApp(slug);
     const e = await this.checkExchange(exchange);
-    await this.writeEvidence("evidence", e.hash, e);
+    await this.writeExchange(e);
     this.linkExchange(slug, e);
   }
 
   async getExchange(slug: string, hash: string): Promise<Exchange | undefined> {
     this.requireApp(slug);
-    const row = HASH.test(hash) ? (this.sql("SELECT pinned, wire FROM exchanges WHERE app = ? AND hash = ?").get(slug, hash) as { pinned: number; wire: string | null } | undefined) : undefined;
+    const row = HASH.test(hash) ? (this.sql("SELECT pinned, wire, state FROM exchanges WHERE app = ? AND hash = ?").get(slug, hash) as { pinned: number; wire: string | null; state: string | null } | undefined) : undefined;
     if (!row) return undefined;
     const exchange = JSON.parse(await readFile(join(this.location, "evidence", `${hash.slice(7)}.json`), "utf8")) as Exchange;
-    // The hash covers only the entry, and applications share the file: the pin and the wire record are the application's own.
+    // The hash covers only the entry, and applications share the file: the pin, the wire record and the State are the application's own.
     if (row.pinned === 1) exchange.pinned = true;
     else if (exchange.pinned) delete exchange.pinned;
     if (row.wire) exchange.wireRef = row.wire;
     else delete exchange.wireRef;
+    if (row.state) exchange.state = row.state;
+    else delete exchange.state;
     return exchange;
   }
 

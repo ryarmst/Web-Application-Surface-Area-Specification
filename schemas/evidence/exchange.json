@@ -200,6 +200,11 @@
       "type": "string",
       "minLength": 1,
       "description": "e.g. burp-import, har-import, scanner."
+    },
+    "state": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Name of the State that sent the request, when the tool that recorded it says so. Not part of the hash."
     }
   },
   "required": [

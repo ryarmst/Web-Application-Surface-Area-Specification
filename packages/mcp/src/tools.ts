@@ -33,6 +33,7 @@ import {
   type Observation,
   type Principal,
   type Reference,
+  type Review,
   type Shape,
   type State,
 } from "@wasms/core";
@@ -103,7 +104,8 @@ export function resolve(graph: Graph, ref: string, types: readonly ObjectType[] 
 function line(graph: Graph, id: string): string {
   const type = typeOfId(id)!;
   const about = summary(graph, id, type);
-  return `${id}  ${type}  ${oneLine(nameOf(graph, id))}${about ? `  | ${about}` : ""}`;
+  const review = (graph.get(id) ?? graph.observation(id)?.observation)?.provenance?.review;
+  return `${id}  ${type}  ${oneLine(nameOf(graph, id))}${about ? `  | ${about}` : ""}${review ? `  | ${review.state}${review.note ? `: ${oneLine(review.note, 300)}` : ""}` : ""}`;
 }
 
 const pageNote = (shown: number, offset: number, total: number) =>
@@ -179,6 +181,8 @@ export interface FindArgs {
   method?: string;
   tag?: string;
   verified?: boolean;
+  /** `none`: nobody has looked at it. */
+  review?: Review["state"] | "none";
   limit?: number;
   offset?: number;
 }
@@ -231,13 +235,18 @@ export function find(app: LoadedApp, args: FindArgs): string {
   const onlyInteractions = args.path !== undefined || args.method !== undefined;
   if (onlyInteractions && args.type && args.type !== "interaction") throw new QueryError("path and method apply to interactions only.");
   const types: ObjectType[] = onlyInteractions ? ["interaction"] : args.type ? [args.type] : TYPES;
-  if (!words.length && !args.type && !onlyInteractions && !args.tag && args.verified === undefined) throw new QueryError("Give at least one of text, type, path, method, tag or verified.");
+  if (!words.length && !args.type && !onlyInteractions && !args.tag && args.verified === undefined && !args.review) throw new QueryError("Give at least one of text, type, path, method, tag, verified or review.");
   const hits = types.flatMap((t) => idsOf(graph, t)).filter((id) => {
     const found = graph.observation(id);
     const doc = graph.get(id);
     if (args.verified !== undefined) {
       const p = doc?.provenance ?? found?.observation.provenance ?? found?.interaction.provenance;
       if ((p?.verified ?? false) !== args.verified) return false;
+    }
+    if (args.review) {
+      const own = doc?.provenance ?? found?.observation.provenance;
+      const state = (own ?? (args.review === "none" ? found?.interaction.provenance : undefined))?.review?.state;
+      if ((state ?? "none") !== args.review) return false;
     }
     if (args.tag && !doc?.tags?.some((t) => t.toLowerCase() === args.tag!.toLowerCase())) return false;
     if (onlyInteractions) {
@@ -760,7 +769,14 @@ export async function getEvidence(source: ModelSource, app: LoadedApp, args: { e
   if (!args.evidence === !args.observation) throw new QueryError("Give either evidence (a sha256: hash) or observation.");
   const out: string[] = [];
   let hash = args.evidence?.trim().toLowerCase();
-  if (hash && /^[0-9a-f]{64}$/.test(hash)) hash = `sha256:${hash}`;
+  if (hash && /^[0-9a-f]{8,64}$/.test(hash)) hash = `sha256:${hash}`;
+  // The start of a hash is enough.
+  if (hash && /^sha256:[0-9a-f]{8,63}$/.test(hash)) {
+    const start = hash;
+    const all = (await source.evidence(app.slug)).filter((h) => h.startsWith(start));
+    if (all.length > 1) throw new QueryError(`${all.length} exchanges start with ${start}; give more of the hash.`);
+    hash = all[0] ?? hash;
+  }
   if (args.observation) {
     const { observation } = graph.observation(resolve(graph, args.observation, ["observation"]))!;
     const links = observation.evidence ?? [];
@@ -838,7 +854,7 @@ export async function check(source: ModelSource, app: LoadedApp, args: { level?:
   ].sort((a, b) => a.rank - b.rank);
   const rows = all.filter((r) => !rule || r.rule === rule).map((r) => r.text);
   if (note) problems.push(note);
-  if (mapping?.exchanges) problems.push(...describeMapping({ ...mapping, problems: [] }).map((line) => oneLine(line, 400)));
+  if (mapping?.exchanges || mapping?.skipped.length) problems.push(...describeMapping({ ...mapping, problems: [] }).map((line) => oneLine(line, 400)));
   if (rule && !rows.length) problems.push(`No result of ${oneLine(rule, 40)}.`);
   if (!rows.length && !problems.length) return `No problems found${about ? ` in ${label(graph, about)}` : ""}.`;
   const offset = args.offset ?? 0;

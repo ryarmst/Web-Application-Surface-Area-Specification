@@ -20,6 +20,14 @@ export interface Provenance {
   /** Other sources that recorded the same assertion independently (wasms verify counts them). */
   corroboratedBy?: Corroboration[];
   notes?: string;
+  /** Whether a person has looked at the assertion. Absent: nobody has. */
+  review?: Review;
+}
+
+export interface Review {
+  /** `question`: the note asks a person something. `rework`: a person's note says what to change. `accepted`: a person found it correct. */
+  state: "question" | "rework" | "accepted";
+  note?: string;
 }
 
 export interface Corroboration {
@@ -721,6 +729,8 @@ export interface Exchange {
   bodyOmitted?: boolean;
   pinned?: boolean;
   source?: string;
+  /** Name of the State that sent the request, when the recording says so. Not part of the hash. */
+  state?: string;
 }
 
 export interface HarHeader {

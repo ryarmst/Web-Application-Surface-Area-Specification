@@ -149,7 +149,7 @@ const OVERRIDE_HEADERS = ["X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-O
 const OVERRIDDEN = /^(PUT|PATCH|DELETE)$/i;
 
 /** The value a request carries where a discriminator looks for it. */
-function discriminatorValue(request: CapturedRequest, d: Pick<Discriminator, "in" | "nameOrPath">): string | undefined {
+export function discriminatorValue(request: CapturedRequest, d: Pick<Discriminator, "in" | "nameOrPath">): string | undefined {
   const bodyPath = d.in === "body" && !d.nameOrPath.startsWith("/") && jsonBody(request) ? pointerFor(d.nameOrPath) : d.nameOrPath;
   const value = requestInputs([{ name: d.nameOrPath, in: d.in, bodyPath }], "", request, "")[0]?.literal;
   return value === undefined || typeof value === "object" ? undefined : String(value);

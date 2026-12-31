@@ -5,7 +5,7 @@ import {
   canonicalJson,
   capturedRequest,
   carriesDiscriminator,
-  classifyExchange,
+  classifyResult,
   evaluateCriteria,
   graphqlBatchSize,
   graphqlDocumentHash,
@@ -14,6 +14,7 @@ import {
   interactionSignature,
   isCompleteDiscriminator,
   matchPathTemplate,
+  matchesPattern,
   multipartParts,
   normalizeContentType,
   normalizeGraphqlDocument,
@@ -22,6 +23,7 @@ import {
   readInputs,
   readSoap,
   requestParameters,
+  scopeDecisions,
   scopeFromExchange,
   shapeMismatches,
   type CapturedRequest,
@@ -39,6 +41,7 @@ import {
   type Shape,
   type SoapCall,
   type SoapRepresentation,
+  type TargetScope,
 } from "@wasms/core";
 import { materializeInteraction, type RequestTemplate } from "./index.js";
 
@@ -71,6 +74,8 @@ export interface MappingReport {
   passed: number;
   /** Those whose request body is not stored in full, so that it cannot be compared. */
   notChecked: number;
+  /** Requests that were decided not to be part of the application. They are in no other number. */
+  skipped: Array<{ request: string; reason: string; exchanges: number }>;
   /** Values that Observations leave out and their exchanges hold, such as passwords, by Interaction name and parameter. */
   leftOut: string[];
   /** One entry per kind of problem and Interaction, errors first. */
@@ -118,6 +123,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
   const all = new Map<string, Exchange>();
   for (const e of exchanges) if (fromCapture(e)) all.set(e.hash, e);
   const members = new Map<Interaction, Read[]>();
+  const skipped = new Map<object, MappingReport["skipped"][number]>();
   const leftOut = new Set<string>();
   let notChecked = 0;
   const documents = new Map<string, string>();
@@ -127,6 +133,19 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
     const { hash } = exchange;
     if (!URL.canParse(request.url)) {
       add("WASMS-M002", "The address of a request is not a URL", [hash]);
+      continue;
+    }
+    const at = addressOf(graph, request.url);
+    const { skip, noFit } = scopeDecisions(at?.scope);
+    const ignored = at && skip.find((d) => matchesPattern(d, request.method, at.path));
+    if (ignored) {
+      const have = skipped.get(ignored) ?? skipped.set(ignored, { request: `${ignored.method ?? "any method"} ${at.scope.baseUrl!.replace(/\/$/, "")}${ignored.path}`, reason: ignored.reason, exchanges: 0 }).get(ignored)!;
+      have.exchanges++;
+      continue;
+    }
+    const unfit = at && noFit.find((d) => matchesPattern(d, request.method, at.path));
+    if (unfit) {
+      add("WASMS-M002", `${request.method} ${new URL(request.url).pathname} fits no protocol (the closest is ${unfit.closest}): ${unfit.reason}`, [hash]);
       continue;
     }
     if (incomplete(exchange)) {
@@ -148,7 +167,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
       continue;
     }
     const match = matches[0]!;
-    const { interaction, iface, path } = match;
+    const { interaction, path } = match;
     members.set(interaction, [...(members.get(interaction) ?? []), read]);
 
     // 3. everything that was sent is modelled, and fits
@@ -158,7 +177,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
     const inputs = readInputs(interaction, request, path);
     const status = exchange.entry.response?.status ?? 0;
     // Values that the server refused say little about what a parameter takes.
-    if (status > 0 && status < 400 && !["invalid", "error"].includes(classifyExchange(graph, iface.id, exchange.entry).disposition))
+    if (status > 0 && status < 400 && !["invalid", "error"].includes(classifyResult(graph, interaction, exchange.entry).disposition))
       for (const m of misfits(graph, interaction, inputs)) add("WASMS-M003", m, [hash], interaction);
 
     // 4. the model gives the request back
@@ -177,13 +196,27 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
   checkSplit(graph, members, add);
 
   const order = (p: MappingProblem) => (p.level === "error" ? 0 : 1);
+  const left = all.size - [...skipped.values()].reduce((n, s) => n + s.exchanges, 0);
   return {
-    exchanges: all.size,
-    passed: all.size - notChecked - failed.size,
+    exchanges: left,
+    passed: left - notChecked - failed.size,
     notChecked,
+    skipped: [...skipped.values()],
     leftOut: [...leftOut],
     problems: [...problems.values()].sort((a, b) => order(a) - order(b) || a.rule.localeCompare(b.rule) || b.exchanges.length - a.exchanges.length),
   };
+}
+
+/** The Target Scope that a URL belongs to, the one with the longest base URL, and the path below that. */
+export function addressOf(graph: Graph, url: string): { scope: TargetScope; path: string } | undefined {
+  const bare = url.split(/[?#]/)[0]!;
+  let best: { scope: TargetScope; path: string } | undefined;
+  for (const scope of graph.targetScopes) {
+    const base = scope.baseUrl?.replace(/\/$/, "");
+    if (!base || (bare !== base && !bare.startsWith(`${base}/`)) || (best && best.scope.baseUrl!.replace(/\/$/, "").length >= base.length)) continue;
+    best = { scope, path: bare.slice(base.length) || "/" };
+  }
+  return best;
 }
 
 /** The headers or query parameters that carry a session or a token that goes with it. Auth Schemes and States model them. */
@@ -583,8 +616,9 @@ function checkSplit(graph: Graph, members: Map<Interaction, Read[]>, add: Add): 
 /** A report as lines of text: what passed, and then the problems. */
 export function describeMapping(report: MappingReport, limit = Infinity): string[] {
   const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-  if (!report.exchanges) return ["mapping: no captured exchanges to check"];
-  const lines = [`mapping: ${report.passed} of ${plural(report.exchanges, "exchange")} pass${report.notChecked ? `, ${report.notChecked} not checked because the stored body is cut` : ""}`];
+  const lines = report.skipped.map((s) => `skipped: ${s.request}, ${plural(s.exchanges, "exchange")}: ${s.reason}`);
+  if (!report.exchanges) return [...lines, "mapping: no captured exchanges to check"];
+  lines.push(`mapping: ${report.passed} of ${plural(report.exchanges, "exchange")} pass${report.notChecked ? `, ${report.notChecked} not checked because the stored body is cut` : ""}`);
   if (report.leftOut.length) lines.push(`left out of Observations: ${report.leftOut.slice(0, 5).join("; ")}${report.leftOut.length > 5 ? ` and ${report.leftOut.length - 5} more` : ""}`);
   for (const p of report.problems.slice(0, limit)) {
     const name = p.interaction ? `${p.name ?? p.interaction}: ` : "";
