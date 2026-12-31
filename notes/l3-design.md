@@ -1,6 +1,6 @@
 # L3 design: mapping traffic
 
-Status: **waiting for Ryan's decisions** (2026-12-31). Nothing is built. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
+Status: decisions 1 to 7 accepted by Ryan (2026-12-31). **Decision 8 is open**, and nothing is built. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
 
 **Goal.** Given only the bookhive (GraphQL) and ledgerline (SOAP) captures, an agent maps both with no generator script, and every exchange passes the four error checks.
 
@@ -57,7 +57,7 @@ Open points
 
 ### `map_traffic`
 
-There are five kinds of decision. Each is small, and applies to all matching exchanges:
+There are six kinds of decision. Each is small, and applies to all matching exchanges:
 
 | Decision | Example |
 | --- | --- |
@@ -66,10 +66,25 @@ There are five kinds of decision. Each is small, and applies to all matching exc
 | `session` | The cookie `sid` carries the session, and session s3 is Bob |
 | `disposition` | On g1, `$.errors[0].message == 'Not yours'` means `denied` |
 | `skip` | `POST /telemetry` is not part of the application |
+| `no-fit` | `/live` sends binary frames over HTTP. The closest protocol is `rest`, but the operation is inside the frame. |
 
 A decision that would change a verified fact, or one a person wrote, waits in Changes as a whole. The other decisions in the call are applied, and the answer says which are waiting.
 
 A rebuild never removes a parameter or an Observation because its exchange is gone. `wasms evidence purge` deletes exchanges that nothing links to (in a test, four of six), so a rebuild after a purge sees less traffic.
+
+### What the agent flags
+
+Code can read what a request says, such as the name of a GraphQL operation. What the request means is a judgement, by a person or a model, and the checks can show that a judgement is wrong but never that it is right. So an agent says where its judgement is weak:
+
+| Flag | How it is given | Where it goes |
+| --- | --- | --- |
+| **Unsure.** Two readings are possible. | A `question` on any decision: "Is 404 here 'not yours' or 'does not exist'?" | On the fact itself (decision 8) |
+| **No existing type fits.** | The `no-fit` decision, with the closest protocol and what does not fit | Beside the `skip` decisions. The exchanges stay unresolved in check 2, so the mapping does not pass. L5 starts from these. |
+| **Odd behaviour** of the application | A Finding with `kind: "behavior"`, through `propose_changes` | Findings, as today |
+
+- Code raises questions too, because a model can be wrong without being unsure. One example is the same request by the same State with two different results.
+- Questions appear in the check results and in the explorer's Validator, which is where a person already looks for things to fix.
+- A person answers by correcting or confirming the fact. That removes the question, and the fact then counts as theirs, so a model cannot change it without review.
 
 ### Checks
 
@@ -90,6 +105,8 @@ Each problem names the exchange, the Interaction and the part that differs. A bo
 The renderer needs two fixes for check 4. It sends the GraphQL document unchanged, so an inline argument such as `book(id: 7)` cannot take another value. It puts all SOAP elements in the operation's namespace, which some services do not.
 
 ## Decisions for Ryan
+
+Ryan accepted the recommendations for 1 to 7 on 2026-12-31, and asked for the flags above.
 
 **1. Where do mapping decisions live?** They must survive, so that the next capture is mapped the same way.
 *Recommended:* in the model where it has a place for them (a path template, an Auth Scheme, an Interface's default signatures). The rest go under the `x-wasms-import` extension the importer already uses. Nothing new to learn, and they are exported, reviewed and reverted with everything else.
@@ -114,6 +131,10 @@ The renderer needs two fixes for check 4. It sends the GraphQL document unchange
 **7. Store the State name a recording gives an exchange?** A `.context.jsonl` file beside a HAR says which State sent each request. The name is not stored, so a rebuild guesses from the session and repeats Observations under other States: 2 extra when five shopfront requests were named, 9 extra when all were.
 *Recommended:* one optional field on the Exchange. It is a small schema change, and does not alter the hash, which covers only the request and response.
 
+**8. Where is an agent's question stored?**
+*Recommended:* one optional field, `provenance.question`. Provenance already says who recorded a fact and how sure they were, and every document and Observation can have it.
+*Instead:* `provenance.notes` exists, but it also holds other remarks, so open questions could not be listed or cleared reliably.
+
 ## Not in L3
 
 - Batched GraphQL (several operations in one request), subscriptions, and SOAP attachments. They are reported as errors, not mapped wrongly. If bookhive or ledgerline uses one, I will come back to you.
@@ -127,12 +148,12 @@ WASMS still sends no traffic, and captures are stored as captured.
 One branch and pull request each:
 
 1. Recognition in the importer, the renderer fixes, and the checks. Useful without a model.
-2. `ingest_capture`, `map_traffic`, and decision 2 in `wasms verify`, with an ADR.
-3. The trial on bookhive and ledgerline, with the results in m6-plan.md.
+2. `ingest_capture`, `map_traffic`, the flags, and decision 2 in `wasms verify`, with an ADR.
+3. The trial on bookhive and ledgerline, with the results in m6-plan.md. It also compares the flags with the actual mistakes: which mistakes had a question, and which questions were worth asking.
 
 The first adds the `graphql` package to `@wasms/import`, to parse operations properly.
 
 ## Needed from Ryan
 
-- The seven decisions.
+- Decision 8, and the go-ahead to build.
 - The bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML.
