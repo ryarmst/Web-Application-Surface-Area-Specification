@@ -184,7 +184,7 @@ export function createServer(source: ModelSource): McpServer {
       "propose_changes",
       {
         title: "Change a model",
-        description: `Create, edit or delete objects of a model, all in one changeset or not at all. It is checked first; on an error nothing is written and the answer says what to correct. A changeset applies at once, unless it changes or deletes facts that are verified or that a person wrote: those wait for a person, and have to be sent apart from other changes.${source.reviewAll ? " This server sends every change to review." : ""} To contradict a verified fact, add an Observation instead. You cannot mark anything verified: a person does that in the explorer. Before creating a type for the first time, see describe_type.`,
+        description: `Create, edit or delete objects of a model, all in one changeset or not at all. It is checked first; on an error nothing is written and the answer says what to correct. A changeset applies at once, unless it changes or deletes facts that are verified or that a person wrote: those wait for a person, and have to be sent apart from other changes. Changing the request of an Interaction (its representation, protocol or Interface) changes what its Observations say, so it waits when one of them is such a fact.${source.reviewAll ? " This server sends every change to review." : ""} To contradict a verified fact, add an Observation instead. You cannot mark anything verified: a person does that in the explorer. Before creating a type for the first time, see describe_type.`,
         inputSchema: z.object({
           app,
           message: z.string().trim().min(1).max(500).describe("What the change does and why, for the history."),

@@ -232,6 +232,160 @@ describe("the review rule: ways around it", () => {
   });
 });
 
+describe("the review rule: the request of established results", () => {
+  const O1 = "obs_01M8QEDC150000000000000015";
+  const interaction = (observed: object, extra: object = {}) =>
+    ({ $schema: "https://wasms.dev/schemas/0.6/core/interaction.json", id: LOGIN, interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Log in", protocol: "rest", representation: { method: "POST", path: "/auth/login" }, observations: [{ id: O1, stateRef: "st_01M8QEDC0B000000000000000B", disposition: "allowed", provenance: observed }], provenance: prov(false), ...extra }) as unknown as WasmsDocument;
+  const others = [{ representation: { method: "DELETE", path: "/auth/login" } }, { representation: { method: "POST", path: "/other" } }, { interfaceRef: "ifc_01M8QEDC030000000000000003" }];
+
+  it("does not change under a verified Observation, or one a person wrote", async () => {
+    for (const [reason, provenance] of [["verified", prov(true)], ["manual", prov(false, { origin: "manual" })]] as const) {
+      await write("import", interaction(provenance));
+      for (const other of others) {
+        const { changeset, held } = await write("llm", interaction(provenance, other));
+        expect(changeset?.status).toBe("pending");
+        expect(held).toEqual([{ id: O1, doc: LOGIN, reason }]);
+      }
+    }
+    // Once a person agrees, the change is made and the Observation is as established as before.
+    const { changeset } = await write("llm", interaction(prov(false, { origin: "manual" }), others[1]));
+    expect((await store.acceptChangeset(changeset!.id)).changeset?.status).toBe("applied");
+    expect((await write("llm", interaction(prov(false, { origin: "manual" }), others[0]))).changeset?.status).toBe("pending");
+  });
+
+  it("changes at once when nothing established depends on it, and so does the rest of the Interaction", async () => {
+    await write("import", interaction(prov(false)));
+    for (const other of others) expect((await write("llm", interaction(prov(false), other))).changeset?.status).toBe("applied");
+    await write("import", interaction(prov(true)));
+    expect((await write("llm", interaction(prov(true), { name: "Sign in", tags: ["recheck"] }))).changeset?.status).toBe("applied");
+  });
+});
+
+describe("the review rule: after a person accepts a change", () => {
+  const S2 = "shp_01M8QEDC0000000000000000S2";
+
+  it("the fact is a person's, so the next change to it waits as well", async () => {
+    await write("import", shape(S1, true), shape(S2, false));
+    const first = await store.apply("rules", { put: [shape(S1, false, "First"), shape(S2, false, "First")] }, { source: "llm" }, { pending: true });
+    await store.acceptChangeset(first.changeset!.id);
+    const second = await write("llm", shape(S1, false, "Second"));
+    expect(second.held).toEqual([{ id: S1, doc: S1, reason: "edited" }]);
+    // And the one after that.
+    await store.acceptChangeset(second.changeset!.id);
+    expect((await write("llm", shape(S1, false, "Third"))).changeset?.status).toBe("pending");
+    // What needed no agreement still needs none, although it was accepted in the same changeset.
+    expect((await write("llm", shape(S2, false, "Second"))).changeset?.status).toBe("applied");
+  });
+
+  it("a rejected change protects nothing", async () => {
+    await write("import", shape(S1, true));
+    await store.rejectChangeset((await write("llm", shape(S1, false, "First"))).changeset!.id);
+    await write("import", shape(S1, false));
+    expect((await write("llm", shape(S1, false, "Second"))).changeset?.status).toBe("applied");
+  });
+});
+
+describe("sources a language model names", () => {
+  const O1 = "obs_01M8QEDC150000000000000015";
+  const O2 = "obs_01M8QEDC160000000000000016";
+  const spec = { origin: "documented" as const, source: "openapi-import" };
+  const interaction = (provenance: Provenance, observed?: Provenance, extra: object = {}) =>
+    ({ $schema: "https://wasms.dev/schemas/0.6/core/interaction.json", id: LOGIN, interfaceRef: "ifc_01M8QEDC040000000000000004", name: "Log in", protocol: "rest", representation: { method: "POST", path: "/auth/login" }, observations: [{ id: O1, stateRef: "st_01M8QEDC0B000000000000000B", disposition: "allowed", ...(observed && { provenance: observed }) }], provenance, ...extra }) as unknown as WasmsDocument;
+  const har = prov(false, { origin: "observed", source: "har-import" });
+  const verified = async () => (await verifyApp(store, "rules", { dryRun: true })).report.verified.map((f) => f.id);
+
+  it("cannot be added to a fact as corroboration", async () => {
+    const err = await refused(write("llm", interaction({ ...har, corroboratedBy: [spec] })));
+    expect(err.message).toContain("corroboratedBy");
+    await write("import", interaction({ ...har, corroboratedBy: [spec] }, har));
+    // What is there may stay, but nothing is added to it, on the Interaction or on an Observation.
+    expect((await write("llm", interaction({ ...har, corroboratedBy: [spec] }, har, { name: "Sign in" }))).changeset?.status).toBe("applied");
+    await refused(write("llm", interaction({ ...har, corroboratedBy: [spec, { origin: "observed", source: "http-engine" }] }, har)));
+    await refused(write("llm", interaction({ ...har, corroboratedBy: [spec] }, { ...har, corroboratedBy: [spec] })));
+  });
+
+  it("do not verify what it recorded", async () => {
+    // An endpoint it made up, under one name, with a result under another.
+    await write("llm", interaction(prov(false, spec), prov(false, { origin: "observed", source: "tester report" })));
+    expect(await verified()).toEqual([]);
+    // Naming another source later, or a person's edit to the rest, does not make them real.
+    await write("llm", interaction(prov(false, { origin: "documented", source: "wiki" }), har));
+    await write("explorer", interaction(prov(false, { origin: "documented", source: "wiki" }), har, { name: "Sign in" }));
+    expect(await verified()).toEqual([]);
+  });
+
+  it("do not verify an Interaction that another source recorded", async () => {
+    await write("import", interaction(har, har));
+    const invented = { id: O2, stateRef: "st_01M8QEDC0B000000000000000B", disposition: "denied", provenance: prov(false, { origin: "observed", source: "tester report" }) };
+    const doc = interaction(har, har) as unknown as { observations: object[] };
+    await write("llm", { ...doc, observations: [...doc.observations, invented] } as unknown as WasmsDocument);
+    expect(await verified()).toEqual([]);
+  });
+
+  describe("and sources that recorded a fact before it changed it", () => {
+    const both = { ...har, corroboratedBy: [spec] };
+    const DELETE = { representation: { method: "DELETE", path: "/auth/login" } };
+
+    it("do not verify its version", async () => {
+      await write("import", interaction(both, har));
+      expect(await verified()).toEqual([LOGIN]);
+      expect((await write("llm", interaction(both, har, DELETE))).changeset?.status).toBe("applied");
+      expect(await verified()).toEqual([]);
+      // Nor after someone else's edit to the rest, or with a result seen in traffic before the change.
+      await write("explorer", interaction(both, har, { ...DELETE, safety: "destructive" }));
+      expect(await verified()).toEqual([]);
+      const seenBefore = interaction(prov(false, spec), har) as unknown as { id: string };
+      await store.createApp("other", { documents: [application, seenBefore as unknown as WasmsDocument] }, { source: "import" });
+      await store.apply("other", { put: [interaction(prov(false, spec), har, DELETE)] }, { source: "llm" });
+      expect((await verifyApp(store, "other")).report.verified).toEqual([]);
+    });
+
+    it("count again once its change is undone, and a source that comes later counts", async () => {
+      await write("import", interaction(both, har));
+      const { changeset } = await write("llm", interaction(both, har, DELETE));
+      await store.revertChangeset(changeset!.id, { source: "cli" });
+      expect(await verified()).toEqual([LOGIN]);
+      await write("llm", interaction(both, har, DELETE));
+      expect(await verified()).toEqual([]);
+      await write("scan", interaction({ ...both, corroboratedBy: [spec, { origin: "observed", source: "http-engine" }] }, har, DELETE));
+      expect((await verifyApp(store, "rules")).report.verified).toMatchObject([{ id: LOGIN, detail: "recorded by llm (inferred) and http-engine (observed)" }]);
+    });
+
+    it("still count when it only named, described, tagged or grouped it, or added an Observation", async () => {
+      await write("import", interaction(both, har));
+      await write("llm", interaction(both, har, { name: "Sign in", description: "Signs a customer in.", tags: ["recheck"], group: "Accounts" }));
+      const doc = (await store.getDocument("rules", LOGIN))!.document as unknown as { observations: object[] };
+      await write("llm", { ...doc, observations: [...doc.observations, { ...doc.observations[0], id: O2, provenance: prov(false) }] } as unknown as WasmsDocument);
+      expect((await verifyApp(store, "rules")).report.verified).toMatchObject([{ id: LOGIN, detail: "recorded by har-import (observed) and openapi-import (documented)" }]);
+    });
+
+    it("are told apart for each Observation", async () => {
+      const seenTwice = { ...har, corroboratedBy: [{ origin: "observed" as const, source: "http-engine" }] };
+      const doc = (disposition: string) => {
+        const d = interaction(har, seenTwice) as unknown as { observations: Array<{ disposition: string }> };
+        d.observations[0]!.disposition = disposition;
+        return d as unknown as WasmsDocument;
+      };
+      await write("import", doc("allowed"));
+      expect(await verified()).toEqual([O1]);
+      await write("llm", doc("denied"));
+      expect(await verified()).toEqual([]);
+    });
+  });
+
+  it("leaves real sources counting, also for what it recorded or worked on", async () => {
+    // Its own record is an inference; a specification that says the same verifies it, as before.
+    await write("llm", interaction(prov(false, { origin: "observed", source: "tester report" })));
+    await write("import", interaction(prov(false, { origin: "observed", source: "tester report", corroboratedBy: [spec] })));
+    expect(await verified()).toEqual([LOGIN]);
+    // A model that only spells out what an Observation inherited has named nothing.
+    await store.createApp("other", { documents: [application, interaction(har)] }, { source: "import" });
+    await store.apply("other", { put: [interaction(prov(false, { origin: "documented", source: "wiki" }), har)] }, { source: "llm" });
+    const { report } = await verifyApp(store, "other");
+    expect(report.verified).toMatchObject([{ id: LOGIN, detail: "recorded by llm (inferred) and har-import (observed)" }]);
+  });
+});
+
 describe("accepting a change to a document that has changed since", () => {
   const O1 = "obs_01M8QEDC150000000000000015";
   const O2 = "obs_01M8QEDC160000000000000016";

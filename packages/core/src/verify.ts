@@ -15,7 +15,7 @@ import { scopeFromExchange } from "./evidence.js";
 import type { Graph } from "./graph.js";
 import { proposeResponseSignature } from "./capture.js";
 import { canonicalJson } from "./signature.js";
-import type { AuthScheme, Criterion, Disposition, Exchange, Interaction, Observation, Provenance, State, WasmsDocument } from "./types.js";
+import type { Corroboration, AuthScheme, Criterion, Disposition, Exchange, Interaction, Observation, Provenance, State, WasmsDocument } from "./types.js";
 
 /** Criteria matched by an exchange: true, false, or undefined when they cannot be decided. */
 export function criteriaMatch(criteria: Criterion[] | undefined, scope: ReturnType<typeof scopeFromExchange>): boolean | undefined {
@@ -88,6 +88,9 @@ interface Line {
   source?: string;
 }
 
+/** Names one record: the fact, who recorded it, and the Observation when that is what attests its Interaction. */
+export const recordKey = (fact: string, by: Partial<Corroboration>, observation = ""): string => JSON.stringify([fact, by.origin, by.source, by.sourceRef, observation]);
+
 /**
  * Two records are independent when different named sources made them, and they are
  * not both inferences: two language models agreeing is not corroboration.
@@ -147,6 +150,11 @@ export interface VerifyResult {
 export interface VerifyOptions {
   /** Stored exchanges by hash. Observations whose exchanges are missing are not verified by evidence. */
   exchanges: ReadonlyMap<string, Exchange>;
+  /**
+   * Records (recordKey) that a language model wrote, or that were made before it changed the fact.
+   * They do not corroborate: a fact's own record then counts as the model's inference, and others not at all.
+   */
+  unreliable?: ReadonlySet<string>;
 }
 
 /**
@@ -164,6 +172,13 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
     if (!copy) changed.set(doc.id, (copy = structuredClone(doc)));
     return copy;
   };
+
+  const reliable = (...record: Parameters<typeof recordKey>) => !options.unreliable?.has(recordKey(...record));
+  // The records of a fact: its own, and those of other sources.
+  const linesOf = (id: string, { origin, source, corroboratedBy = [] }: Provenance): Line[] => [
+    reliable(id, { origin, source }) ? { origin, ...(source && { source }) } : { origin: "inferred", source: "llm" },
+    ...corroboratedBy.filter((c) => reliable(id, c)),
+  ];
 
   for (const doc of graph.all()) {
     const prov = (doc as { provenance?: Provenance }).provenance;
@@ -213,9 +228,11 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
 
     // ----- corroboration: the document's own record and other sources -----
     if (prov) {
-      const lines: Line[] = [{ origin: prov.origin, ...(prov.source ? { source: prov.source } : {}) }, ...(prov.corroboratedBy ?? [])];
+      const lines = linesOf(doc.id, prov);
       // Observations an Interaction holds with their own record also attest it, unless they are inferences.
-      for (const o of interaction?.observations ?? []) if (o.provenance && (o.provenance.origin === "observed" || o.provenance.origin === "manual")) lines.push(o.provenance);
+      for (const { id, provenance: p } of interaction?.observations ?? []) {
+        if (p && (p.origin === "observed" || p.origin === "manual") && reliable(doc.id, { origin: p.origin, source: p.source }, id)) lines.push(p);
+      }
       const pair = corroborated(lines);
       if (pair) {
         const fact: VerifiedFact = { id: doc.id, doc: doc.id, rule: "corroboration", detail: `recorded by ${describe(pair[0])} and ${describe(pair[1])}` };
@@ -230,7 +247,7 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
     for (const o of interaction?.observations ?? []) {
       const own = o.provenance;
       if (!own?.corroboratedBy?.length) continue;
-      const pair = corroborated([{ origin: own.origin, ...(own.source ? { source: own.source } : {}) }, ...own.corroboratedBy]);
+      const pair = corroborated(linesOf(o.id, own));
       if (!pair) continue;
       const fact: VerifiedFact = { id: o.id, doc: doc.id, rule: "corroboration", detail: `recorded by ${describe(pair[0])} and ${describe(pair[1])}` };
       const current = (changed.get(doc.id) as Interaction | undefined)?.observations?.find((x) => x.id === o.id)?.provenance ?? own;
