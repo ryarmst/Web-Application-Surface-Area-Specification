@@ -116,7 +116,10 @@ const USER_FIELD = /^(e-?mail|user(-?name)?|user_name|login|account|principal)$/
 const PASSWORD_FIELD = /^(pass(word)?|passwd|pwd|user_?pass(word)?)$/i;
 const SECRET_INPUT = /pass(word|wd)?$|^pwd$|secret|token|otp|mfa|api[-_]?key|signature/i;
 const LOGOUT_PATH = /(log|sign)[-_]?(out|off)(?![a-z])/i;
-const SIGN_IN_PAGE = /(log|sign)[-_]?in(?![a-z])/i;
+const SIGN_IN_PAGE = /(log|sign)[-_]?in(\.[a-z]+)?\/?$/i;
+/** Requests that may sign in without a user name and a password: single sign-on, a code from a message. */
+const OTHER_SIGN_IN = /(log|sign)[-_]?in|auth|sso|saml|oidc|callback|session|otp|2fa|mfa/i;
+const SIGN_IN_ANSWER = /^(code|ticket|token|id_token|SAMLResponse)$/i;
 const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
 const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
 const CSRF_NAME = /csrf|xsrf/i;
@@ -238,13 +241,42 @@ function basicUser(entry: HarEntry): string | undefined {
   }
 }
 
-/** Whether the answer to a sign-in sends the browser back to where one signs in, as after a wrong password. */
-function sentBackToSignIn(entry: HarEntry, url: URL): boolean {
-  const location = headerValue(entry.response?.headers ?? [], "location");
-  if (!location || !URL.canParse(location, url)) return false;
-  const { pathname } = new URL(location, url);
-  return pathname === url.pathname || SIGN_IN_PAGE.test(pathname);
+/** Whether a page asks again for what a sign-in sent as the password. */
+function asksForPassword(entry: HarEntry, fields: Record<string, unknown>): boolean {
+  if (!/html/i.test(responseMime(entry) ?? "")) return false;
+  return (responseText(entry)?.match(/<input\b[^>]*>/gi) ?? []).some((tag) => {
+    const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)?.slice(1).find((v) => v !== undefined);
+    return /\btype\s*=\s*["']?password\b/i.test(tag) && name !== undefined && PASSWORD_FIELD.test(name) && name in fields;
+  });
 }
+
+/**
+ * Whether a sign-in was refused: its answer, or the page that it redirects to, asks for the password again, or that
+ * redirect ends at a sign-in page. An address alone does not tell, since an application may have its form at `/` and go
+ * back there when the sign-in worked.
+ */
+function wasRefused(items: Item[], at: number): boolean {
+  const fields = bodyFields(items[at]!.raw) ?? {};
+  let item = items[at]!;
+  for (let i = at, hops = 0; hops < 5; hops++) {
+    const status = item.raw.response?.status ?? 0;
+    if (status < 300 || status >= 400) return asksForPassword(item.raw, fields);
+    const location = headerValue(item.raw.response?.headers, "location");
+    if (!location || !URL.canParse(location, item.url)) return false;
+    const target = new URL(location, item.url);
+    target.hash = "";
+    const next = items.findIndex((x, k) => k > i && k <= i + 200 && x.raw.request.method.toUpperCase() === "GET" && x.url.href.split("#")[0] === target.href);
+    const landed = next < 0 ? undefined : items[next]!;
+    const onward = landed?.raw.response && landed.raw.response.status >= 300 && landed.raw.response.status < 400;
+    if (!landed || !onward) return SIGN_IN_PAGE.test(target.pathname) || (!!landed && asksForPassword(landed.raw, fields));
+    [item, i] = [landed, next];
+  }
+  return false;
+}
+
+/** Whether a request may have signed somebody in, in a way that shows no user name. */
+const maySignIn = (item: Item): boolean =>
+  (item.raw.request.method.toUpperCase() !== "GET" && OTHER_SIGN_IN.test(item.url.pathname)) || [...item.url.searchParams.keys()].some((k) => SIGN_IN_ANSWER.test(k));
 
 type Identifier = NonNullable<AuthScheme["sessionIdentifiers"]>[number];
 
@@ -436,18 +468,32 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const signedInAs = new Map<string, string>(); // named actor -> user name
   // Named actors whose session is known, from this capture or an earlier one.
   const signedIn = new Set<string>();
-  // Named actors whose session belongs to a State that an earlier import called after its user.
-  const calledAfterUser = new Map<string, State>();
+  // Named actors that signed out and have not signed in again, and the session values that were given out since.
+  const signedOut = new Set<string>();
+  const visitorSessions = new Set<string>();
+  // Named actors without a State whose session belongs to one that an earlier import called after its user, and its values.
+  const calledAfterUser = new Map<string, { state: State; hashes: Set<string> }>();
   // Named actors that signed in as someone other than the user of the State, and the actor that acts since.
   const signedInAsOther = new Map<string, string>();
-  const stateNamed = (actor: string) => graph.states.find((s) => s.name.toLowerCase() === actor.slice(NAMED.length).toLowerCase());
-  const principalOf = (state: State | undefined) => (state?.principalRef ? (graph.get(state.principalRef) as Principal | undefined) : undefined);
-  // Sign-ins that do not show that another user of the model acts from then on: named actor -> user names.
+  // For the report: named actors with the sign-ins that do not count, and with the other users whose sessions they carried.
   const doubtfulSignIns = new Map<string, Set<string>>();
-  // Named actors and the other users whose sessions they carried.
   const othersSessions = new Map<string, Set<string>>();
+  const note = (map: Map<string, Set<string>>, actor: string, user: string) => void (map.get(actor) ?? map.set(actor, new Set()).get(actor)!).add(user);
+  const stateNamed = (actor: string) => graph.states.find((s) => s.name.toLowerCase() === actor.slice(NAMED.length).toLowerCase());
+  const stateOf = (actor: string | undefined) => (actor?.startsWith("state:") ? (graph.get(actor.slice(6)) as State | undefined) : undefined);
   const knownPrincipal = (user: string) => graph.principals.find((p) => p.username?.toLowerCase() === user.toLowerCase() || p.name.toLowerCase() === user.toLowerCase());
-  for (const item of items) {
+  // A user is a Principal of the model, or a name that it does not know yet.
+  const userId = (user: string) => knownPrincipal(user)?.id ?? `user:${user.toLowerCase()}`;
+  const userName = (id: string) => (id.startsWith("user:") ? id.slice(5) : (graph.get(id) as Principal | undefined)?.name ?? id);
+  /** The user of a named actor: that of its State, or else the one that signed in here, or else the one whose session it has. */
+  const ownUser = (actor: string): string | undefined => {
+    const state = stateNamed(actor);
+    if (state?.principalRef) return state.principalRef;
+    if (signedInAs.has(actor)) return userId(signedInAs.get(actor)!);
+    return state ? undefined : calledAfterUser.get(actor)?.state.principalRef;
+  };
+  const userOfActor = (actor: string) => (actor.startsWith("principal:") ? userId(actor.slice(10)) : stateOf(actor)?.principalRef);
+  for (const [at, item] of items.entries()) {
     const carried: string[] = [];
     for (const scheme of schemes) {
       for (const id of scheme.sessionIdentifiers ?? []) {
@@ -460,17 +506,23 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const name = options.states?.[item.index]?.trim();
     const actorNamed = name && !meansNobody(name) ? `${NAMED}${name}` : undefined;
     if (actorNamed) {
-      const owners = item.sessionHashes.map((h) => known.get(h)).filter((a) => a?.startsWith("state:")).map((a) => graph.get(a!.slice(6)) as State | undefined);
-      if (owners.some((s) => s?.principalRef)) signedIn.add(actorNamed);
-      const owner = owners.find((s) => s && principalOf(s)?.name === s.name);
-      if (owner && !calledAfterUser.has(actorNamed)) calledAfterUser.set(actorNamed, owner);
-      // The session says whose request it is. Without a known one it is that of the user who signed in last.
-      const mine = principalOf(stateNamed(actorNamed) ?? calledAfterUser.get(actorNamed));
-      const sessions = mine ? item.sessionHashes.map((h) => known.get(h)).filter((a) => a !== undefined) : [];
-      const ownerOf = (a: string) => (a.startsWith("state:") ? principalOf(graph.get(a.slice(6)) as State | undefined) : a.startsWith("principal:") ? knownPrincipal(a.slice(10)) : undefined);
-      const others = sessions.find((a) => ownerOf(a) && ownerOf(a) !== mine);
-      item.actor = others ?? (sessions.some((a) => a === actorNamed || ownerOf(a)) ? actorNamed : (signedInAsOther.get(actorNamed) ?? actorNamed));
-      if (others?.startsWith("state:")) (othersSessions.get(actorNamed) ?? othersSessions.set(actorNamed, new Set()).get(actorNamed)!).add(ownerOf(others)!.name);
+      // The session says whose request it is. Without a known one it is that of the user who signed in last, if any still is.
+      const sessions = item.sessionHashes.map((h) => known.get(h)).filter((a) => a !== undefined);
+      if (!stateNamed(actorNamed) && !signedInAs.has(actorNamed)) {
+        const state = sessions.map(stateOf).find((s) => s?.principalRef && (graph.get(s.principalRef) as Principal | undefined)?.name === s.name);
+        if (state && !calledAfterUser.has(actorNamed)) calledAfterUser.set(actorNamed, { state, hashes: new Set() });
+        const called = calledAfterUser.get(actorNamed);
+        if (called) for (const h of item.sessionHashes) if (stateOf(known.get(h)) === called.state) called.hashes.add(h);
+      }
+      const own = ownUser(actorNamed);
+      const others = own && sessions.find((a) => userOfActor(a) && userOfActor(a) !== own);
+      if (others) {
+        item.actor = others;
+        if (stateOf(others)) note(othersSessions, actorNamed, userName(userOfActor(others)!));
+      } else if (sessions.some((a) => a === actorNamed || (own && userOfActor(a)))) item.actor = actorNamed;
+      else if (item.sessionHashes.length ? item.sessionHashes.every((h) => visitorSessions.has(h)) : signedOut.has(actorNamed)) item.actor = ANONYMOUS;
+      else item.actor = signedInAsOther.get(actorNamed) ?? actorNamed;
+      if (item.actor === actorNamed && sessions.some((a) => stateOf(a)?.principalRef)) signedIn.add(actorNamed);
       for (const h of item.sessionHashes) remember(item.actor, h, true);
     } else if (!item.sessionHashes.length) item.actor = ANONYMOUS;
     else if (name) {
@@ -484,62 +536,92 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const status = item.raw.response?.status ?? 0;
     if (!status) continue;
     // A server may rotate the session on any response, a refused one included.
-    const issued = new Set(schemes.flatMap((s) => (s.sessionIdentifiers ?? []).flatMap((id) => issuedValues(item.raw, id))));
+    const identifiers = schemes.flatMap((s) => s.sessionIdentifiers ?? []);
+    const issued = new Set(identifiers.flatMap((id) => issuedValues(item.raw, id)));
     item.issuedHashes = await Promise.all([...issued].map((v) => hashText(v)));
-    const user = status < 400 ? loginUser(item.raw) : undefined;
-    const owner = actorNamed ? principalOf(stateNamed(actorNamed) ?? calledAfterUser.get(actorNamed)) : undefined;
-    const account = user === undefined ? undefined : knownPrincipal(user);
-    // A State keeps its user when someone else's sign-in is refused, or when the model does not know the name: it may be another
-    // name of the same user.
-    const refused = !!user && sentBackToSignIn(item.raw, item.url);
-    const doubtful = !!user && !!actorNamed && (owner ? account?.id !== owner.id && (refused || !account) : refused && signedInAs.has(actorNamed) && signedInAs.get(actorNamed) !== user);
-    if (doubtful && (issued.size || (status >= 300 && status < 400))) (doubtfulSignIns.get(actorNamed!) ?? doubtfulSignIns.set(actorNamed!, new Set()).get(actorNamed!)!).add(user!);
-    if (user && actorNamed && !(doubtful && refused) && (issued.size || (status >= 300 && status < 400))) {
-      // The State signs in here for the first time. What it sent before without a session, or with one that was given out
-      // before anyone signed in, was sent by nobody. A session from before the recording may be signed in already: it stays.
-      if (!signedIn.has(actorNamed)) {
-        for (const earlier of items) {
-          if (earlier.actor === actorNamed && earlier.sessionHashes.every((h) => givenBeforeSignIn.has(h))) {
+    const fresh = item.issuedHashes.filter((h) => !item.sessionHashes.includes(h));
+    const redirects = status >= 300 && status < 400;
+    const user = status < 400 && (issued.size || redirects) ? loginUser(item.raw) : undefined;
+    const refused = user !== undefined && wasRefused(items, at);
+    if (user !== undefined && !refused) {
+      // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
+      let actor = `principal:${user}`;
+      if (actorNamed) {
+        // A session of someone else that a new State began with is not its own when the State signs in as another user.
+        const called = calledAfterUser.get(actorNamed);
+        if (called && !signedInAs.has(actorNamed) && called.state.principalRef !== userId(user)) {
+          const theirs = `state:${called.state.id}`;
+          for (const earlier of items.slice(0, at + 1)) if (earlier.actor === actorNamed && earlier.sessionHashes.some((h) => called.hashes.has(h))) earlier.actor = theirs;
+          for (const h of called.hashes) if (known.get(h) === actorNamed) known.set(h, theirs);
+          note(othersSessions, actorNamed, userName(called.state.principalRef!));
+          calledAfterUser.delete(actorNamed);
+          signedIn.delete(actorNamed);
+        }
+        // The State signs in here for the first time. What it sent before without a session, or with one that was given out
+        // before anyone signed in, was sent by nobody. A session from before the recording may be signed in already: it stays.
+        if (!signedIn.has(actorNamed)) {
+          for (const earlier of items.slice(0, at + 1)) {
+            if (earlier.actor !== actorNamed || !earlier.sessionHashes.every((h) => givenBeforeSignIn.has(h))) continue;
             earlier.actor = ANONYMOUS;
             for (const h of [...earlier.sessionHashes, ...earlier.issuedHashes]) if (known.get(h) === actorNamed) known.delete(h);
           }
-          if (earlier === item) break;
         }
-      }
-      signedIn.add(actorNamed);
-      // The model may say that the State is another user's. What follows is then not that user's.
-      const other = !!owner && !!account && account.id !== owner.id;
-      const actor = other ? `principal:${user}` : actorNamed;
-      if (other) {
-        if (signedInAsOther.get(actorNamed) !== actor) report.notes.push(`The recording of "${actorNamed.slice(NAMED.length)}" signs in as ${user}, but the State is that of ${owner.name}. The requests after that sign-in are attributed to ${user}.`);
-        signedInAsOther.set(actorNamed, actor);
+        signedIn.add(actorNamed);
+        signedOut.delete(actorNamed);
+        // The State may be another user's. What follows is then not that user's, unless the name is new: it may be another
+        // name of the same user.
+        const own = ownUser(actorNamed);
+        if (own && userId(user) !== own && knownPrincipal(user)) {
+          if (signedInAsOther.get(actorNamed) !== actor) report.notes.push(`The recording of "${actorNamed.slice(NAMED.length)}" signs in as ${user}, but the State is that of ${userName(own)}. The requests after that sign-in are attributed to ${user}.`);
+          signedInAsOther.set(actorNamed, actor);
+        } else {
+          if (own && userId(user) !== own) note(doubtfulSignIns, actorNamed, user);
+          else signedInAs.set(actorNamed, user);
+          signedInAsOther.delete(actorNamed);
+          actor = actorNamed;
+        }
       } else {
-        signedInAsOther.delete(actorNamed);
-        if (!doubtful) signedInAs.set(actorNamed, user);
+        // This sign-in shows that the session it was sent with was not signed in until now.
+        const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
+        for (const earlier of items.slice(0, at + 1)) if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
       }
       loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
-      const hashes = issued.size ? item.issuedHashes : item.sessionHashes;
-      for (const h of hashes) remember(actor, h, true);
-    } else if (user && !actorNamed && (issued.size || (status >= 300 && status < 400))) {
-      // A successful sign-in: the session values it issues, or (without new ones) the ones it carried, are the user's.
-      const actor = `principal:${user}`;
-      loginEvidence.set(actor, loginEvidence.get(actor) ?? item.exchange.hash);
-      const hashes = issued.size ? item.issuedHashes : item.sessionHashes;
-      // This sign-in shows that the session it was sent with was not signed in until now.
-      const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
-      for (const earlier of items) {
-        if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
-        if (earlier === item) break;
+      for (const h of issued.size ? item.issuedHashes : item.sessionHashes) {
+        givenBeforeSignIn.delete(h);
+        visitorSessions.delete(h);
+        remember(actor, h, true);
       }
-      for (const h of before) givenBeforeSignIn.delete(h);
-      for (const h of hashes) remember(actor, h, true);
-    } else {
-      const nobody = item.actor === ANONYMOUS || (actorNamed && !signedIn.has(actorNamed) && (LOGOUT_PATH.test(item.url.pathname) || item.sessionHashes.every((h) => givenBeforeSignIn.has(h))));
-      for (const h of item.issuedHashes) {
-        remember(item.actor, h, !!actorNamed);
-        if (nobody && !item.sessionHashes.includes(h)) givenBeforeSignIn.add(h);
-      }
+      continue;
     }
+    if (refused) {
+      if (actorNamed && ownUser(actorNamed) && ownUser(actorNamed) !== userId(user!)) note(doubtfulSignIns, actorNamed, user!);
+      // Who still has to sign in was not signed in before.
+      const before = item.sessionHashes.filter((h) => givenBeforeSignIn.has(h));
+      for (const earlier of items.slice(0, at + 1)) if (earlier.actor === UNATTRIBUTED && earlier.sessionHashes.some((h) => before.includes(h))) earlier.actor = ANONYMOUS;
+    }
+    // A sign-out ends the session or replaces it. Its address alone does not tell: it may be that of a page that asks first.
+    const ends = !issued.size && identifiers.some((id) => id.location === "cookie" && (item.raw.response?.headers ?? []).some((h) => h.name.toLowerCase() === "set-cookie" && h.value.trimStart().startsWith(`${id.name}=`)));
+    if (status < 400 && LOGOUT_PATH.test(item.url.pathname) && (ends || (fresh.length && (redirects || item.raw.request.method.toUpperCase() !== "GET")))) {
+      for (const h of fresh) {
+        givenBeforeSignIn.add(h);
+        if (actorNamed) visitorSessions.add(h);
+      }
+      if (actorNamed && (item.actor === ANONYMOUS || item.actor === (signedInAsOther.get(actorNamed) ?? actorNamed))) {
+        signedInAsOther.delete(actorNamed);
+        signedOut.add(actorNamed);
+      }
+      continue;
+    }
+    if (actorNamed && item.actor === ANONYMOUS && !refused && maySignIn(item)) {
+      // From here on the name of the recording counts again: nothing shows that this is still a visitor.
+      signedOut.delete(actorNamed);
+      for (const h of item.sessionHashes) visitorSessions.delete(h);
+    } else if (actorNamed && item.actor === ANONYMOUS) for (const h of fresh) visitorSessions.add(h);
+    const nobody = item.actor === ANONYMOUS || (actorNamed && item.sessionHashes.every((h) => givenBeforeSignIn.has(h)));
+    for (const h of item.issuedHashes) remember(item.actor, h, !!actorNamed);
+    if (nobody) for (const h of fresh) givenBeforeSignIn.add(h);
+    const called = actorNamed && calledAfterUser.get(actorNamed);
+    if (called && item.sessionHashes.some((h) => called.hashes.has(h))) for (const h of fresh) called.hashes.add(h);
   }
 
   const some = (names: Set<string>) => [...names].slice(0, 3).join(", ") + (names.size > 3 ? ` and ${names.size - 3} more` : "");
@@ -597,7 +679,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         stateNamed(actor) ??
         // An earlier import without names called the State after its user.
         (principal && graph.states.find((s) => s.principalRef === principal.id && s.name === principal.name)) ??
-        calledAfterUser.get(actor) ??
+        calledAfterUser.get(actor)?.state ??
         add<State>({
           $schema: schemaUrl("core/state.json"),
           id: newId("state"),
