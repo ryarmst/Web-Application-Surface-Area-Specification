@@ -187,7 +187,7 @@ export function brief(graph: Graph, value: unknown): string {
   if (typeof value === "string") return typeOfId(value) && graph.has(value) ? (graph.get(value)?.name ?? graph.observation(value)?.observation.name ?? value) : value;
   if (value === null || typeof value !== "object") return String(value);
   if (Array.isArray(value)) return value.map((v) => brief(graph, v)).join(value.some((v) => v && typeof v === "object") ? "; " : ", ");
-  const { id: _id, extensions: _extensions, name, ...rest } = value as Record<string, unknown>;
+  const { id: _id, extensions: _extensions, provenance: _provenance, name, ...rest } = value as Record<string, unknown>;
   const parts = Object.entries(rest);
   if (name === undefined && parts.length === 1) return brief(graph, parts[0]![1]);
   return [...(name === undefined ? [] : [String(name)]), ...parts.map(([key, v]) => `${fieldLabel(key).toLowerCase()} ${brief(graph, v)}`)].join(", ");

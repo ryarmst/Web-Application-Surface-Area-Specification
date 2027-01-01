@@ -1,0 +1,184 @@
+/* One changeset in the Changes view (src/views/changes): a line per document, opened on request. */
+
+.changeset-detail {
+  container-type: inline-size;
+}
+
+.changeset-tally {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.changeset-tally > div {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.changeset-tally dt {
+  flex: none;
+  width: 130px;
+  color: var(--fg-3);
+}
+
+.changeset-tally dd {
+  margin: 0;
+}
+
+/* The buttons stay in reach while the list scrolls. */
+.changeset-detail > .changeset-actions {
+  position: sticky;
+  top: calc(-1 * var(--sp-2));
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) 0;
+  background: var(--bg-1);
+}
+
+.changeset-actions > .notice {
+  order: 1;
+  width: 100%;
+  margin: 0;
+}
+
+.change-groups h4 {
+  margin: var(--sp-2) 0 0;
+  color: var(--fg-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.change-list,
+.change-results,
+.change-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 26px;
+  padding: 0 var(--sp-1);
+  border-bottom: 1px solid var(--line);
+  box-shadow: inset 2px 0 transparent;
+}
+
+.change-row > * {
+  flex: none;
+}
+
+.change-row > .change-summary,
+.change-row > .change-lines {
+  flex: 1;
+  min-width: 0;
+}
+
+.change-row > .change-summary,
+.change-row > .review-operation,
+.change-row > strong,
+.change-row > .object-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-row > .review-operation {
+  flex: 0 1 auto;
+  max-width: 50%;
+}
+
+.change-row > strong,
+.change-row > .object-link {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
+.change-summary {
+  color: var(--fg-2);
+  font-size: var(--fs-sm);
+}
+
+.change-row.current {
+  background: var(--bg-2);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.change-row.is-reject > :not(.change-toggles) {
+  opacity: 0.55;
+}
+
+.change-sign {
+  width: 1ch;
+  font-family: var(--font-mono);
+}
+
+.change-sign.change-new {
+  color: var(--d-allowed);
+}
+
+.change-sign.change-changed {
+  color: var(--accent);
+}
+
+.change-sign.change-removed {
+  color: var(--v-error);
+}
+
+.change-toggles {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.change-toggles .accept[aria-pressed="true"] {
+  color: var(--bg-0);
+  background: var(--d-allowed);
+}
+
+.change-toggles .reject[aria-pressed="true"] {
+  color: var(--bg-0);
+  background: var(--v-error);
+}
+
+.change-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0 var(--sp-3) 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.change-body p {
+  margin: 0;
+}
+
+.change-results .change-lines {
+  padding: var(--sp-1) 0 var(--sp-1) 24px;
+}
+
+.change-lines {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.change-lines del {
+  color: var(--v-error);
+}
+
+.change-lines ins {
+  color: var(--d-allowed);
+  text-decoration: none;
+}
+
+.change-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}

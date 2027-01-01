@@ -70,3 +70,22 @@ export function ExchangeView({ app, hash }: { app: LoadedApp; hash: string }) {
     </div>
   );
 }
+
+/** Several exchanges of one fact: the first, and the others on request. */
+export function Exchanges({ app, hashes }: { app: LoadedApp; hashes: string[] }) {
+  const [at, setAt] = useState(0);
+  return (
+    <div className="review-exchange">
+      {hashes.length > 1 && (
+        <div className="segmented" role="group" aria-label="Exchange">
+          {hashes.map((h, n) => (
+            <button key={h} className={n === at ? "on" : ""} aria-pressed={n === at} title={h} onClick={() => setAt(n)}>
+              {n + 1}
+            </button>
+          ))}
+        </div>
+      )}
+      <ExchangeView app={app} hash={hashes[at] ?? hashes[0]!} />
+    </div>
+  );
+}

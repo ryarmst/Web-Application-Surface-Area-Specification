@@ -2,7 +2,7 @@ import { ArrowUpFromLine, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { navigate, useRoute, withSelection } from "../routing";
 import { locate, promoteShape, type Doc } from "../model/edit";
-import { explorerStore } from "../store/explorer";
+import { explorerStore, useScope } from "../store/explorer";
 import { RefPicker } from "./RefPicker";
 import { OpenSelectField, SelectField, TextField } from "./fields";
 import { JsonText } from "./values";
@@ -46,6 +46,8 @@ export function ShapeEditor({ holder, onChange, objectId, path, name }: { holder
     if (value !== undefined) next[key] = value;
     onChange(next);
   };
+  // A new document cannot be added to somebody else's proposal.
+  const proposed = !!useScope();
   const promote = () => {
     const state = explorerStore().getState();
     if (!state.app || !objectId || !path) return;
@@ -70,7 +72,7 @@ export function ShapeEditor({ holder, onChange, objectId, path, name }: { holder
             Standalone
           </button>
         </div>
-        {inline && objectId && path && (
+        {inline && objectId && path && !proposed && (
           <button className="btn small" onClick={promote} title="Move this Shape into its own document and refer to it">
             <ArrowUpFromLine size={12} /> Promote to standalone
           </button>

@@ -1,5 +1,6 @@
 import { ANALYSIS_RULES, analyzeGraph, exportPathFor, Graph, typeOfId, validateDocument, type AnalysisResult, type Exchange, type Suppression, type GraphProblem, type LintFinding, type LintLevel, type SchemaError, type Sourced, type WasmsDocument } from "@wasms/core";
 import { notify } from "../actions/notice";
+import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { StaleSaveError, classifyFiles, type AppSummary, type WorkspaceBackend } from "../backends/types";
@@ -768,6 +769,11 @@ export function explorerStore(): StoreApi<ExplorerState> {
   return store;
 }
 
+const Scope = createContext<StoreApi<ExplorerState> | undefined>(undefined);
+/** Gives the editors inside it another state to read and change: a proposed version of the model (views/changes). */
+export const ExplorerScope = Scope.Provider;
+export const useScope = (): StoreApi<ExplorerState> | undefined => useContext(Scope);
+
 export function useExplorer<T>(selector: (state: ExplorerState) => T): T {
-  return useStore(store, selector);
+  return useStore(useScope() ?? store, selector);
 }

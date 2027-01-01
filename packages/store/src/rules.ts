@@ -333,6 +333,38 @@ export function changedFacts(before: WasmsDocument | null, after: WasmsDocument 
 }
 
 /**
+ * The facts a change is made of, which a person can accept or reject one by one. Creating and deleting
+ * a document are facts of the document. So is a change that alters no fact, such as a new path.
+ */
+export function factsOfChange(base: WasmsDocument | null, after: WasmsDocument | null): Set<string> {
+  const id = (after ?? base)!.id;
+  const changed = after ? changedFacts(base, after, true) : new Set<string>();
+  return changed.size ? changed : new Set([id]);
+}
+
+/** Part of a change: `base` with the chosen facts as they are in `after`. Null: the document is absent. */
+export function takeFacts(base: WasmsDocument | null, after: WasmsDocument | null, chosen: ReadonlySet<string>): WasmsDocument | null {
+  const { id } = (after ?? base)!;
+  if ([...factsOfChange(base, after)].every((fact) => chosen.has(fact))) return after;
+  if (!after || (!base && !chosen.has(id))) return base;
+  const head = base && !chosen.has(id) ? base : after;
+  const list = (doc: WasmsDocument | null) => (doc as Pick<Interaction, "observations"> | null)?.observations ?? [];
+  // What an Observation inherits does not change with the Interaction it ends up in.
+  const inherits = (doc: WasmsDocument | null) => {
+    const { review: _review, evidence: _evidence, corroboratedBy: _corroboratedBy, notes: _notes, ...holds } = (doc as { provenance?: Provenance } | null)?.provenance ?? {};
+    return holds as Provenance;
+  };
+  const from = (doc: WasmsDocument | null) => (o: NonNullable<Interaction["observations"]>[number]) => (o.provenance || canonicalJson(inherits(doc)) === canonicalJson(inherits(head)) ? o : { ...o, provenance: inherits(doc) });
+  const [old, now] = [new Set(list(base).map((o) => o.id)), new Map(list(after).map((o) => [o.id, o]))];
+  const observations = [
+    ...list(base).flatMap((o) => (!chosen.has(o.id) ? [from(base)(o)] : now.has(o.id) ? [from(after)(now.get(o.id)!)] : [])),
+    ...list(after).filter((o) => !old.has(o.id) && chosen.has(o.id)).map(from(after)),
+  ];
+  const { observations: _all, ...rest } = head as WasmsDocument & Pick<Interaction, "observations">;
+  return { ...rest, ...((observations.length || _all) && { observations }) } as WasmsDocument;
+}
+
+/**
  * A waiting change on top of a document that has changed since it was made, when the two changed
  * different facts: `base` is the version the change was made from (null: absent), `after` what it
  * makes of it, `now` the current one. Undefined when they conflict.

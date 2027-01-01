@@ -125,6 +125,27 @@ export interface Conflict {
   current: number;
 }
 
+export type Verdict = "accept" | "reject";
+
+/**
+ * What a person decides about a pending changeset, by document: about all of its change, or about
+ * each fact in it (the document itself, and its Observations). What is not named goes on waiting.
+ */
+export type Decisions = Record<string, Verdict | Record<string, Verdict>>;
+
+/** What became of a pending changeset. The parts that were decided differently are changesets of their own. */
+export interface DecideResult {
+  /** What was accepted. */
+  changeset?: Changeset;
+  /** What the person changed in it, as a changeset of theirs. */
+  edited?: Changeset;
+  rejected?: Changeset;
+  /** What still waits, under the id it had. */
+  waiting?: Changeset;
+  /** Accepted documents that changed since. Nothing is decided unless `force`. */
+  conflicts: Conflict[];
+}
+
 export interface AppContents {
   documents: DocumentInput[];
   exchanges?: Exchange[];
@@ -218,6 +239,12 @@ export interface Store {
    */
   acceptChangeset(id: string, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
   rejectChangeset(id: string): Promise<Changeset>;
+  /**
+   * Accepts and rejects parts of a pending changeset, all at once. Its id stays with what still waits, or
+   * else with what was accepted. `edits` are accepted documents as the person wants them: the proposal is
+   * recorded as it was made, and the edit after it, as the person's (`meta`).
+   */
+  decideChangeset(id: string, decisions: Decisions, meta: ChangeMeta, options?: { edits?: WasmsDocument[]; force?: boolean }): Promise<DecideResult>;
   /** Restores what an applied changeset replaced, as a new changeset. Refused with conflicts unless `force`. */
   revertChangeset(id: string, meta: ChangeMeta, options?: { force?: boolean }): Promise<{ changeset?: Changeset; conflicts: Conflict[] }>;
   history(slug: string, id: string): Promise<Revision[]>;

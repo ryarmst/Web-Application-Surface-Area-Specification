@@ -21,8 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032), and the model changes towards 1.0 (ADRs 0033 to 0038, [roadmap](../docs/roadmap-1.0.md)) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
-| The [review board](l3-design.md#review-by-a-person) in the explorer (M6 L3, step 4) | `claude/review-board` | Claude | In review |
+| The Changes queue: decide about single objects, edit before accepting ([The-Orchestrator issue 80](https://github.com/ryarmst/The-Orchestrator/issues/80)) | `claude/changes-queue` | Claude | In review |
 
 ## Files
 

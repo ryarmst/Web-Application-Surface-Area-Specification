@@ -2,14 +2,14 @@ import { type Graph, type Interaction, type ObjectType, type Observation, type P
 import type { MappingProblem } from "@wasms/materialize";
 import { MessageSquare } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { DispositionMark, Method } from "../../components/badges";
-import { ExchangeView } from "../../components/ExchangeView";
+import { DispositionMark, Operation } from "../../components/badges";
+import { Exchanges } from "../../components/ExchangeView";
 import { EmptyState, ObjectLink, TypeIcon } from "../../components/objects";
 import { ShowMore, useRowLimit } from "../../components/ShowMore";
 import "../../design/review.css";
 import { TYPE_META, TYPE_ORDER } from "../../design/objectTypes";
 import { editWith, useWritable } from "../../editors/fields";
-import { nameOf, operationOf } from "../../model/describe";
+import { nameOf } from "../../model/describe";
 import { evidenceRefs } from "../../model/vocab";
 import type { Doc } from "../../model/edit";
 import { appHref, navigate } from "../../routing";
@@ -356,15 +356,6 @@ function ReviewCard({ app, card, current, writable, picked, editing, writing, op
   );
 }
 
-function Operation({ interaction }: { interaction: Interaction }) {
-  const { verb, target } = operationOf(interaction);
-  return (
-    <span className="review-operation">
-      <Method verb={verb} /> {target !== interaction.name && <span className="mono">{target}</span>}
-    </span>
-  );
-}
-
 /** Who recorded it. Confidence is shown where it is why the card is here. */
 function Source({ provenance: p, unsure }: { provenance?: Provenance; unsure?: number }) {
   if (!p) return null;
@@ -438,25 +429,6 @@ function Results({ app, card, interaction, writable, opened, actions }: Pick<Car
         );
       })}
     </ul>
-  );
-}
-
-/** Several exchanges of one fact: the first, and the others on request. */
-function Exchanges({ app, hashes }: { app: LoadedApp; hashes: string[] }) {
-  const [at, setAt] = useState(0);
-  return (
-    <div className="review-exchange">
-      {hashes.length > 1 && (
-        <div className="segmented" role="group" aria-label="Exchange">
-          {hashes.map((h, n) => (
-            <button key={h} className={n === at ? "on" : ""} aria-pressed={n === at} title={h} onClick={() => setAt(n)}>
-              {n + 1}
-            </button>
-          ))}
-        </div>
-      )}
-      <ExchangeView app={app} hash={hashes[at] ?? hashes[0]!} />
-    </div>
   );
 }
 

@@ -1,6 +1,7 @@
 // HTTP helpers shared by `wasms serve`'s folder and store APIs.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WasmsDocument } from "@wasms/core";
+import type { Decisions } from "@wasms/store";
 
 export class HttpError extends Error {
   constructor(
@@ -45,6 +46,15 @@ export function readChange(body: unknown): SavedChange {
   if (!Array.isArray(del) || del.some((id) => typeof id !== "string")) throw new HttpError(400, "Expected a list of ids.");
   if (base !== undefined && (typeof base !== "object" || !base || Array.isArray(base))) throw new HttpError(400, "Expected the base versions by id.");
   return { put, delete: del, ...(base !== undefined && { base: base as SavedChange["base"] }), ...(typeof message === "string" && { message }) };
+}
+
+/** What a person decided about a pending changeset, and the accepted documents they edited. */
+export function readDecisions({ decisions, edits = [] }: { decisions?: unknown; edits?: unknown }): { decisions: Decisions; edits: WasmsDocument[] } {
+  const isVerdict = (v: unknown) => v === "accept" || v === "reject";
+  const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && !!v && !Array.isArray(v);
+  if (!isMap(decisions) || !Object.values(decisions).every((v) => isVerdict(v) || (isMap(v) && Object.values(v).every(isVerdict)))) throw new HttpError(400, "Expected accept or reject, by document or by fact.");
+  if (!Array.isArray(edits) || !edits.every((e) => isMap(e) && typeof e.id === "string")) throw new HttpError(400, "Expected a list of edited documents.");
+  return { decisions: decisions as Decisions, edits: edits as WasmsDocument[] };
 }
 
 export function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) {

@@ -5,13 +5,13 @@ import { ObjectLink } from "../components/objects";
 import { objectOf } from "../model/describe";
 import { DISPOSITIONS, EFFECTS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, SAFETY, evidenceRefs } from "../model/vocab";
 import { FINDING_STATUS, manualProvenance, newObservation, setFindingKind, type Doc } from "../model/edit";
-import { useExplorer } from "../store/explorer";
+import { useExplorer, useScope } from "../store/explorer";
 import { openRecordTechnology } from "../dialogs/lazy";
 import { CriterionEditor } from "./CriterionEditor";
 import { RefListPicker, RefPicker } from "./RefPicker";
 import { InlineShape, ShapeEditor } from "./ShapeEditor";
 import { completeRule, patchOf, whoOf } from "./patch";
-import { CheckField, editWith, OpenSelectField, ProtocolField, Row, SelectField, setField, TagsField, TextField, useSchemaErrors } from "./fields";
+import { CheckField, OpenSelectField, ProtocolField, Row, SelectField, TagsField, TextField, useEdit, useSchemaErrors } from "./fields";
 import { DEFAULT_SOURCES, JsonText, ProvenanceEditor, ValueSourceEditor, VocabCombobox, sourceKind } from "./values";
 
 const IN = ["path", "query", "header", "cookie", "body"];
@@ -81,11 +81,12 @@ const move = <T,>(items: T[], from: number, to: number) => {
 export function ObjectForm({ id }: { id: string }) {
   const graph = useExplorer((s) => s.app?.graph);
   const errorsAt = useSchemaErrors(id);
+  const edit = useEdit();
   if (!graph) return null;
   const obj = objectOf(graph, id) as Doc | undefined;
   const type = typeOfId(id);
   if (!obj || !type) return null;
-  const set = (path: Array<string | number>, value: unknown, label?: string) => setField(id, path, value, label);
+  const set = (path: Array<string | number>, value: unknown, label?: string) => edit(label ?? `Edit ${path.join(".")}`, (s) => s.set(id, path, value));
   const str = (k: string) => obj[k] as string | undefined;
 
   return (
@@ -578,6 +579,8 @@ function InterfaceForm({ obj, set, errorsAt }: FormProps) {
 
 function ControlForm({ id, obj, set, errorsAt }: FormProps & { id: string }) {
   const applies = (obj.appliesTo as Doc | undefined) ?? {};
+  // A new document cannot be added to somebody else's proposal.
+  const proposed = !!useScope();
   return (
     <Section title="Control">
       <dl className="fields form">
@@ -586,7 +589,7 @@ function ControlForm({ id, obj, set, errorsAt }: FormProps & { id: string }) {
         </Row>
         <Row label="Technology">
           <RefPicker label="Technology" types={["technology"]} value={obj.technologyRef as string | undefined} onChange={(v) => set(["technologyRef"], v)} />
-          {!obj.technologyRef && (
+          {!obj.technologyRef && !proposed && (
             <button className="btn small" onClick={() => openRecordTechnology({ control: id })}>
               <Plus size={12} /> New Technology
             </button>
@@ -811,12 +814,13 @@ function EngagementForm({ obj, set, errorsAt }: FormProps) {
 function FindingForm({ id, obj, set, errorsAt }: FormProps & { id: string }) {
   const kind = (obj.kind === "vulnerability" ? "vulnerability" : "behavior") as "behavior" | "vulnerability";
   const stored = useExplorer((s) => s.app?.evidence ?? []);
+  const edit = useEdit();
   const evidence = (obj.evidence as string[] | undefined) ?? [];
   return (
     <Section title="Finding">
       <dl className="fields form">
         <Row label="Kind" errors={errorsAt?.("/kind")}>
-          <SelectField label="Kind" value={kind} options={["behavior", "vulnerability"]} onChange={(v) => v && editWith(`Make it a ${v}`, (s) => s.update(id, (f) => setFindingKind(f, v as typeof kind)))} />
+          <SelectField label="Kind" value={kind} options={["behavior", "vulnerability"]} onChange={(v) => v && edit(`Make it a ${v}`, (s) => s.update(id, (f) => setFindingKind(f, v as typeof kind)))} />
         </Row>
         <Row label="Status" errors={errorsAt?.("/status")}>
           <SelectField label="Status" value={obj.status as string} options={FINDING_STATUS[kind]} onChange={(v) => v && set(["status"], v, "Change status")} />
@@ -900,6 +904,7 @@ function WorkflowForm({ obj, set, errorsAt }: FormProps) {
 const SHAPE_ENVELOPE = ["$schema", "id", "applicationRef", "name", "slug", "description", "semantic", "tracking", "encodings", "examples", "hints", "provenance", "tags", "group", "extensions"];
 
 function StandaloneShape({ obj, id }: { obj: Doc; id: string }) {
+  const edit = useEdit();
   const inline = Object.fromEntries(Object.entries(obj).filter(([k]) => !SHAPE_ENVELOPE.includes(k) || k === "description"));
   return (
     <Section title={`Shape · ${String(obj.kind ?? "")}`}>
@@ -908,7 +913,7 @@ function StandaloneShape({ obj, id }: { obj: Doc; id: string }) {
         objectId={id}
         path={[]}
         onChange={(next) => {
-          editWith("Edit Shape", (set) =>
+          edit("Edit Shape", (set) =>
             set.update(id, (doc) => {
               for (const k of Object.keys(doc)) if (!SHAPE_ENVELOPE.includes(k)) delete doc[k];
               Object.assign(doc, next);

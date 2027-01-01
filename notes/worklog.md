@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Changes: a changeset is summarised in the model's terms, and a person can accept, reject or edit single documents and Observations in it (The-Orchestrator issue 80). | (this commit) |
 | 2027-01-01 | A rule of `intendedAccess` can carry `provenance`: schema and type, `WASMS-L103` on an inferred rule, the store's write and review rules for a rule's own provenance, `propose_changes` marking the rules it adds, and the explorer showing it (ADR 0034 amendment). | (this commit) |
 | 2027-01-01 | Importers write `operation` where a path parameter has an Entity: read, update and delete of an instance, read and create in its collection; never over one that is there (`inferOperation`, ADR 0035 amendment). No import snapshot changed, because no importer writes an `entityRef`. | (this commit) |
 | 2027-01-01 | Explorer forms for the members of ADRs 0033 to 0037: Operation, Direction and Triggered by, Intended access, a parameter's Default, an Interface's Transport, `x-` locations and Shape Kinds; a **What it does** column and an outbound tag in Surface; intended access and contradictions in the Matrix, with `accessMismatches`. | (this commit) |

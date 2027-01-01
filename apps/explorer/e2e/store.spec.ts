@@ -164,6 +164,8 @@ test("the review queue lists pending changesets with diffs, and rejects one", as
   const detail = view.getByRole("article", { name: `Changeset ${scan}` });
   await expect(detail).toContainText("Scan write-back");
   await expect(detail).toContainText("http-engine");
+  await expect(detail.locator(".change-lines ins")).toHaveText("Seen by the scanner");
+  await detail.getByRole("button", { name: "JSON" }).click();
   await expect(detail.locator(".diff-line.diff-add")).toContainText("Seen by the scanner");
   // The login Interaction was saved and reverted since this was queued, so accepting overwrites nothing.
   const conflict = detail.locator(".tag", { hasText: "conflict" });
@@ -173,7 +175,7 @@ test("the review queue lists pending changesets with diffs, and rejects one", as
     await s.apply("simple-spa", { put: [{ ...login, description: "Signs in by hand" }] }, { source: "manual", actor: "someone", message: "Reword the description" });
   });
   await expect(conflict).toBeVisible();
-  await detail.getByRole("button", { name: "Reject" }).click();
+  await detail.getByRole("button", { name: "Reject all" }).click();
   await expect(view.locator("tbody tr")).toHaveCount(1);
   await expect(changes.locator(".tab-count")).toHaveText("1");
   expect((await withStore((s) => s.listChangesets("simple-spa"))).find((c) => c.id === scan)?.status).toBe("rejected");
@@ -184,7 +186,7 @@ test("accepting a changeset over later changes shows the conflict and can be for
   await view.locator(`tr[data-changeset="${llm}"]`).click();
   const detail = view.getByRole("article", { name: `Changeset ${llm}` });
   await expect(detail).toContainText("Suggest a clearer name");
-  await detail.getByRole("button", { name: "Accept", exact: true }).click();
+  await detail.getByRole("button", { name: "Accept all" }).click();
   const note = detail.getByRole("alert");
   await expect(note).toContainText("changed since this changeset was made");
   await expect(note).toContainText("revision 1 → 4");
@@ -206,13 +208,11 @@ test("a pending HAR import is reviewed and accepted, bringing its Interactions i
   await expect(view.locator("tbody tr")).toContainText("import");
   const detail = view.locator(".changeset-detail");
   await expect(detail).toContainText("wasms import har");
-  await expect(detail.locator(".change-item")).not.toHaveCount(0);
-  await expect(detail.locator(".tag.change-added").first()).toBeVisible();
-  // With many documents, a diff is worked out when its document is opened.
-  await expect(detail.locator(".json-diff")).toHaveCount(0);
-  await detail.locator(".change-item summary .tag").first().click();
-  await expect(detail.locator(".json-diff")).toHaveCount(1);
-  await detail.getByRole("button", { name: "Accept", exact: true }).click();
+  // What the import does, in one line per type, and then a line for each Interaction with who got what.
+  await expect(detail.getByLabel("Summary")).toContainText("32 Interactions");
+  await expect(detail.getByLabel("Summary")).not.toContainText("sha256");
+  await expect(detail.getByRole("list", { name: "Interactions" }).locator("> li")).toHaveCount(32);
+  await detail.getByRole("button", { name: "Accept all" }).click();
   await expect(page.locator(".statusbar")).toContainText("32 interactions");
   await expect(view.getByText("Nothing is waiting for review.")).toBeVisible();
 });
@@ -277,4 +277,72 @@ test("a save over another program's change asks first, and can take the other ve
   await expect(saveButton()).toHaveText("Saved");
   await expect(pane("inspector")).toContainText("Written meanwhile");
   expect(await withStore(async (s) => (await s.getDocument("simple-spa", LOGIN))!.document)).toEqual(theirs);
+});
+
+test("a person accepts 28 of 30 proposed objects, changes one and rejects one, in one view (issue 80)", async () => {
+  const entity = (n: number) => `ent_01M8QEDC0S00000000000000${String(n).padStart(2, "0")}`;
+  const proposed = await withStore(async (s) => {
+    const docs = (await (s as unknown as { listDocuments(slug: string): Promise<Array<{ document: Doc }>> }).listDocuments("simple-spa")).map((d) => d.document);
+    const shape = docs.find((d) => d.id.startsWith("shp_"))! as Doc & { applicationRef: string };
+    const provenance = { origin: "inferred", verified: false, confidence: 0.6, source: "llm" };
+    const put = Array.from({ length: 30 }, (_, n) => ({ $schema: (shape as unknown as { $schema: string }).$schema, id: entity(n + 1).replace("ent_", "shp_"), applicationRef: shape.applicationRef, name: `Shape ${n + 1}`, kind: "string", provenance }));
+    return (await s.apply("simple-spa", { put: put as Doc[] }, { source: "llm", actor: "model", message: "Propose 30 Shapes" }, { pending: true })).changeset!.id;
+  });
+  await page.goto(at(`#/app/simple-spa/changes/${proposed}?status=pending`));
+  const detail = page.getByRole("article", { name: `Changeset ${proposed}` });
+  await expect(detail.getByLabel("Summary")).toContainText("30 Shapes");
+  // One line until it is opened.
+  await expect(detail.getByRole("list", { name: "Shapes" })).toHaveCount(0);
+  await detail.getByRole("button", { name: "Open Shapes" }).click();
+  await expect(detail.getByRole("list", { name: "Shapes" }).locator("> li")).toHaveCount(30);
+
+  // By keyboard: reject the second, and go back over a mark made by mistake.
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  const row = (name: string) => detail.locator("li[data-doc]", { has: page.getByRole("button", { name: `Accept ${name}`, exact: true }) });
+  await expect(row("Shape 2").locator(".change-row")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("r");
+  await expect(detail.getByRole("button", { name: "Reject Shape 2", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(row("Shape 3").locator(".change-row")).toHaveAttribute("aria-current", "true");
+
+  // Edit another before accepting it. Nothing is written, and the edit survives a reload of the page.
+  await row("Shape 7").getByRole("button", { name: "Open Shape 7", exact: true }).click();
+  await row("Shape 7").getByRole("button", { name: "Edit", exact: true }).click();
+  await detail.locator(".object-form").getByLabel("Name", { exact: true }).fill("Order id");
+  await detail.locator(".object-form").getByLabel("Name", { exact: true }).press("Enter");
+  await expect(detail.getByRole("status")).toHaveText("1 accepted, 1 rejected, 28 undecided");
+  await expect(saveButton()).toHaveText(/Saved/);
+  await page.reload();
+  await expect(detail.getByRole("status")).toHaveText("1 accepted, 1 rejected, 28 undecided");
+
+  await detail.getByRole("button", { name: "Accept the rest" }).click();
+  await expect(page.locator(".statusbar")).toContainText("Accepted 29 (1 with your edits), rejected 1");
+  await expect(detail.locator(".tag.status-applied")).toBeVisible();
+  await expect(page.locator(`tr[data-changeset="${proposed}"]`)).toHaveCount(0);
+  const [names, log] = await withStore(async (s) => [await Promise.all([1, 2, 7].map(async (n) => (await s.getDocument("simple-spa", entity(n).replace("ent_", "shp_")))?.document.name)), (await s.listChangesets("simple-spa")).slice(0, 3)] as const);
+  expect(names).toEqual(["Shape 1", undefined, "Order id"]);
+  expect(log.map((c) => `${c.source} ${c.status}`).sort()).toEqual(["explorer applied", "llm applied", "llm rejected"]);
+});
+
+test("one Observation is decided about alone, and the rest goes on waiting", async () => {
+  interface Seen extends Doc {
+    observations: Array<Doc & { disposition?: string }>;
+  }
+  const [id, first, second] = await withStore(async (s) => {
+    const login = (await s.getDocument("simple-spa", LOGIN))!.document as Seen;
+    const observations = login.observations.map((o, n) => (n < 2 ? { ...o, disposition: n ? "error" : "blocked" } : o));
+    const provenance = { ...login.provenance, verified: false };
+    return [(await s.apply("simple-spa", { put: [{ ...login, observations, provenance } as Doc] }, { source: "scan", message: "Two results" }, { pending: true })).changeset!.id, observations[0]!.id, observations[1]!.id];
+  });
+  await page.goto(at(`#/app/simple-spa/changes/${id}?status=pending`));
+  const detail = page.getByRole("article", { name: `Changeset ${id}` });
+  const results = detail.locator(".change-results > li");
+  await expect(results.filter({ hasText: "blocked" }).locator(".change-lines")).toContainText("Disposition");
+  await results.filter({ hasText: "blocked" }).getByRole("button", { name: /^Accept / }).click();
+  await detail.getByRole("button", { name: "Apply 1 decision" }).click();
+  await expect(page.locator(".statusbar")).toContainText("Accepted 1, 1 still waiting");
+  await expect(results.filter({ hasText: "blocked" })).toHaveCount(0);
+  await expect(results.filter({ hasText: "error" })).toHaveCount(1);
+  const now = (await withStore((s) => s.getDocument("simple-spa", LOGIN)))!.document as Seen;
+  expect([first, second].map((o) => now.observations.find((x) => x.id === o)!.disposition)).toEqual(["blocked", expect.not.stringMatching("error")]);
 });

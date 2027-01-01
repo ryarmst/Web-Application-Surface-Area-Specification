@@ -174,6 +174,21 @@ describe("wasms serve --store", () => {
     expect((await call("/api/store/apps/oauth-flow/changesets?status=pending")).json()).toEqual([]);
   });
 
+  it("decides about parts of a pending changeset, with an edit as the person's", async () => {
+    const other = await SqliteStore.open(storeDir);
+    const role = ofType((await other.listDocuments("oauth-flow")).map((d) => d.document), "role");
+    const fresh = ["A", "B"].map((c) => ({ ...role, id: `${role.id.slice(0, -1)}${c}`, name: `Role ${c}`, provenance: { origin: "inferred", verified: false, confidence: 0.5, source: "llm" } })) as [typeof role, typeof role];
+    const pending = (await other.apply("oauth-flow", { put: fresh }, { source: "llm" }, { pending: true })).changeset!;
+    await other.close();
+    expect((await call(`/api/store/apps/oauth-flow/changesets/${pending.id}`)).json().changes).toMatchObject(fresh.map((d) => ({ id: d.id, facts: [d.id] })));
+    const decide = (body: unknown) => call(`/api/store/apps/oauth-flow/changesets/${pending.id}/decide`, { method: "POST", body });
+    for (const body of [{}, { decisions: { [fresh[0].id]: "maybe" } }, { decisions: {}, edits: [{}] }]) expect((await decide(body)).status).toBe(400);
+    expect((await decide({ decisions: { [role.id]: "accept" } })).status).toBe(422);
+    const result = (await decide({ decisions: { [fresh[0].id]: "accept" }, edits: [{ ...fresh[0], name: "Support" }] })).json();
+    expect(result).toMatchObject({ changeset: { source: "llm", status: "applied" }, edited: { source: "explorer", tool: "wasms serve" }, waiting: { id: pending.id, counts: { put: 1 } }, conflicts: [] });
+    expect((await documents("oauth-flow")).find((d) => d.id === fresh[0].id)).toMatchObject({ name: "Support" });
+  });
+
   it("reports writes by other programs, but not its own", async () => {
     const events: string[] = [];
     const req = request({ host: "127.0.0.1", port: server.port, path: "/api/store/apps/oauth-flow/events", headers: { Host: `127.0.0.1:${server.port}`, Cookie: cookie() } }, (res) => {

@@ -72,6 +72,8 @@ export interface ChangeDetail {
   revision?: number;
   /** The document's revision when the change was made. */
   baseRevision: number;
+  /** The facts it changes: the document itself, Observations in it, or both. Each can be accepted alone. */
+  facts: string[];
   /** Absent for a delete. */
   document?: WasmsDocument;
   path?: string;
@@ -110,6 +112,19 @@ export interface ConflictInfo {
 export interface ChangesetResult {
   changeset?: ChangesetInfo;
   conflicts: ConflictInfo[];
+  /** What the user changed in what they accepted, as a changeset of their own. */
+  edited?: ChangesetInfo;
+  rejected?: ChangesetInfo;
+  /** What was not decided about, under the id the changeset had. */
+  waiting?: ChangesetInfo;
+}
+
+export type Verdict = "accept" | "reject";
+
+/** Decisions about parts of a waiting changeset, by document and fact, and the accepted documents as the user wants them. */
+export interface Decision {
+  decisions: Record<string, Record<string, Verdict>>;
+  edits: WasmsDocument[];
 }
 
 /** What a save writes, and the versions its edits started from (null: absent), so that newer ones are not overwritten. */
@@ -172,6 +187,7 @@ export interface WorkspaceBackend {
   getChangeset?(slug: string, id: string): Promise<{ changeset: ChangesetInfo; changes: ChangeDetail[] }>;
   acceptChangeset?(slug: string, id: string, force?: boolean): Promise<ChangesetResult>;
   rejectChangeset?(slug: string, id: string): Promise<ChangesetResult>;
+  decideChangeset?(slug: string, id: string, decision: Decision, force?: boolean): Promise<ChangesetResult>;
   revertChangeset?(slug: string, id: string, force?: boolean): Promise<ChangesetResult>;
 }
 
