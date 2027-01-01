@@ -79,6 +79,58 @@ describe("provenance write rules", () => {
     expect(checkWriteRules("llm", base, changed).map((v) => v.id)).toEqual(["obs_01M8QEDC150000000000000015"]);
   });
 
+  it("holds the provenance of a rule of intended access to the same rules (ADR 0034, amendment)", async () => {
+    const base = {
+      $schema: "https://wasms.dev/schemas/0.6/core/interaction.json",
+      id: LOGIN,
+      interfaceRef: "ifc_01M8QEDC040000000000000004",
+      name: "Log in",
+      protocol: "rest",
+      representation: { method: "POST", path: "/auth/login" },
+      provenance: prov(false),
+    } as unknown as Interaction;
+    const rule = (access: "allowed" | "denied", provenance?: Provenance, who: object = { anyone: true }) => ({ who, access, ...(provenance && { provenance }) }) as NonNullable<Interaction["intendedAccess"]>[number];
+    const withRules = (...rules: ReturnType<typeof rule>[]) => ({ ...base, intendedAccess: rules }) as Interaction;
+    const messages = (source: ChangeSource, before: Interaction | undefined, after: Interaction) => checkWriteRules(source, before, after).map((v) => `${v.path}: ${v.message}`);
+
+    // A language model writes a rule as its own: inferred or documented, unverified. A rule without provenance is the Interaction's.
+    expect(checkWriteRules("llm", base, withRules(rule("denied"), rule("allowed", prov(false), { authenticated: true }), rule("denied", prov(false, { origin: "documented", source: "docs/api.md" }))))).toEqual([]);
+    // Not as verified, as a person's, as corroborated or as accepted. A question is allowed.
+    expect(messages("llm", base, withRules(rule("denied", prov(true))))).toEqual([expect.stringMatching(/^\/intendedAccess\/0: .*verified; set its provenance.verified to false/)]);
+    expect(messages("llm", undefined, withRules(rule("denied"), rule("allowed", prov(false, { origin: "manual" }))))).toEqual([expect.stringMatching(/^\/intendedAccess\/1: .*as entered by a person/)]);
+    expect(messages("llm", base, withRules(rule("denied", prov(false, { corroboratedBy: [{ origin: "documented", source: "spec" }] }))))).toEqual([expect.stringMatching(/corroborates this rule/)]);
+    expect(messages("llm", base, withRules(rule("denied", prov(false, { review: { state: "accepted" } }))))).toEqual([expect.stringMatching(/accepted; only a person/)]);
+    expect(messages("llm", base, withRules(rule("denied", prov(false, { review: { state: "question", note: "Is the home page public?" } }))))).toEqual([]);
+    // A person's rule that the write leaves alone is not the model's, wherever it is in the list.
+    const mine = rule("allowed", prov(true, { origin: "manual", source: "wasms-explorer" }), { authenticated: true });
+    expect(checkWriteRules("llm", withRules(mine), withRules(rule("denied", prov(false)), mine))).toEqual([]);
+    // A scan may not create a verified rule either.
+    expect(messages("scan", base, withRules(rule("denied", prov(true))))).toEqual([expect.stringMatching(/a scan writes this rule/)]);
+    expect(messages("import", base, withRules(rule("denied", prov(true))))).toEqual([]);
+
+    // Changing or removing a rule that is verified, or that a person wrote or accepted, holds the Interaction. Adding beside it does not.
+    const held = (reason: string) => ({ held: [{ id: LOGIN, doc: LOGIN, reason }], free: [] });
+    const free = { held: [], free: [LOGIN] };
+    expect(reviewOf(withRules(mine), withRules(mine, rule("denied", prov(false))), () => false)).toEqual(free);
+    expect(reviewOf(withRules(mine), withRules({ ...mine, access: "denied" }), () => false)).toEqual(held("verified"));
+    expect(reviewOf(withRules(mine), base, () => false)).toEqual(held("verified"));
+    expect(reviewOf(withRules(rule("denied", prov(false, { origin: "manual" }))), withRules(rule("allowed", prov(false))), () => false)).toEqual(held("manual"));
+    expect(reviewOf(withRules(rule("denied", prov(false, { review: { state: "accepted" } }))), base, () => false)).toEqual(held("accepted"));
+    expect(reviewOf(withRules(mine), undefined, () => false)).toEqual({ held: [{ id: LOGIN, doc: LOGIN, reason: "verified" }], free: [] });
+    // A model's own rule, and a rule without provenance on a model's Interaction, change freely.
+    expect(reviewOf(withRules(rule("denied", prov(false))), withRules(rule("allowed", prov(false))), () => false)).toEqual(free);
+    expect(reviewOf(withRules(rule("denied")), base, () => false)).toEqual(free);
+
+    // Through the store: the change to a person's rule waits, and the model's own rule is applied.
+    await write("import", withRules(mine));
+    expect((await write("llm", withRules(mine, rule("denied", prov(false))))).changeset?.status).toBe("applied");
+    await refused(write("llm", withRules(mine, rule("denied", prov(true)))));
+    // A model that changes a person's rule makes it its own, and a person decides.
+    await refused(write("llm", withRules({ ...mine, access: "denied" }, rule("denied", prov(false)))));
+    expect((await write("llm", withRules(rule("denied", prov(false), { authenticated: true }), rule("denied", prov(false))))).changeset?.status).toBe("pending");
+    expect(((await store.getDocument("rules", LOGIN))!.document as Interaction).intendedAccess).toEqual([mine, rule("denied", prov(false))]);
+  });
+
   it("a scan may verify facts recorded before it, not facts it creates", async () => {
     await write("import", shape(S1, false));
     await write("scan", shape(S1, true));

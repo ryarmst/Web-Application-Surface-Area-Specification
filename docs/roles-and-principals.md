@@ -104,6 +104,9 @@ An Observation records what a State got. An Interaction can also say what each R
 | `objects` | `own` or `any` (default). For an allowed rule on an Interaction that addresses one Entity instance: `own` means only instances the acting Principal owns. |
 | `basis` | `stated`: the application's owner or documentation says so. `assumed` (default): you concluded it. |
 | `note` | Free text, such as where a stated rule comes from. |
+| `provenance` | Optional. Who wrote the rule and whether it is verified, when that differs from the Interaction's [provenance](identifiers.md#provenance-how-much-should-we-trust-this): a person (`manual`), the application's documentation (`documented`, with the document as `source`) or a tool (`inferred`). Without it, the Interaction's provenance covers the rule. |
+
+`basis` says what the rule rests on, and `provenance` says who recorded it. A language model that reads the API documentation writes `"basis": "stated"` with origin `documented`. One that concludes a rule from names writes `"basis": "assumed"` with origin `inferred`, and `WASMS-L103` reports the rule until a person verifies it. The rules decide the same with or without provenance.
 
 How the rules decide for a State:
 

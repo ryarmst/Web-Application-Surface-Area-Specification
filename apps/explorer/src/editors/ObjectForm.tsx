@@ -291,6 +291,9 @@ const WHO = [
   { value: "authenticated", label: "Signed in" },
 ];
 
+/** Who wrote a rule, when it says so: "Written by: inferred · llm · unverified". It is edited as JSON. */
+const ruleProvenance = (p: Doc) => `Written by: ${[p.origin, p.source, p.verified === true ? "verified" : "unverified"].filter(Boolean).join(" · ")}`;
+
 /** Who should be able to use an Interaction (ADR 0034). A rule that names no Role yet stays here, out of the model. */
 function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChange(next: Doc[]): void; errors: SchemaError[] }) {
   const list = useDrafts(rules, completeRule, onChange);
@@ -335,6 +338,7 @@ function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChan
                 />
               </div>
               <TextField label={`${n} note`} placeholder="Note, e.g. where it is stated" value={rule.note as string | undefined} onCommit={(v) => update(patchOf(rule, "note", v.trim()))} />
+              {!!rule.provenance && <small className="muted">{ruleProvenance(rule.provenance as Doc)}</small>}
               {!completeRule(rule) && <span className="muted">Not saved until it names a Role.</span>}
             </div>
           );

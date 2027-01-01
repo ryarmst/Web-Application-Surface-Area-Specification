@@ -1525,6 +1525,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
       },
       "note": {
        "type": "string"
+      },
+      "provenance": {
+       "$ref": "../meta/provenance.json",
+       "description": "Who wrote this rule and whether it is verified, when that differs from the Interaction's provenance: a person, the application's documentation (origin documented) or a tool (origin inferred)."
       }
      },
      "required": [

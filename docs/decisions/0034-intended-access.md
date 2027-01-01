@@ -1,6 +1,6 @@
 # ADR 0034: Intended access is part of the model
 
-- Status: Accepted
+- Status: Accepted. Amended 2027-01-01: a rule can have provenance of its own.
 - Date: 2027-01-01
 - Builds on: [ADR 0001](0001-workflows-and-roles.md) (Roles), [ADR 0007](0007-responses-and-dispositions.md) (dispositions), [ADR 0018](0018-findings.md) (Findings)
 
@@ -52,7 +52,7 @@ A State is anonymous when it has neither a Principal nor Roles. Only `anyone` ru
 - An authorization flaw can be computed from a model alone, and each result says whether the intention was stated or assumed.
 - A tool that plans authorization tests can read which States should be refused, and no longer needs a judgement of its own.
 - `Role.entitlements` stays as documentation. Nothing reads it.
-- A rule has no provenance of its own. `basis` and `note` say where it comes from, and the Interaction's provenance covers the rest.
+- A rule had no provenance of its own at first. `basis` and `note` say where it comes from, and the Interaction's provenance covered the rest. The [amendment](#amendment-2027-01-01-a-rule-can-have-provenance-of-its-own) adds it.
 - Contexts are not part of a rule. An intention that depends on a tenant or a feature flag cannot be stated yet.
 - `WASMS-A003`, `WASMS-A004` and `WASMS-A005` stay. They work without `intendedAccess`, and a model with rules gets both kinds of result.
 
@@ -63,3 +63,29 @@ A State is anonymous when it has neither a Principal nor Roles. Only `anyone` ru
 - **Structured `entitlements`.** It would change what an existing member means.
 - **An expected disposition on each cell of the matrix**, per State. States are test sessions; the intention is about Roles. A new test account would need new rules.
 - **Deny by default for unlisted Roles.** A model with one rule would then report every other access as a flaw. "Not stated" is the safer reading, and `{ "who": { "anyone": true }, "access": "denied" }` says deny by default in one line.
+
+## Amendment (2027-01-01): a rule can have provenance of its own
+
+An Interaction's rules often come from another source than the Interaction. An importer records the Interaction from traffic, a person adds one rule from the API documentation, and a language model proposes two more. With one provenance for all of them, a rule that a model guessed looked like the work of whoever wrote the Interaction, and a reviewer could not tell which rules still need a look.
+
+**A rule can carry `provenance`,** the same object that documents and Observations carry (`schemas/meta/provenance.json`):
+
+```json
+{ "who": { "anyone": true }, "access": "denied", "provenance": { "origin": "inferred", "verified": false, "confidence": 0.5, "source": "llm" } }
+```
+
+- It is optional. Without it, the Interaction's provenance covers the rule, as before.
+- `basis` and `provenance` answer different questions. `basis` says what the rule rests on: the owner's statement, or the modeller's conclusion. `provenance` says who recorded it and whether a person has verified it.
+- It changes nothing about how the rules decide. `intendedAccess` and `accessMismatches` do not read it.
+- A rule has no id, so it stays part of its Interaction and is no fact of its own in the store ([ADR 0030](0030-review-rule.md)).
+
+**The rules for provenance apply to it.**
+
+- `WASMS-L103` reports a rule with origin `inferred` that is not verified, as for a document. `WASMS-L206` does not apply: a rule is a statement and has no evidence.
+- A write with source `llm` may not record a rule as verified, as a person's (origin `manual`), as corroborated or as accepted. A scan may not create a verified rule. The store refuses such a write.
+- A language model's change to, or removal of, a rule that is verified or that a person wrote or accepted waits for review. The Interaction is what waits, because the rule is part of it. Adding a rule beside it does not wait.
+- `propose_changes` of `wasms mcp` gives a rule that it adds to an existing Interaction the provenance `inferred`, unverified, source `llm`, unless the rule names one. A rule created together with its Interaction needs none: the Interaction's is the model's.
+
+**Consequences.** Existing models are unchanged. The explorer shows a rule's provenance under the rule and keeps it through edits; it is changed in the JSON editor. A person who edits a model's rule in the explorer does not change the rule's provenance, and the store counts the Interaction as edited by a person from then on, as for any explorer edit. A review status on a rule (`provenance.review`) is stored and not acted on, except that a model cannot set `accepted` or `rework`.
+
+**Alternative considered:** rules as facts of their own in the store, each held or applied by itself. A rule would need an id, and the review queue, history and merging work by id. The Interaction as the unit that waits is coarser and needs none of that.

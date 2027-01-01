@@ -95,7 +95,7 @@ When `render_request` is not told which Observation to use, it takes one that wa
 ```
 
 - **`create`** leaves out `id`, `$schema`, `applicationRef` and `provenance`; the server fills them in. Provenance becomes origin `inferred`, `verified: false`, confidence 0.5 and source `llm`, except for members the change gives. `new:…` names an object that other changes in the call refer to, in any order.
-- **`edit`** sets and removes values by JSON Pointer and leaves the rest as it is. An Observation is edited by its own id.
+- **`edit`** sets and removes values by JSON Pointer and leaves the rest as it is. An Observation is edited by its own id. A rule that an edit adds to `intendedAccess` gets the same provenance of its own, unless it gives one, such as origin `documented` with the document as `source`.
 - **`delete`** removes a document or an Observation.
 - **`dryRun`** checks and reports without writing.
 

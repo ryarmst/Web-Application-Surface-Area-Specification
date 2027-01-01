@@ -340,6 +340,8 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
     provenanceChecks(base.provenance, "/provenance", !evidenced);
     if (docType === "interaction") {
       ((doc as Interaction).observations ?? []).forEach((o, oi) => provenanceChecks(o.provenance, `/observations/${oi}/provenance`, true));
+      // A rule of intended access can have provenance of its own (ADR 0034, amendment). It is a statement, so it needs no evidence.
+      ((doc as Interaction).intendedAccess ?? []).forEach((r, ri) => provenanceChecks(r?.provenance, `/intendedAccess/${ri}/provenance`, false));
     }
   }
 

@@ -180,6 +180,28 @@ describe("propose_changes", () => {
     expect(after.observations!.some((o) => o.id === second!.id)).toBe(false);
   });
 
+  it("gives a rule of intended access that it adds provenance of its own, and a person's rule waits (ADR 0034, amendment)", async () => {
+    const PROFILE = "int_01M8QEDC0T000000000000000T";
+    await unverify(PROFILE);
+    const mine = { who: { authenticated: true }, access: "allowed", provenance: { origin: "manual", verified: false, confidence: 1, source: "wasms-explorer" } };
+    await store.apply("simple-spa", { put: [{ ...(await doc(PROFILE)), intendedAccess: [mine] } as unknown as WasmsDocument] }, { source: "import" });
+    const { propose } = await connect();
+    const llm = { origin: "inferred", verified: false, confidence: 0.5, source: "llm" };
+    const documented = { origin: "documented", verified: false, confidence: 0.8, source: "docs/api.md" };
+    // Added beside it: applied, and marked as the model's unless it says where it is from.
+    const r = await propose([{ action: "edit", id: PROFILE, set: [{ path: "/intendedAccess/-", value: { who: { anyone: true }, access: "denied" } }, { path: "/intendedAccess/-", value: { who: { roleRef: "rol_01M8QEDC070000000000000007" }, access: "allowed", basis: "stated", provenance: documented } }] }]);
+    expect(r.text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess).toEqual([mine, { who: { anyone: true }, access: "denied", provenance: llm }, { who: { roleRef: "rol_01M8QEDC070000000000000007" }, access: "allowed", basis: "stated", provenance: documented }]);
+    expect(lintGraph(new Graph((await store.listDocuments("simple-spa")).map((d) => d.document))).filter((f) => f.rule === "WASMS-L103" && f.id === PROFILE).map((f) => f.path)).toEqual(["/intendedAccess/1/provenance"]);
+    // Its own rule changes at once. The person's rule does not.
+    expect((await propose([{ action: "edit", id: PROFILE, set: [{ path: "/intendedAccess/1/access", value: "allowed" }] }])).text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess![1]).toEqual({ who: { anyone: true }, access: "allowed", provenance: llm });
+    const held = await propose([{ action: "edit", id: PROFILE, remove: ["/intendedAccess/0"] }]);
+    expect(held.text).toMatch(/wait/i);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess).toHaveLength(3);
+    expect((await latest()).status).toBe("pending");
+  });
+
   it("takes the README's example, whose edit has to wait", async () => {
     const { propose } = await connect();
     const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");

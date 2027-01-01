@@ -73,6 +73,7 @@ describe("forms for the 1.0 members", () => {
     expect((screen.getByLabelText("Method") as HTMLInputElement).value).toBe("QUERY");
     expect((screen.getByLabelText("Rule 1 who") as HTMLSelectElement).value).toBe("role");
     expect((screen.getByLabelText("Rule 3 who") as HTMLSelectElement).value).toBe("anyone");
+    expect(screen.getAllByText("Written by: inferred · llm:test · unverified")).toHaveLength(3);
     // A default the form has no fields for is shown as it is.
     expect((screen.getByLabelText("Parameter 1 default") as HTMLSelectElement).value).toBe("computed");
     expect(screen.getByText('{"fn":"extract","args":{"from":"x"}}')).toBeTruthy();

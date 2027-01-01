@@ -96,7 +96,8 @@ const text = (v: unknown) => canonicalJson(v);
 /**
  * Fills in what the write rules need: a new Observation gets provenance of its own, a changed
  * fact stops being verified, and an unchanged Observation keeps what it inherited although its
- * Interaction's provenance changed.
+ * Interaction's provenance changed. A rule of intended access that the write adds to an existing
+ * Interaction gets provenance of its own too, so that it does not pass for the Interaction's author's.
  */
 export function settleProvenance(before: WasmsDocument | undefined, after: Obj): void {
   const observations = (doc: unknown) => ((doc as Partial<Interaction> | undefined)?.observations ?? []) as Observation[];
@@ -126,6 +127,10 @@ export function settleProvenance(before: WasmsDocument | undefined, after: Obj):
     if (changed && inherited.verified) o.provenance = { ...(was.provenance ?? inherited), verified: false };
     else if (!was.provenance && text(inherited) !== text(holds(undefined, now))) o.provenance = inherited;
   }
+  // A rule is known again by what it says. One that says something new and names no provenance is the model's.
+  const says = (rule: unknown) => text({ ...(rule as Obj), provenance: undefined });
+  const had = new Set(((before as Partial<Interaction>).intendedAccess ?? []).map(says));
+  if (Array.isArray(after.intendedAccess)) for (const rule of (after.intendedAccess as Obj[]).filter(isObj)) if (rule.provenance === undefined && !had.has(says(rule))) rule.provenance = modelProvenance(undefined);
 }
 
 interface Draft {

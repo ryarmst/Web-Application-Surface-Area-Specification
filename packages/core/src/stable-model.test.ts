@@ -162,6 +162,23 @@ describe("intended access (ADR 0034)", () => {
     expect(await run(model({ intendedAccess: rules, observations: [observation(1, IDS.adminState, { ...denied, inputs: [{ parameter: "orderId", literal: 1001 }] })] }), "WASMS-A018")).toEqual([id("obs", 1)]);
   });
 
+  it("a rule can say who wrote it, and an inferred one counts as unverified (ADR 0034, amendment)", async () => {
+    const provenance = { origin: "inferred", verified: false, confidence: 0.5, source: "llm" };
+    const documented = { origin: "documented", verified: false, confidence: 0.9, source: "docs/api.md" };
+    const rules = [role(IDS.user, "allowed", { provenance }), role(IDS.admin, "allowed", { provenance: documented }), { who: { anyone: true }, access: "denied" }];
+    expect(schemaErrors(model({ intendedAccess: rules }))).toEqual([]);
+    expect(schemaErrors(model({ intendedAccess: [role(IDS.user, "allowed", { provenance: { origin: "guessed", verified: false, confidence: 1 } })] }))).not.toEqual([]);
+    expect(schemaErrors(model({ intendedAccess: [role(IDS.user, "allowed", { provenance: { origin: "inferred" } })] }))).not.toEqual([]);
+    // Like an inferred document or Observation, an inferred rule is reported until somebody verifies it.
+    expect(lint(model({ intendedAccess: rules }), "WASMS-L103")).toEqual(["WASMS-L103 /intendedAccess/0/provenance"]);
+    expect(lint(model({ intendedAccess: [role(IDS.user, "allowed", { provenance: { ...provenance, verified: true } })] }), "WASMS-L103")).toEqual([]);
+    // A rule is a statement, so it needs no evidence, and its provenance changes nothing about what it decides.
+    expect(lint(model({ intendedAccess: [role(IDS.user, "allowed", { provenance: { origin: "observed", verified: false, confidence: 0.7 } })] }), "WASMS-L206")).toEqual([]);
+    const { intendedAccess } = await import("./access.js");
+    const state = { principalRef: undefined, roleRefs: [IDS.user] };
+    expect(intendedAccess({ intendedAccess: rules as never }, state)).toEqual(intendedAccess({ intendedAccess: rules.map(({ provenance: _p, ...r }: Record<string, unknown>) => r) as never }, state));
+  });
+
   it("checks the rules themselves (WASMS-L002, WASMS-L109)", () => {
     const missing = id("rol", 9);
     expect(lint(model({ intendedAccess: [role(missing, "allowed")] }), "WASMS-L002")).toEqual(["WASMS-L002 /intendedAccess/0/who/roleRef"]);

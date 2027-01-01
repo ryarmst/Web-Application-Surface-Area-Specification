@@ -61,7 +61,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | --- | --- | --- |
 | WASMS-L101 | Missing description | A top-level document has no `description`. |
 | WASMS-L102 | Term not in registry | A vocabulary field (`semantic`, `standardFlow`, Finding `code`, Control `type`, AuthScheme `type`, credential `type`, Context `dimension`, client-trait/sink `type`, Technology `product` and `category`, computed `fn`, or `encodings`) uses an unregistered term. Terms prefixed with `x-` are never reported; matching aliases suggest the canonical term. |
-| WASMS-L103 | Inferred assertion not verified | `provenance.origin` is `"inferred"` and `verified` is `false` (for example, an LLM suggestion awaiting confirmation), on a document or on an Observation that gives its own `provenance`. |
+| WASMS-L103 | Inferred assertion not verified | `provenance.origin` is `"inferred"` and `verified` is `false` (for example, an LLM suggestion awaiting confirmation), on a document, on an Observation that gives its own `provenance`, or on a rule of `intendedAccess` that gives one. |
 | WASMS-L104 | State Roles differ from its Principal's Roles | A State's `roleRefs` do not match the `roleRefs` declared on its referenced Principal. |
 | WASMS-L105 | Standalone Shape is never used | A standalone Shape document (`shp_…`) has no `shapeRef` pointing to it anywhere in the graph. Consider inlining or removing it. |
 | WASMS-L106 | Observation has no disposition | An Observation omits `disposition`, so it shows as `?` in the authorization matrix. |

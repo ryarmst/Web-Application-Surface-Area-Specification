@@ -509,6 +509,8 @@ export interface AccessRule {
   /** Default `assumed`. */
   basis?: "stated" | "assumed";
   note?: string;
+  /** Who wrote the rule, when that differs from the Interaction's provenance. */
+  provenance?: Provenance;
 }
 
 /** What an Interaction is for, as the modeller states it (docs/protocols.md#operation). */
