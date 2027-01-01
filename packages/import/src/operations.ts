@@ -10,6 +10,7 @@ import {
   readGraphql,
   readSoap,
   requestParameters,
+  soapFaultCode,
   type CapturedRequest,
   type Criterion,
   type Graph,
@@ -228,36 +229,54 @@ export function mergeOperation(interaction: Interaction, operation: Operation, o
   assign(rep, "parameters", merge(list, seen, key, () => list, (p, name) => ({ ...p, name, elementPath: p.elementPath ?? p.name })));
 }
 
-/** Criteria that tell results apart which come with the same status, for all the exchanges of one Observation. */
-export function resultCriteria(protocol: string, entries: HarEntry[], field: string | undefined): Criterion[] {
+/**
+ * Criteria that tell results apart which come with the same status, for all the exchanges of one Observation.
+ * `partial` are exchanges of the same operation in which fields were withheld.
+ */
+export function resultCriteria(protocol: string, entries: HarEntry[], field: string | undefined, partial: HarEntry[] = []): Criterion[] {
   const context = "$response.body";
   if (protocol === "graphql") {
     const errors = entries.map(graphqlError);
-    if (errors.every((e) => e && !e.data)) {
+    if (errors.every(Boolean) && new Set(errors.map((e) => e!.data)).size === 1) {
       const [code] = new Set(errors.map((e) => e!.code));
       return [{ context, type: "jsonpath", condition: code && errors.every((e) => e!.code === code) ? `$.errors[0].extensions.code == ${JSON.stringify(code)}` : "$.errors[0]" }];
     }
-    const data = entries.map((e) => dataField(e, field));
-    if (field && data.every((v) => v !== undefined && v !== null)) return [{ context, type: "jsonpath", condition: `$.data.${field}` }, { context, type: "jsonpath", condition: `$.data.${field} != null` }];
-    return [];
+    const there = (path: string) => entries.every((e) => (dataField(e, path) ?? null) !== null);
+    const notNull = (path: string): Criterion => ({ context, type: "jsonpath", condition: `$.data.${path} != null` });
+    const withheld = errors.some(Boolean) ? [] : [...new Set(partial.flatMap(withheldFields))].filter((path) => path !== field && there(path));
+    return [...(field && there(field) ? [{ context, type: "jsonpath" as const, condition: `$.data.${field}` }, notNull(field)] : []), ...withheld.map(notNull)];
   }
   if (protocol === "soap") {
     const faults = entries.map(isSoapFault);
-    if (faults.every(Boolean)) return [{ context, type: "xpath", condition: "//*[local-name()='Fault']" }];
+    if (faults.every(Boolean)) {
+      const codes = [...new Set(entries.map(soapFaultCode))].sort();
+      const code = (c: string) => c.replace(/\./g, "\\.");
+      return [
+        { context, type: "xpath", condition: "//*[local-name()='Fault']" },
+        ...(codes.every((c) => c !== undefined) ? [{ context, type: "regex" as const, condition: `<([\\w.-]+:)?(faultcode|Value)\\b[^>]*>\\s*([\\w.-]+:)?(${codes.map(code).join("|")})\\s*<` }] : []),
+      ];
+    }
     if (!faults.some(Boolean)) return [{ context, type: "xpath", condition: "not(//*[local-name()='Fault'])" }];
   }
   return [];
 }
 
-function dataField(entry: HarEntry, field: string | undefined): unknown {
+function graphqlAnswer(entry: HarEntry): { data?: unknown; errors?: Array<{ path?: unknown }> } | undefined {
   const { text = "", encoding } = entry.response?.content ?? {};
   try {
-    const body = JSON.parse(encoding === "base64" ? Buffer.from(text, "base64").toString("utf8") : text) as { data?: Record<string, unknown> } | null;
-    return field ? body?.data?.[field] : undefined;
+    return (JSON.parse(encoding === "base64" ? Buffer.from(text, "base64").toString("utf8") : text) as object | null) ?? undefined;
   } catch {
     return undefined;
   }
 }
+
+/** The value at a path such as `book.notes` in the data of a GraphQL answer. */
+const dataField = (entry: HarEntry, path: string): unknown =>
+  path.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), graphqlAnswer(entry)?.data);
+
+/** The fields that a GraphQL answer says it withheld, apart from those in lists. */
+const withheldFields = (entry: HarEntry): string[] =>
+  (graphqlAnswer(entry)?.errors ?? []).flatMap(({ path }) => (Array.isArray(path) && path.length && path.every((p) => typeof p === "string") ? [path.join(".")] : []));
 
 /** A value without the members that sound like a secret, which stay out of the model. */
 export function withoutSecrets(value: JsonValue, secret: RegExp): JsonValue {

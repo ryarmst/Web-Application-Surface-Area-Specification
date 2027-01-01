@@ -118,6 +118,9 @@ describe("capture helpers", () => {
 
   it("map status codes and methods", () => {
     expect([401, 403, 404, 422, 302, 503, 200].map(dispositionForStatus)).toEqual(["unauthenticated", "denied", "not-found", "invalid", "redirected", "error", "allowed"]);
+    // Only an answer that is no refusal is allowed.
+    expect([405, 406, 413, 415, 417, 431].map(dispositionForStatus)).toEqual(Array(6).fill("invalid"));
+    expect([410, 407, 402, 409, 412, 418, 423, 451].map(dispositionForStatus)).toEqual(["not-found", ...Array(7).fill("other")]);
     expect(["GET", "PATCH", "DELETE"].map(safetyForMethod)).toEqual(["safe", "state-changing", "destructive"]);
   });
 });

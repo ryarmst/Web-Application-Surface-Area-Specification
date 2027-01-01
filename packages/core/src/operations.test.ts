@@ -124,10 +124,21 @@ describe("results under status 200", () => {
   it("come from the GraphQL error", () => {
     expect(["FORBIDDEN", "UNAUTHENTICATED", "BAD_USER_INPUT", "OTHER", "constructor", undefined].map((c) => says(1, entry(error(c))))).toEqual(["denied", "unauthenticated", "invalid", "error", "error", "error"]);
     // Part of the data is there.
-    expect(says(1, entry(error("FORBIDDEN", { a: 1, b: null })))).toBe("allowed");
+    expect(says(1, entry(error("FORBIDDEN", { a: 1, b: null })))).toBe("partial");
     expect(says(1, entry(error(undefined), 401))).toBe("unauthenticated");
     expect(says(3, entry(error("FORBIDDEN")))).toBe("allowed");
     expect(graphqlError(entry('{"data":{}}'))).toBeUndefined();
+  });
+
+  it("come from the codes that WS-Security has for its Faults, whatever the status", () => {
+    const fault = (code: string, status: number) => entry(`<s:Envelope xmlns:s="x"><s:Body><s:Fault>${code}</s:Fault></s:Body></s:Envelope>`, status);
+    for (const code of ["FailedAuthentication", "MessageExpired", "InvalidSecurityToken"]) {
+      expect(says(2, fault(`<faultcode>wsse:${code}</faultcode>`, 500))).toBe("unauthenticated");
+      expect(says(2, fault(`<s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:${code}</s:Value></s:Subcode></s:Code>`, 400))).toBe("unauthenticated");
+    }
+    // What the application says in the detail is no fault code.
+    expect(says(2, fault("<faultcode>s:Client</faultcode><detail><Code><Value>MessageExpired</Value></Code></detail>", 500))).toBe("error");
+    expect(says(2, fault("<faultcode>s:Client</faultcode><faultstring>FailedAuthentication</faultstring>", 500))).toBe("error");
   });
 
   it("come from the SOAP Fault", () => {

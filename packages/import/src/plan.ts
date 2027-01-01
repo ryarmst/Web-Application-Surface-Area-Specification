@@ -1127,7 +1127,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const location = headerValue(raw.response?.headers, "location");
     const state = graph.get(group.stateId) as State;
     const byOperation = interaction.protocol === "graphql" || interaction.protocol === "soap";
-    const criteria = [...(byOperation ? resultCriteria(interaction.protocol, members.map((m) => m.item.raw), topField(interaction)) : []), ...(group.when ?? [])];
+    const withheld = [...groups.values()].filter((g) => g.interaction === interaction && g.status === group.status && g.disposition === "partial").flatMap((g) => g.items.map((m) => m.item.raw));
+    const criteria = [...(byOperation ? resultCriteria(interaction.protocol, members.map((m) => m.item.raw), topField(interaction), withheld) : []), ...(group.when ?? [])];
     const observation: Observation = {
       id,
       // GraphQL and SOAP can give several results under one status, and so can any result with a decided meaning.
