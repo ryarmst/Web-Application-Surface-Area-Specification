@@ -26,6 +26,16 @@ Each decision in a list is a fact of its own when a waiting change is merged wit
 
 **A model's choice of evidence verifies nothing.** An Observation whose exchanges were linked only by `llm` writes is not verified by them. An exchange that an import, a scan or a person links later does verify it.
 
+**Nor does an import that follows a model's word.** An import links an exchange to the Observation that its State and its result lead to. The link verifies nothing when only a model said which these are:
+
+| Only a model said | How |
+| --- | --- |
+| who sent the requests | `state` in `ingest_capture` |
+| whose session it is | a `session` decision, unless the recording names the State |
+| what the answer means | a `disposition` decision |
+
+Once a person accepts the State, the Interaction or the Interface that holds the decision, or it is verified, the link counts. For `state` in `ingest_capture`, a person, a scan or an import that does not depend on a model has to link an exchange. What such an import shows about the operation itself still counts. `wasms verify` reads all this from the store's history.
+
 **Review status is separate from `verified`.** `verified` says that evidence matched. The optional `provenance.review` says whether a person looked:
 
 | `state` | Set by | Meaning |

@@ -3,7 +3,7 @@
 import { Graph, classifyResult, criteriaMatch, graphqlError, isSoapFault, lintGraph, nameOf, scopeFromExchange, typeOfId, type Exchange, type HarEntry, type Interaction, type Interface, type LintFinding, type WasmsDocument } from "@wasms/core";
 import { ImportError, planDecisions, type Decision, type ImportReport, type MappingPlan, type Reading } from "@wasms/import";
 import { describeMapping } from "@wasms/materialize";
-import { StoreError, type ApplyOptions, type ApplyResult, type HeldFact } from "@wasms/store";
+import { MODEL_NAMED_STATE, StoreError, type ApplyOptions, type ApplyResult, type HeldFact } from "@wasms/store";
 import { readFrom } from "./captures.js";
 import { heldLines, introduced, settleProvenance } from "./propose.js";
 import type { LoadedApp, ModelSource } from "./source.js";
@@ -65,7 +65,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
     const capture = await readFrom(source.captures, args.file);
     entries = capture.entries;
     const states = args.state ? entries.map(() => args.state) : capture.states;
-    result = await source.ingest(args.app, entries, { format: capture.format, sourceRef: args.file, ...(states && { states }), ...(args.name && { name: args.name }), ...(actor && { actor }) });
+    result = await source.ingest(args.app, entries, { format: capture.format, sourceRef: args.file, ...(states && { states }), ...(args.state && { tool: MODEL_NAMED_STATE }), ...(args.name && { name: args.name }), ...(actor && { actor }) });
   } catch (err) {
     if (err instanceof ImportError || err instanceof StoreError) throw new QueryError(`Nothing was imported: ${oneLine(err.message, 500)}`);
     throw err;

@@ -56,6 +56,8 @@ export interface ImportCommonOptions extends Omit<PlanOptions, "format" | "slug"
   /** Actor and message recorded on the changeset. */
   actor?: string;
   message?: string;
+  /** Recorded in place of `wasms import har` or `burp`. */
+  tool?: string;
 }
 
 export interface StoreImportResult {
@@ -84,7 +86,7 @@ export async function importIntoStore(
   const plan = await planImport(existing, entries, { ...options, slug });
   const meta: ChangeMeta = {
     source: "import",
-    tool: `wasms import ${options.format}`,
+    tool: options.tool ?? `wasms import ${options.format}`,
     ...(options.actor ? { actor: options.actor } : {}),
     message: options.message ?? `Import ${options.sourceRef ?? options.format} (${plan.report.imported} requests)`,
   };

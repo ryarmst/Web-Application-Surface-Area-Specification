@@ -154,6 +154,11 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
       notChecked++;
       continue;
     }
+    const batch = graphqlBatchSize(request);
+    if (batch) {
+      add("WASMS-M002", `${request.method} ${new URL(request.url).pathname} sends ${batch} GraphQL operations as one batch, which cannot be modelled yet`, [hash]);
+      continue;
+    }
     const graphql = readGraphql(request);
     const read: Read = { exchange, request, url: new URL(request.url), ...(graphql ? { graphql } : {}) };
     if (graphql) {
@@ -173,8 +178,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
     members.set(interaction, [...(members.get(interaction) ?? []), read]);
 
     // 3. everything that was sent is modelled, and fits
-    const batch = graphqlBatchSize(request);
-    const missing = batch ? [`${batch} GraphQL operations sent as one batch, which cannot be modelled yet`] : notModelled(interaction, read, path, sessionHeaders, sessionQuery);
+    const missing = notModelled(interaction, read, path, sessionHeaders, sessionQuery);
     for (const m of missing) add("WASMS-M003", `Not modelled: ${m}`, [hash], interaction);
     const inputs = readInputs(interaction, request, path);
     const status = exchange.entry.response?.status ?? 0;

@@ -22,6 +22,10 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032), and the model changes towards 1.0 (ADRs 0033 to 0038, [roadmap](../docs/roadmap-1.0.md)) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
+| Importer: requests that found nothing, ids that look like words, order of the files, WebSocket messages | `claude/rehearsal-fixes` | Claude Code (wasms-constructor session) | In review. |
+| GraphQL batches no longer become an Interaction that fits every operation | `claude/graphql-batches` | Claude | In review |
+| `wasms store revert` counts as a person's edit ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18)) | `claude/revert-counts-as-person` | Claude | In review |
+| `wasms verify`: imports that follow a language model's word about who asked, or what an answer means, confirm nothing ([ADR 0031](../docs/decisions/0031-mapping-decisions.md)) | `claude/model-named-users` | Claude | In review |
 
 ## Files
 
