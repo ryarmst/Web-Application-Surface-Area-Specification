@@ -318,6 +318,16 @@ describe("map_traffic", () => {
     }
   });
 
+  it("takes a custom protocol as the closest of a no-fit, and no other unregistered name", async () => {
+    const { map } = await ingested();
+    const noFit = { kind: "no-fit", method: "POST", path: "/telemetry/{id}", reason: "A binary frame" };
+    const bad = await map([{ ...noFit, closest: "beacon" }]);
+    expect(bad.error, bad.text).toBe(true);
+    const r = await map([{ ...noFit, closest: "x-beacon" }]);
+    expect(r.error, r.text).toBe(false);
+    expect(JSON.stringify((await model()).all("targetScope"))).toContain('"closest":"x-beacon"');
+  });
+
   it("writes nothing when one decision cannot be applied", async () => {
     const { map } = await ingested();
     const before = await latest();

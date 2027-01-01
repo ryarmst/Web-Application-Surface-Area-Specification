@@ -11,6 +11,8 @@ Every web application exposes one or more **Interfaces** (for example, a REST AP
 | `document` | Browser HTML navigations, redirects, form posts, callbacks | `protocols/document.json` |
 | `x-…` | Custom or proprietary protocols (representation unchecked) | *(none)* |
 
+The named protocols are the entries of [`registry/protocols.json`](../registry/protocols.json) ([Adding a Protocol](#adding-a-protocol-to-the-specification)).
+
 An Interface may also hold free-form protocol settings in `protocolConfig` (for example, a WSDL/OpenAPI URL or `"introspection": false`).
 
 ---
@@ -243,12 +245,13 @@ When importing proxy history or merging models, tools need a deterministic rule 
 | `soap` | Path + `soapAction` + `{namespace}operation` |
 | `document` | Method + normalized path template + `navigationKind` + optional `discriminator` |
 | `websocket` | Path + `direction` + `messageName` + optional `discriminator` |
+| `x-…` | The members named by `representation.signature`, or the whole representation ([Custom Protocols](#signature-of-a-custom-protocol)) |
 
 Normalization rules:
 - Path parameter names are erased (`/users/{id}` and `/users/{userId}` have the same signature), and trailing slashes are ignored.
 - Media types are lowercased with parameters stripped (`Application/JSON; charset=utf-8` → `application/json`).
 
-Implemented in `@wasms/core` as `interactionSignature()`.
+A signature is the protocol name and then its parts, joined with one space. A part without a value is empty; an optional part is left out. [`registry/protocols.json`](../registry/protocols.json) lists the parts of each protocol, and [`test-vectors/signatures.json`](../test-vectors/signatures.json) has cases for each. Implemented in `@wasms/core` as `interactionSignature()`.
 
 ### Path-Template Inference (For Importers)
 
@@ -270,26 +273,84 @@ A protocol that WASMS has no name for is modelled with a name that starts with `
 | Tool | With an `x-` protocol |
 | --- | --- |
 | `wasms validate` | Passes. The `representation` is not checked. |
-| `wasms lint` | Works. References, State coverage and duplicate signatures (`WASMS-L005`) are checked. Parameters are read from `representation.parameters`, so an Observation input that names a parameter kept elsewhere is reported (`WASMS-L007`). |
+| `wasms lint` | Works. References, State coverage and duplicate signatures (`WASMS-L005`) are checked. Parameters are read from `representation.parameters`, so an Observation input that names a parameter kept elsewhere is reported (`WASMS-L007`). The names in `representation.signature` must be members of the representation (`WASMS-L021`). |
 | `wasms matrix`, `wasms analyze` | Work. The rules that read an HTTP method apply only if the representation has a `method`. |
-| Signature | The whole `representation` as canonical JSON. Any edit to it changes the Interaction's identity, so importers cannot match traffic to it. |
+| Signature | The members that `representation.signature` names. Without it, the whole `representation`. |
 | `wasms materialize`, `render_request`, Composer | No request. `materialize` reports the diagnostic `unsupported-protocol`; a consumer must not send the template's placeholder request. |
 | `wasms import`, `wasms export openapi` | Never create or match an `x-` Interaction; the export leaves it out and says so. |
-| Explorer | Shows and edits the object, with the `representation` as JSON. |
+| `wasms mcp` | `propose_changes` writes an `x-` Interface or Interaction as any other. A `no-fit` decision of `map_traffic` takes an `x-` name as the closest protocol. |
+| Explorer | Creates an Interface with a custom name (**Protocol**: *Custom (x-…)*, then the name), and shows and edits the `representation` as JSON. |
 
 Keep a `parameters` list in the representation, in the form of the [shared conventions](#parameters-shared-conventions), so that lint and the analysis can read it.
 
+### Signature of a Custom Protocol
+
+Give the representation a `signature` member: a list of the names of the members that tell one Interaction from another on the same Interface.
+
+```json
+{
+  "protocol": "x-grpc",
+  "representation": {
+    "service": "shop.Orders",
+    "method": "Get",
+    "timeoutSeconds": 5,
+    "parameters": [{ "name": "orderId", "shape": { "kind": "string" } }],
+    "signature": ["service", "method"]
+  }
+}
+```
+
+The signature is the protocol name, a space, and the named members as one JSON object with sorted keys and no spaces:
+
+```text
+x-grpc {"method":"Get","service":"shop.Orders"}
+```
+
+- An edit to another member, here `timeoutSeconds` or `parameters`, keeps the signature. The order of the names does not matter.
+- A named member can hold any JSON value. A name without a member is left out, and `WASMS-L021` reports it.
+- Without `signature`, or when it is not a list of names with at least one entry, the signature is the whole `representation`. Any edit then changes it, and two Interactions are never reported as duplicates unless they are equal.
+- `signature` is read only for `x-` protocols. The schemas of the named protocols do not accept it.
+
 ## Adding a Protocol to the Specification
 
-The protocol list is part of the specification, not a registry: a new name needs a release. Until protocols are described by data ([plan](../notes/m6-plan.md), phase L5), these are the places to change:
+The protocol list is part of the specification: a new name needs a release. The list is data, [`registry/protocols.json`](../registry/protocols.json) ([ADR 0032](decisions/0032-protocol-registry.md)). One entry gives, for one protocol:
 
-1. **Schemas:** a new `schemas/protocols/<name>.json` for the representation, the name in `schemas/protocols/protocol.json`, and a branch in `schemas/core/interaction.json`. Then `npm run generate`.
-2. **`@wasms/core`:** the `Protocol` union and a representation type (`types.ts`), the signature (`signature.ts`), the method a request counts as (`graph.ts`, `effectiveMethod`), the one-line description (`describe.ts`), where parameters are found (`lint.ts`, `analysis.ts`, `inputs.ts`), and how a captured exchange is recognised (`capture.ts`).
-3. **`@wasms/materialize`:** a renderer in `index.ts`, and the mapping from a request back to parameters in `mapping.ts`.
-4. **`@wasms/import`:** recognition of operations (`operations.ts`) and the plan that creates Interactions (`plan.ts`).
-5. **`@wasms/mcp`:** the protocol list in `server.ts`, and `render_request` in `tools.ts`.
-6. **Explorer:** the form (`editors/ObjectForm.tsx`), the dialogs for a new Interface and Interaction (`dialogs/dialogs.tsx`), the Composer (`views/composer/compose.ts`), the parameter action (`actions/actions.ts`) and the capture matcher (`capture/match.ts`).
-7. **Documents:** the tables on this page (protocols and signatures), an example under `examples/`, test vectors if the signature or the rendering has rules of its own, and a decision record.
+| Member | What it says | What is made from it |
+| --- | --- | --- |
+| `name`, `title`, `description` | The value of `protocol`, and what it models | The enum in `schemas/protocols/protocol.json`, the `Protocol` type and the `PROTOCOLS` list in `@wasms/core`, the protocol choices of the explorer and of `wasms mcp` |
+| `schema` | The schema of the representation | The branch of `schemas/core/interaction.json` that checks `representation` |
+| `signature` | The parts of the signature, in order: a member (`field`), the first present of several (`firstOf`), or a named `rule` | `interactionSignature()` |
+| `parameters` | The members that hold parameter lists, and the locations (`in`) of each | Where lint, the analysis and the explorer's data flow find parameters |
+| `operationLabel` | The verb and the target of the short label, such as `GET /orders` | `operationOf()`, which the tables of the explorer and `wasms mcp` use |
+| `sendable` | Whether a request is rendered | Whether `render_request` and the Composer offer the Interaction |
+
+A protocol whose requests are not rendered and not imported needs three things:
+
+1. A schema `schemas/protocols/<name>.json` for the representation.
+2. An entry in `registry/protocols.json`. Then `npm run generate`, and commit the generated files.
+3. An example under `examples/`, and rows in the tables on this page.
+
+Some parts of a signature are rules that every implementation writes as code. The entry names them, and `schemas/registry/protocols.json` lists the names:
+
+| Rule | What it does |
+| --- | --- |
+| `uppercase` | The member's value in upper case. |
+| `path-template` | The member's value as a normalized path template (see above). |
+| `rest-content-type` | The normalized request content type, only for a request with a body. |
+| `http-discriminator` | `in:nameOrPath=value` of a complete `discriminator`; otherwise no part. |
+| `websocket-discriminator` | `bodyPath=value` of a complete `discriminator`; otherwise no part. |
+| `soap-qualified-operation` | `{namespace}operation`. |
+
+A new rule needs its name in that schema and a function in `packages/core/src/signature.ts`; the build fails until the function exists. It also needs cases in [`test-vectors/signatures.json`](../test-vectors/signatures.json).
+
+Code is still needed where a protocol behaves in its own way:
+
+- **`@wasms/core`:** a representation type (`types.ts`), for typed access only. The method a request counts as when it is not `representation.method` (`graph.ts`, `effectiveMethod`). The location of a parameter without `in`, and what counts as state-changing (`analysis.ts`). Reading parameter values from a captured request (`inputs.ts`) and recognising a captured exchange (`capture.ts`).
+- **`@wasms/materialize`**, for a sendable protocol: a renderer in `index.ts`, and the mapping from a request back to parameters in `mapping.ts`.
+- **`@wasms/import`**, to import traffic: recognition of operations (`operations.ts`) and the plan that creates Interactions (`plan.ts`).
+- **`@wasms/mcp`:** an example change in `templates.ts`.
+- **Explorer:** form fields other than the JSON editor (`editors/ObjectForm.tsx`), the first representation of a new Interaction (`dialogs/dialogs.tsx`), the Composer (`views/composer/compose.ts`), the parameter action (`actions/actions.ts`) and the capture matcher (`capture/match.ts`).
+- **Documents:** test vectors if the rendering has rules of its own, and a decision record.
 
 A protocol that only needs a different body format is often better modelled with an existing protocol and a `discriminator`, as JSON-RPC is under `rest`.
 

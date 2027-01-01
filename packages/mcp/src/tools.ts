@@ -11,7 +11,9 @@ import {
   lintGraph,
   matchPathTemplate,
   nameOf,
+  protocolInfo,
   registries,
+  SENDABLE_PROTOCOLS,
   schemas,
   SCHEMA_BASE,
   technologiesOf,
@@ -665,12 +667,10 @@ function missingSession(graph: Graph, interaction: Interaction, sender: State | 
   return out;
 }
 
-const SENDABLE = new Set(["rest", "document", "graphql", "soap"]);
-
 export function renderRequest(app: LoadedApp, args: RenderArgs): string {
   const { graph } = app;
   const interaction = graph.get(resolve(graph, args.interaction, ["interaction"])) as Interaction;
-  if (!SENDABLE.has(interaction.protocol)) throw new QueryError(`Requests are rendered for rest, document, graphql and soap; ${label(graph, interaction.id)} uses ${interaction.protocol}.`);
+  if (!protocolInfo(interaction.protocol)?.sendable) throw new QueryError(`Requests are rendered for ${SENDABLE_PROTOCOLS.slice(0, -1).join(", ")} and ${SENDABLE_PROTOCOLS.at(-1)}; ${label(graph, interaction.id)} uses ${interaction.protocol}.`);
   const stateId = args.state ? resolve(graph, args.state, ["state"]) : undefined;
   const all = interaction.observations ?? [];
   let observation: Observation | undefined;
@@ -887,8 +887,8 @@ const TERMS: Partial<Record<ObjectType, string[]>> = {
 const schemaNames = () => Object.keys(schemas).map((url) => url.slice(SCHEMA_BASE.length));
 
 function terms(name: string): string {
-  const entries = (registries[name]?.entries ?? []) as Array<{ term?: string; type?: string; description?: string }>;
-  return `## Terms: ${name}\n${entries.map((e) => `${e.term ?? e.type}${e.description ? `: ${oneLine(e.description, 200)}` : ""}`).join("\n")}`;
+  const entries = (registries[name]?.entries ?? []) as Array<{ term?: string; type?: string; name?: string; description?: string }>;
+  return `## Terms: ${name}\n${entries.map((e) => `${e.term ?? e.type ?? e.name}${e.description ? `: ${oneLine(e.description, 200)}` : ""}`).join("\n")}`;
 }
 
 export function describeType(name: string | undefined, app?: LoadedApp, writing = false): string {

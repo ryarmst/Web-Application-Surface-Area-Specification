@@ -1,0 +1,80 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/protocols.json",
+  "name": "protocols",
+  "description": "The protocols of an Interface: the representation schema, what makes an Interaction's signature, where its parameters are, how it is labelled, and whether a request is rendered from it. scripts/generate.mjs derives schemas/protocols/protocol.json, the protocol branches of schemas/core/interaction.json and packages/core/src/generated/protocols.ts from this file.",
+  "entries": [
+    {
+      "name": "rest",
+      "title": "REST",
+      "description": "HTTP APIs, including RPC-style endpoints.",
+      "schema": "protocols/rest.json",
+      "signature": [
+        { "field": "method", "rule": "uppercase" },
+        { "field": "path", "rule": "path-template" },
+        { "rule": "rest-content-type" },
+        { "rule": "http-discriminator" }
+      ],
+      "parameters": [{ "member": "parameters", "in": ["path", "query", "header", "cookie", "body"] }],
+      "operationLabel": { "verb": { "field": "method" }, "target": { "field": "path" } },
+      "sendable": true
+    },
+    {
+      "name": "graphql",
+      "title": "GraphQL",
+      "description": "GraphQL operations over HTTP or WebSocket.",
+      "schema": "protocols/graphql.json",
+      "signature": [
+        { "field": "path", "rule": "path-template" },
+        { "field": "operationType" },
+        { "firstOf": ["operationName", "documentHash"] }
+      ],
+      "parameters": [{ "member": "variables" }, { "member": "arguments" }, { "member": "headers", "in": ["header", "cookie"] }],
+      "operationLabel": { "verb": { "field": "operationType", "default": "graphql" }, "target": { "field": "operationName", "default": "(persisted)" } },
+      "sendable": true
+    },
+    {
+      "name": "soap",
+      "title": "SOAP",
+      "description": "SOAP 1.1 and 1.2 web services.",
+      "schema": "protocols/soap.json",
+      "signature": [
+        { "field": "path", "rule": "path-template" },
+        { "field": "soapAction" },
+        { "rule": "soap-qualified-operation" }
+      ],
+      "parameters": [{ "member": "parameters", "in": ["soap-body", "soap-header", "http-header"] }],
+      "operationLabel": { "verb": { "default": "SOAP" }, "target": { "field": "operation" } },
+      "sendable": true
+    },
+    {
+      "name": "document",
+      "title": "Document",
+      "description": "Browser HTML navigations, redirects, form posts and callbacks.",
+      "schema": "protocols/document.json",
+      "signature": [
+        { "field": "method" },
+        { "field": "path", "rule": "path-template" },
+        { "field": "navigationKind" },
+        { "rule": "http-discriminator" }
+      ],
+      "parameters": [{ "member": "parameters", "in": ["path", "query", "header", "cookie", "body"] }],
+      "operationLabel": { "verb": { "field": "method" }, "target": { "field": "path" } },
+      "sendable": true
+    },
+    {
+      "name": "websocket",
+      "title": "WebSocket",
+      "description": "Individual WebSocket message types.",
+      "schema": "protocols/websocket.json",
+      "signature": [
+        { "field": "path", "rule": "path-template" },
+        { "field": "direction" },
+        { "field": "messageName" },
+        { "rule": "websocket-discriminator" }
+      ],
+      "parameters": [{ "member": "parameters" }],
+      "operationLabel": { "verb": { "field": "direction", "prefix": "WS " }, "target": { "field": "messageName" } },
+      "sendable": false
+    }
+  ]
+}

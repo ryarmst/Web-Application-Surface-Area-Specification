@@ -69,7 +69,7 @@ npx wasms serve my-workspace
 | Path | What's inside |
 | --- | --- |
 | [schemas/](schemas/wasms.json) | JSON Schema (Draft 2020-12) definitions, versioned at `https://wasms.dev/schemas/0.6/` |
-| [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…) and `object-types.json` |
+| [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…), `object-types.json` and `protocols.json` |
 | [examples/](examples/README.md) | Four complete models: `simple-spa`, `graphql-api`, `soap-service`, `oauth-flow` |
 | [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, Criteria, computed functions, evidence, migration |
 | [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`init`, `validate`, `lint`, `analyze`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`, `store`, `evidence`, `import`, `export`, `verify`, `mcp`) |

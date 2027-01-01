@@ -1,10 +1,10 @@
-import { typeOfId, type Control, type Disposition, type Graph, type Interaction, type LintFinding, type ObjectType } from "@wasms/core";
+import { isProtocolName, typeOfId, type Control, type Disposition, type Graph, type Interaction, type LintFinding, type ObjectType } from "@wasms/core";
 import { useMemo, useState, type ReactNode } from "react";
 import { notify } from "../actions/notice";
 import { Dialog, openDialog } from "../components/Dialog";
 import { ObjectLink } from "../components/objects";
 import { TYPE_META } from "../design/objectTypes";
-import { CheckField, Row, SelectField, TextField } from "../editors/fields";
+import { CheckField, ProtocolField, Row, SelectField, TextField } from "../editors/fields";
 import { DISPOSITIONS, FINDING_TARGETS, METHODS } from "../model/vocab";
 import { RefListPicker, RefPicker } from "../editors/RefPicker";
 import { SHAPE_KINDS } from "../editors/ShapeEditor";
@@ -64,6 +64,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
   const baseUrl = type === "targetScope" ? parseUrl(field("baseUrl")) : undefined;
   if (type === "targetScope" && !(baseUrl && /^https?:$/.test(baseUrl.protocol) && baseUrl.host)) missing.push("a base URL (scheme and host)");
   if (type === "interface" && !field("targetScopeRef")) missing.push("a Target Scope");
+  if (type === "interface" && !isProtocolName(field("protocol") ?? "rest")) missing.push("a protocol name such as x-grpc (x-, then lowercase letters, digits and hyphens)");
   if (type === "interaction" && !field("interfaceRef")) missing.push("an Interface");
   if (type === "interaction" && http && !(field("path") ?? "").startsWith("/")) missing.push("a path starting with /");
   if ((type === "authScheme" || type === "control") && !field("type")) missing.push("a type");
@@ -138,7 +139,7 @@ function CreateDialog({ initialType, preset, onClose }: { initialType?: ObjectTy
           <RefPicker label="Target Scope" types={["targetScope"]} value={field("targetScopeRef")} onChange={(v) => put("targetScopeRef", v)} />
         </Row>
         <Row label="Protocol">
-          <SelectField label="Protocol" value={field("protocol") ?? "rest"} options={["rest", "document", "graphql", "soap", "websocket"]} onChange={(v) => put("protocol", v)} />
+          <ProtocolField live value={field("protocol") ?? "rest"} onChange={(v) => put("protocol", v)} />
         </Row>
       </>
     );

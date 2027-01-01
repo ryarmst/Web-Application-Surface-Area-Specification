@@ -32,11 +32,12 @@ Key structural rules enforced by schema:
 
 ### Regenerating Derived Schema Artifacts
 
-`scripts/generate.mjs` generates four derived artifacts from `registry/object-types.json` and `schemas/kinds/`:
+`scripts/generate.mjs` generates the derived artifacts from `registry/object-types.json`, `registry/protocols.json` and `schemas/kinds/`:
 - `schemas/meta/ids.json` (typed ID regex patterns)
+- `schemas/protocols/protocol.json` (protocol names) and the protocol branches of `schemas/core/interaction.json`
 - `schemas/kinds/shape.json` (Kind dispatcher)
 - `schemas/wasms.json` (full catalog)
-- `packages/core/src/generated/{schemas,registries}.ts` (browser + Node bundles)
+- `packages/core/src/generated/{schemas,registries,protocols}.ts` (browser + Node bundles, and the protocol registry as typed data)
 
 After editing any schema, Kind, or registry file, regenerate and verify:
 

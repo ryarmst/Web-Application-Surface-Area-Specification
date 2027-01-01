@@ -3,6 +3,7 @@
 // confidence and a stable key that a suppression can name.
 import { effectiveMethod, type Graph } from "./graph.js";
 import { idTime } from "./ids.js";
+import { declaredParameters } from "./protocols.js";
 import { canonicalJson } from "./signature.js";
 import { judgeEvidence } from "./verify.js";
 import type {
@@ -10,14 +11,12 @@ import type {
   Disposition,
   Exchange,
   GraphqlRepresentation,
-  HttpParameter,
   Input,
   Interaction,
   Interface,
   Observation,
   Shape,
   ShapeRefOrInline,
-  SoapRepresentation,
   State,
   Workflow,
 } from "./types.js";
@@ -93,15 +92,7 @@ export function isStateChanging(interaction: Interaction): boolean {
 }
 
 /** The declared parameters of an Interaction, whatever its protocol. */
-function parametersOf(interaction: Interaction): Array<{ name: string; hints?: { doNotFuzz?: boolean } } & ShapeRefOrInline> {
-  const rep = interaction.representation as Record<string, unknown>;
-  if (interaction.protocol === "graphql") {
-    const g = rep as unknown as GraphqlRepresentation;
-    return [...(g.variables ?? []), ...(g.arguments ?? []), ...(g.headers ?? [])];
-  }
-  if (interaction.protocol === "soap") return (rep as unknown as SoapRepresentation).parameters ?? [];
-  return (rep.parameters as HttpParameter[] | undefined) ?? [];
-}
+const parametersOf = (interaction: Interaction) => declaredParameters<{ name: string; hints?: { doNotFuzz?: boolean } } & ShapeRefOrInline>(interaction);
 
 /** Where an Interaction's declared parameter goes, for Inputs that name it and inherit its location. */
 function locationOf(interaction: Interaction, parameter: string | undefined): string | undefined {

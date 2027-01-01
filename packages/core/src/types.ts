@@ -217,7 +217,9 @@ export interface ShapeDocument extends Shape {
 
 // ----- protocols -----
 
-export type Protocol = "rest" | "graphql" | "soap" | "document" | "websocket" | `x-${string}`;
+/** Generated from registry/protocols.json: the registered names, or a custom `x-` name. */
+import type { Protocol } from "./generated/protocols.js";
+export type { Protocol };
 
 export interface HttpParameter extends ShapeRefOrInline {
   name: string;

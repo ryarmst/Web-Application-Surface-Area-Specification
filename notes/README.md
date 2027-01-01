@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
+| Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
 
 ## Files
 

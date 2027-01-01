@@ -1,9 +1,10 @@
 // How objects are named and summarised for people and language models: the
 // explorer and the MCP server both use these.
-import { effectiveMethod, type Graph } from "./graph.js";
+import type { Graph } from "./graph.js";
+import { protocolInfo, type LabelPart } from "./protocols.js";
 import { scopeOf, type ScopeVerdict } from "./scope.js";
 import { isCompleteDiscriminator } from "./signature.js";
-import type { Disposition, Engagement, GraphqlRepresentation, Interaction, SoapRepresentation, WebsocketRepresentation } from "./types.js";
+import type { Disposition, Engagement, Interaction } from "./types.js";
 
 /** Display name of any object, falling back to its id. Observations are named inside their Interaction. */
 export function nameOf(graph: Graph, id: string): string {
@@ -14,26 +15,13 @@ export function nameOf(graph: Graph, id: string): string {
   return id;
 }
 
-/** Method (or operation kind) and target for an Interaction, per protocol. */
+/** Method (or operation kind) and target for an Interaction, as its protocol's `operationLabel` in registry/protocols.json has them. */
 export function operationOf(interaction: Interaction): { verb: string; target: string } {
   const rep = interaction.representation as unknown as Record<string, unknown>;
-  switch (interaction.protocol) {
-    case "rest":
-    case "document":
-      return { verb: String(rep.method ?? effectiveMethod(interaction) ?? ""), target: String(rep.path ?? "") };
-    case "graphql": {
-      const g = rep as unknown as GraphqlRepresentation;
-      return { verb: g.operationType ?? "graphql", target: g.operationName ?? "(persisted)" };
-    }
-    case "soap":
-      return { verb: "SOAP", target: (rep as unknown as SoapRepresentation).operation };
-    case "websocket": {
-      const w = rep as unknown as WebsocketRepresentation;
-      return { verb: `WS ${w.direction}`, target: w.messageName };
-    }
-    default:
-      return { verb: interaction.protocol, target: "" };
-  }
+  const label = protocolInfo(interaction.protocol)?.operationLabel;
+  if (!label) return { verb: interaction.protocol, target: "" };
+  const part = (p: LabelPart) => (p.field !== undefined && rep[p.field] != null ? `${p.prefix ?? ""}${String(rep[p.field])}` : (p.default ?? ""));
+  return { verb: part(label.verb), target: part(label.target) };
 }
 
 /** One-line summary of what an Interaction is, per protocol. */

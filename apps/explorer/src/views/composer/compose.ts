@@ -1,8 +1,8 @@
-import type { ExpressionScope, Graph, HttpParameter, Interaction, JsonValue } from "@wasms/core";
+import { SENDABLE_PROTOCOLS, type ExpressionScope, type Graph, type HttpParameter, type Interaction, type JsonValue } from "@wasms/core";
 import { hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type RequestTemplate, type Slot } from "@wasms/materialize";
 
-/** Protocols the composer can build requests for. */
-export const COMPOSABLE = new Set(["rest", "document", "graphql", "soap"]);
+/** The protocols a request is rendered for (`sendable` in registry/protocols.json). */
+export const COMPOSABLE = new Set<string>(SENDABLE_PROTOCOLS);
 
 export interface ComposeInput {
   interaction: Interaction;

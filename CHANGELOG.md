@@ -32,6 +32,8 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 - New `document` protocol for HTML-serving Interfaces, with a `client` block (framework, CSP, routes, storage, postMessage listeners, DOM sinks, bundles).
 - Full GraphQL and SOAP representations; REST gains a `discriminator` for RPC-style endpoints.
 - Scanner safety: Target Scope `excludes`, Interaction `safety` and `doNotFuzz`, Workflow `teardown`, parameter insertion hints, external test links.
+- Protocols are entries of `registry/protocols.json` ([ADR 0032](docs/decisions/0032-protocol-registry.md)): the representation schema, the parts of the signature, the parameter lists, the operation label and whether a request is rendered. `npm run generate` writes `schemas/protocols/protocol.json`, the protocol branches of `schemas/core/interaction.json` and the `Protocol` type from it. `@wasms/core` exports `PROTOCOLS`, `PROTOCOL_REGISTRY`, `protocolInfo`, `declaredParameters`, `isProtocolName` and `SENDABLE_PROTOCOLS`. The schemas accept what they accepted before, and no signature changed ([test-vectors/signatures.json](test-vectors/signatures.json)).
+- A custom (`x-`) protocol can name the members that make its signature in `representation.signature`, so an edit to another member keeps the Interaction's identity. New lint rule `WASMS-L021` for a name that is not a member. The explorer creates an Interface with a custom protocol name, and a `no-fit` decision of `map_traffic` takes one ([docs/protocols.md](docs/protocols.md#custom-protocols-x-)).
 
 ### Shapes
 - Kinds use short names (`"kind": "uuid"`), and a generated dispatcher (`schemas/kinds/shape.json`) validates inline and standalone Shapes in any JSON Schema validator.

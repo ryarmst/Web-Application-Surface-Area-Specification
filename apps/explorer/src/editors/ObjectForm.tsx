@@ -10,7 +10,7 @@ import { openRecordTechnology } from "../dialogs/lazy";
 import { CriterionEditor } from "./CriterionEditor";
 import { RefListPicker, RefPicker } from "./RefPicker";
 import { InlineShape, ShapeEditor } from "./ShapeEditor";
-import { CheckField, editWith, Row, SelectField, setField, TagsField, TextField, useSchemaErrors } from "./fields";
+import { CheckField, editWith, ProtocolField, Row, SelectField, setField, TagsField, TextField, useSchemaErrors } from "./fields";
 import { JsonText, ProvenanceEditor, ValueSourceEditor, VocabCombobox, sourceKind } from "./values";
 
 const IN = ["path", "query", "header", "cookie", "body"];
@@ -428,7 +428,7 @@ function InterfaceForm({ obj, set, errorsAt }: FormProps) {
             <RefPicker label="Target Scope" types={["targetScope"]} required value={obj.targetScopeRef as string} onChange={(v) => v && set(["targetScopeRef"], v)} />
           </Row>
           <Row label="Protocol" errors={errorsAt?.("/protocol")}>
-            <SelectField label="Protocol" value={obj.protocol as string} options={["rest", "document", "graphql", "soap", "websocket"]} onChange={(v) => v && set(["protocol"], v)} />
+            <ProtocolField value={obj.protocol as string} onChange={(v) => set(["protocol"], v)} />
           </Row>
           <Row label="Auth Schemes">
             <RefListPicker label="Auth Schemes" types={["authScheme"]} value={(obj.authSchemeRefs as string[] | undefined) ?? []} onChange={(v) => set(["authSchemeRefs"], v)} />

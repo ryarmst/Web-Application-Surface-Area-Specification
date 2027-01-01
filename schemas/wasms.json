@@ -123,6 +123,7 @@
     "protocols/soap.json",
     "protocols/websocket.json",
     "registry/object-types.json",
+    "registry/protocols.json",
     "registry/vocabulary.json",
     "workflows/action.json",
     "workflows/binding.json",

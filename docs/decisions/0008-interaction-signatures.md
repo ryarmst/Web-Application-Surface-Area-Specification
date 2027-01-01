@@ -17,6 +17,9 @@ Each protocol defines a canonical **signature**:
 - SOAP: path + SOAPAction + `{namespace}operation`.
 - document: method + path + navigation kind (+ discriminator, added 2026-12-29 for forms that send `_method`).
 - WebSocket: path + direction + message name (+ discriminator).
+- A custom protocol (`x-`): the members that `representation.signature` names, or the whole representation (added 2027-01-01, [ADR 0032](0032-protocol-registry.md)).
+
+The parts of each are listed in `registry/protocols.json` since ADR 0032.
 
 Two Interactions on one Interface with the same signature are an error (`WASMS-L005`). Path-template inference rules (numeric, UUID, ULID, hex, email and token segments, named from the preceding segment) are part of the spec.
 

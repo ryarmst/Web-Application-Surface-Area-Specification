@@ -119,7 +119,7 @@ In the example above, "Get order" is verified in the Acme Store example, so the 
 | `session` | `{ "kind": "session", "carriedBy": { "in": "cookie", "name": "sid" } }`, then `{ "kind": "session", "session": "5afb80c1", "state": "Bob" }` |
 | `disposition` | `{ "kind": "disposition", "on": "Get order", "when": [{ "context": "$response.body", "type": "jsonpath", "condition": "$.error == 'Not yours'" }], "means": "denied" }` |
 | `skip` | `{ "kind": "skip", "path": "/telemetry/*", "reason": "Telemetry" }` |
-| `no-fit` | `{ "kind": "no-fit", "path": "/live", "closest": "rest", "reason": "The operation is inside a binary frame" }` |
+| `no-fit` | `{ "kind": "no-fit", "path": "/live", "closest": "rest", "reason": "The operation is inside a binary frame" }` (`closest` is a protocol name, or a custom one such as `x-grpc`) |
 
 Paths are whole paths as in the request, or URLs when several hosts have the path. Any decision can have a `question` for a person. It is stored on the facts concerned, and `find` with `review: "question"` lists them.
 

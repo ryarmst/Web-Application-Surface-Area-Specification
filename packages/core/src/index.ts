@@ -12,6 +12,7 @@ export * from "./expressions.js";
 export * from "./criteria.js";
 export * from "./computed.js";
 export * from "./signature.js";
+export * from "./protocols.js";
 export * from "./capture.js";
 export * from "./mapping-decisions.js";
 export * from "./graphql.js";

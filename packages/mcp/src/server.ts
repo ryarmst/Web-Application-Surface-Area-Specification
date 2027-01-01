@@ -1,7 +1,7 @@
 // The MCP server: the tools with their descriptions and argument schemas.
 // The descriptions are what a model reads to choose a tool.
 import { McpServer } from "@modelcontextprotocol/server";
-import { SCHEMA_BASE, WASMS_VERSION, schemas, type Disposition, type JsonValue } from "@wasms/core";
+import { CUSTOM_PROTOCOL, PROTOCOLS, SCHEMA_BASE, WASMS_VERSION, schemas, type Disposition, type JsonValue } from "@wasms/core";
 import * as z from "zod/v4";
 import { ingestCapture, mapTraffic, type DecisionRequest } from "./mapping.js";
 import { CREATABLE, proposeChanges } from "./propose.js";
@@ -33,7 +33,8 @@ const offset = z.number().int().min(0).optional().describe("Rows to skip, to con
 /** From the schema, so that a new disposition is accepted here too. */
 const DISPOSITIONS = (schemas as unknown as Record<string, { enum: [Disposition, ...Disposition[]] }>)[`${SCHEMA_BASE}primitives/disposition.json`]!.enum;
 
-const PROTOCOLS = ["rest", "document", "graphql", "soap", "websocket"] as const;
+/** A protocol as schemas/protocols/protocol.json has it: a registered name (registry/protocols.json) or a custom `x-` one. */
+const protocol = z.union([z.enum(PROTOCOLS), z.string().regex(CUSTOM_PROTOCOL)]);
 
 export function createServer(source: ModelSource): McpServer {
   const server = new McpServer({ name: "wasms", version: WASMS_VERSION }, { instructions: instructions(!!source.write) });
@@ -270,7 +271,7 @@ Decisions on facts that are verified or that a person wrote or accepted wait for
                   question,
                 }),
                 z.object({ kind: z.literal("skip"), method, path: pattern, reason, question }),
-                z.object({ kind: z.literal("no-fit"), method, path: pattern, closest: z.enum(PROTOCOLS).describe("The protocol that comes closest."), reason: reason.describe("What does not fit."), question }),
+                z.object({ kind: z.literal("no-fit"), method, path: pattern, closest: protocol.describe(`The protocol that comes closest: ${PROTOCOLS.join(", ")}, or a custom name such as x-grpc.`), reason: reason.describe("What does not fit."), question }),
               ]),
             )
             .max(100)

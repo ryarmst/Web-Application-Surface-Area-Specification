@@ -1,4 +1,4 @@
-import { analyzeGraph, shapesWithin, typeOfId, type AuthScheme, type Graph, type Interaction, type Principal, type Shape, type ShapeRefOrInline, type State, type Workflow, type WorkflowStep } from "@wasms/core";
+import { analyzeGraph, declaredParameters, shapesWithin, typeOfId, type AuthScheme, type Graph, type Interaction, type Principal, type Shape, type ShapeRefOrInline, type State, type Workflow, type WorkflowStep } from "@wasms/core";
 import { TYPE_META } from "../../design/objectTypes";
 import { operationOf } from "../../model/describe";
 import { describeNode, type GraphViewModel, type VEdge, type VNode } from "./model";
@@ -215,8 +215,7 @@ export function dataFlow(graph: Graph, shapeId: string): GraphViewModel {
   const consumed = new Map<string, Set<string>>();
   const note = (map: Map<string, Set<string>>, id: string, what: string) => (map.get(id) ?? map.set(id, new Set()).get(id)!).add(what);
   for (const interaction of graph.interactions) {
-    const rep = interaction.representation as { parameters?: Array<{ name: string } & ShapeRefOrInline>; variables?: Array<{ name: string } & ShapeRefOrInline>; arguments?: Array<{ name: string } & ShapeRefOrInline> };
-    for (const p of [...(rep.parameters ?? []), ...(rep.variables ?? []), ...(rep.arguments ?? [])]) if (has(p)) note(consumed, interaction.id, p.name);
+    for (const p of declaredParameters<{ name: string } & ShapeRefOrInline>(interaction)) if (has(p)) note(consumed, interaction.id, p.name);
     for (const o of interaction.observations ?? []) {
       for (const input of o.inputs ?? []) if (has(input)) note(consumed, interaction.id, input.parameter ?? input.name ?? "input");
       if (has(o.response?.body)) note(produced, interaction.id, "response");

@@ -75,6 +75,16 @@ describe("propose_changes", () => {
     expect(await latest("empty")).toMatchObject({ source: "llm", tool: "wasms mcp", message: "Test", status: "applied" });
   });
 
+  it("writes an Interface and Interactions of a custom protocol, and reports a signature that names no member", async () => {
+    const { propose } = await connect();
+    const iface: ChangeRequest = { action: "create", type: "interface", id: "new:rpc", document: { name: "Orders RPC", targetScopeRef: "tgt_01M8QEDC010000000000000001", protocol: "x-grpc" } };
+    const call = (method: string, signature: string[]): ChangeRequest => ({ action: "create", type: "interaction", document: { interfaceRef: "new:rpc", name: method, protocol: "x-grpc", safety: "safe", representation: { service: "shop.Orders", method, signature } } });
+    const bad = await propose([iface, call("Get", ["service", "rpc"])]);
+    expect(bad.text).toContain("WASMS-L021");
+    const r = await propose([iface, call("Get", ["service", "method"]), call("List", ["service", "method"])]);
+    expect(r.text).toMatch(/^Applied as chg_/);
+  });
+
   it("adds an Observation to a verified Interaction at once, and leaves the rest of it alone", async () => {
     const { propose } = await connect();
     const before = await doc<Interaction>(GET_ORDER);

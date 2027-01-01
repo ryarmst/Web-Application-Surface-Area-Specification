@@ -24,7 +24,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Error Rules (`WASMS-L001` – `WASMS-L020`)
+## Error Rules (`WASMS-L001` – `WASMS-L021`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L004 | Interaction protocol differs from its Interface | `Interaction.protocol` must match the owning Interface's `protocol`. |
 | WASMS-L005 | Two Interactions on one Interface share a signature | Both Interactions produce the same canonical signature ([Protocols](protocols.md#interaction-identity-deduplication-signatures)). Merge them, or add a `discriminator`. |
 | WASMS-L006 | Path tokens and path parameters differ | For `rest` and `document`, every `{token}` in `representation.path` must have a matching `in: "path"` parameter, and vice versa. |
-| WASMS-L007 | Input or Technology names an unknown parameter | `Input.parameter` must match a declared parameter (or GraphQL variable/header, or SOAP parameter) on the Interaction. So must each entry of a Technology's `appliesTo.parameters`. |
+| WASMS-L007 | Input or Technology names an unknown parameter | `Input.parameter` must match a declared parameter on the Interaction. `registry/protocols.json` names the lists that hold them: `parameters`, and for GraphQL `variables`, `arguments` and `headers`. A custom protocol keeps them in `representation.parameters`. So must each entry of a Technology's `appliesTo.parameters`. |
 | WASMS-L008 | Input Shape conflicts with its parameter's Shape | When both an Input and its representation parameter declare a standalone `shapeRef`, they must reference the same Shape. |
 | WASMS-L009 | Undeclared Observation Variable | `Input.variable` or `$vars.<name>` references a Variable not declared in that Observation's `variables` array. |
 | WASMS-L010 | Invalid runtime expression | Expression has an unknown root, invalid path segment, invalid JSON Pointer, unclosed `{$`, or unmatched `}` ([Expressions](expressions.md)). |
@@ -48,6 +48,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L018 | Invalid Criterion | A Criterion's `condition` does not parse for its `type`, uses a construct outside the portable subset (such as regex lookaround or a non-singular JSONPath query), or a `regex`, `jsonpath` or `xpath` Criterion has no `context`. See [Criteria](criteria.md). |
 | WASMS-L019 | Secret value written into the graph | A string outside a recorded `response` contains a known secret value (passed with `wasms lint --secrets <file>`, one value per line) or a well-known credential format such as a JSON Web Token, private key, AWS access key id or `whsec_` webhook secret. This covers descriptions and other free text, which `WASMS-L011` does not check. Refer to the secret with `$secrets.<handle>`; a handle name is never reported. |
 | WASMS-L020 | Computation step reads a request, response or session | A [computation step](workflows.md#computation-steps) has no exchange and no State, so its arguments and Criteria can read only `$inputs`, `$steps`, `$workflows` and `$secrets`. |
+| WASMS-L021 | Custom protocol signature names a missing member | On an Interaction with an `x-` protocol, `representation.signature` must be a list of names, each a different member of the same representation ([Custom Protocols](protocols.md#custom-protocols-x-)). A name that is absent, named twice or `signature` itself is reported, and so is an empty list or a value that is not a list. |
 
 ---
 

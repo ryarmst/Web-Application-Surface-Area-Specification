@@ -7,12 +7,12 @@ import { ExpressionError, expressionsIn, parseTemplate } from "./expressions.js"
 import { registries } from "./generated/registries.js";
 import { Graph } from "./graph.js";
 import { isId, typeOfId } from "./ids.js";
+import { declaredParameters, protocolInfo } from "./protocols.js";
 import { interactionSignature } from "./signature.js";
 import type {
   AuthScheme,
   Criterion,
   DocumentBase,
-  GraphqlRepresentation,
   HttpParameter,
   Input,
   Interaction,
@@ -20,7 +20,6 @@ import type {
   Principal,
   Shape,
   ShapeDocument,
-  SoapRepresentation,
   State,
   Technology,
   Workflow,
@@ -82,6 +81,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L018": { level: "error", title: "Invalid Criterion" },
   "WASMS-L019": { level: "error", title: "Secret value written into the graph" },
   "WASMS-L020": { level: "error", title: "Computation step reads a request, response or session" },
+  "WASMS-L021": { level: "error", title: "Custom protocol signature names a missing member" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -192,23 +192,8 @@ function exchangeRefs(c: Criterion): Array<{ root: string; path: string[] }> {
 /** Header, cookie and query names that carry credentials when given as literals in a State. */
 const CREDENTIAL_NAME = /authorization|cookie|token|session|sess|sid|api[-_]?key|secret|password|passwd|credential|jwt|bearer/i;
 
-/** The parameters an Interaction declares, whatever its protocol. */
-export function parametersOf(interaction: Interaction): ParamInfo[] {
-  const rep = interaction.representation as Record<string, unknown>;
-  switch (interaction.protocol) {
-    case "rest":
-    case "document":
-      return (rep.parameters as HttpParameter[] | undefined) ?? [];
-    case "graphql": {
-      const g = rep as unknown as GraphqlRepresentation;
-      return [...(g.variables ?? []), ...(g.arguments ?? []), ...(g.headers ?? [])];
-    }
-    case "soap":
-      return (rep as unknown as SoapRepresentation).parameters ?? [];
-    default:
-      return (rep.parameters as ParamInfo[] | undefined) ?? [];
-  }
-}
+/** The parameters an Interaction declares, whatever its protocol (registry/protocols.json says where they are). */
+export const parametersOf = (interaction: Interaction): ParamInfo[] => declaredParameters<ParamInfo>(interaction);
 
 export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[] {
   const max = ORDER[options.level ?? "scan-ready"];
@@ -388,6 +373,19 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   const iface = graph.get(interaction.interfaceRef) as Interface | undefined;
   if (iface && iface.protocol !== interaction.protocol) {
     report("WASMS-L004", `protocol ${interaction.protocol} but Interface is ${iface.protocol}`, { id, path: "/protocol" });
+  }
+  if (!protocolInfo(interaction.protocol)) {
+    // A custom protocol may name the members that make its signature (docs/protocols.md#custom-protocols-x-).
+    const custom = interaction.representation as unknown as Record<string, unknown>;
+    if (custom.signature !== undefined) {
+      const names = Array.isArray(custom.signature) ? custom.signature : [];
+      if (!names.length) report("WASMS-L021", "signature must be a list of member names of the representation", { id, path: "/representation/signature" });
+      for (const [ni, name] of names.entries()) {
+        if (typeof name !== "string" || name === "signature" || !Object.hasOwn(custom, name) || names.indexOf(name) !== ni) {
+          report("WASMS-L021", `signature names '${String(name)}', which is ${names.indexOf(name) !== ni ? "named twice" : "not a member of the representation"}`, { id, path: `/representation/signature/${ni}` });
+        }
+      }
+    }
   }
   const rep = interaction.representation as { path?: string; method?: string; parameters?: HttpParameter[] };
   if ((interaction.protocol === "rest" || interaction.protocol === "document") && rep.path) {
