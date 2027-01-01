@@ -1,6 +1,6 @@
 // Combines Interactions that an earlier import made for one page each of several things, such as
 // /projects/shop/issues and /projects/vault/issues, once it is known that "shop" and "vault" are values.
-import { canonicalJson, decidedSegments, inferPathTemplate, inferShape, interactionSignature, safeDecode, type HttpParameter, type Interaction, type Observation, type TemplateDecision } from "@wasms/core";
+import { canonicalJson, decidedSegments, inferPathTemplate, inferShape, interactionSignature, safeDecode, type GraphqlRepresentation, type HttpParameter, type Interaction, type Observation, type SoapRepresentation, type TemplateDecision } from "@wasms/core";
 import { mergeShapes } from "./shapes.js";
 import { prefixOf, wordsIn, type PathWords } from "./words.js";
 
@@ -15,9 +15,15 @@ export const fromTraffic = (i: Interaction) => /^wasms import (har|burp)$/.test(
 /** Whether a person said something about it: accepted it, or asked for a change. */
 const reviewed = (x: Pick<Observation, "provenance">) => !!x.provenance?.review && x.provenance.review.state !== "question";
 
-/** Whether it is still as an import made it, apart from its Observations. The name says so, because it has the path. */
-export const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && !reviewed(i) && Object.keys(i).every((k) => IMPORTED.has(k)) && nameHasPath(i);
-const nameHasPath = (i: Interaction) => {
+/** Whether it is still as an import made it, apart from its Observations. The name says so, because it has the path or the operation. */
+export const untouched = (i: Interaction) => fromTraffic(i) && !i.provenance?.verified && !reviewed(i) && Object.keys(i).every((k) => IMPORTED.has(k)) && hasImportedName(i);
+const hasImportedName = (i: Interaction) => {
+  if (i.protocol === "soap") return i.name === (i.representation as SoapRepresentation).operation;
+  if (i.protocol === "graphql") {
+    const { operationType, operationName } = i.representation as GraphqlRepresentation;
+    const rest = i.name?.startsWith(`${operationType} `) ? i.name.slice(operationType.length + 1) : "";
+    return operationName ? rest === operationName : /^(\{ .* \}|[0-9a-f]{8})$/.test(rest);
+  }
   const path = (i.representation as PathRepresentation).path ?? "";
   const named = (i.name ?? "").replace(/^\S+ /, "").replace(/ \([^()]*\)$/, "");
   return named.endsWith(path.replace(/(.)\/$/, "$1")) || path === "/";

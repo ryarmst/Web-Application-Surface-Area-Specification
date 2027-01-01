@@ -27,6 +27,36 @@ function segmentsOf(path: string): string[] {
 /** Whether a segment is neither a parameter nor a value that looks like an id. */
 export const isWord = (segment: string) => !!segment && !PARAMETER.test(segment) && segmentsOf(segment)[0] !== "{}";
 
+/** Members whose value names the thing that they are in. */
+const ID_MEMBER = /^(_?id|uuid|guid|slug|sku|handle|identifier|.*(_id|Id|ID))$/;
+
+/** What the answers of an application call by an id. */
+export interface NamedThings {
+  /** Every such value. */
+  ids: Set<string>;
+  /** Paths whose own answer is a thing with the last segment as its id. */
+  own: Set<string>;
+}
+
+/** Collects the ids in a JSON answer. `path` is that of the request. */
+export function collectIds(value: unknown, path: string, into: NamedThings): void {
+  const visit = (v: unknown, depth: number) => {
+    if (depth > 8 || !v || typeof v !== "object") return;
+    if (Array.isArray(v)) return v.slice(0, 200).forEach((x) => visit(x, depth + 1));
+    for (const [key, x] of Object.entries(v)) {
+      if (typeof x === "string" && x && x.length <= 100 && ID_MEMBER.test(key)) into.ids.add(x);
+      else visit(x, depth + 1);
+    }
+  };
+  visit(value, 0);
+  const last = safeDecode(path.replace(/(.)\/$/, "$1").split("/").at(-1) ?? "");
+  const data = (value as { data?: unknown } | null)?.data;
+  for (const thing of [value, data]) {
+    if (!thing || typeof thing !== "object" || Array.isArray(thing)) continue;
+    if (last && Object.entries(thing).some(([key, x]) => x === last && ID_MEMBER.test(key))) into.own.add(path);
+  }
+}
+
 /** The words of a path that are values, as [index of the segment, word]. */
 export function wordsIn(path: string, words: PathWords): Array<[number, string]> {
   const segments = segmentsOf(path);
@@ -51,26 +81,33 @@ export function prefixOf(path: string, index: number, words: PathWords): string 
  * The words that are values, from every path of a Target Scope. Two words after the same segment are alike when they
  * have at least three specific names below them in common (five when that segment is no plural), and at least half of
  * those of the word that has fewer. Once there are such words, another joins them when half of the names below it are
- * below them too. `known` are the words that an earlier import found.
+ * below them too. A word is a value as well when the answer to its own path has it as its id, or when some answer
+ * does and it follows a plural: `/t/acme` that answers `{"id": "acme"}`, or `/members/u_marco`. `known` are the words
+ * that an earlier import found.
  */
-export function findPathWords(paths: Iterable<string>, known: PathWords = new Map()): PathWords {
-  const all = [...new Set(paths)].map(segmentsOf);
+export function findPathWords(paths: Iterable<string>, known: PathWords = new Map(), named: NamedThings = { ids: new Set(), own: new Set() }): PathWords {
+  const unique = [...new Set(paths)];
+  const all = unique.map(segmentsOf);
+  const own = unique.map((p) => named.own.has(p));
   const found: PathWords = new Map();
   const depth = Math.max(0, ...all.map((s) => s.length));
   for (let i = 2; i < depth; i++) {
     const siblings = new Map<string, Map<string, Set<string>>>();
-    for (const s of all) {
+    const ids = new Map<string, Set<string>>();
+    for (const [n, s] of all.entries()) {
       const [before, word, next] = [s[i - 1], s[i], s[i + 1]];
       if (!word || !before || before === "{}" || VERSION.test(before)) continue;
       if (GENERIC.has(word.toLowerCase()) || ALIAS.has(word.toLowerCase()) || VERSION.test(word)) continue;
       const prefix = s.slice(0, i).join("/");
       const group = siblings.get(prefix) ?? siblings.set(prefix, new Map()).get(prefix)!;
+      if ((own[n] && i === s.length - 1) || (isPlural(before) && named.ids.has(word))) (ids.get(prefix) ?? ids.set(prefix, new Set()).get(prefix)!).add(word);
       const below = group.get(word) ?? group.set(word, new Set()).get(word)!;
       const name = next && next !== "{}" ? next.replace(/\.\w+$/, "").toLowerCase() : "";
       if (name && !GENERIC.has(name)) below.add(name);
     }
     for (const [prefix, group] of siblings) {
-      const words = group.size > 1 || known.has(prefix) ? alike(prefix, group, known.get(prefix)) : undefined;
+      let words = group.size > 1 || known.has(prefix) ? alike(prefix, group, known.get(prefix)) : undefined;
+      if (ids.has(prefix)) words = alike(prefix, group, new Set([...(words ?? []), ...ids.get(prefix)!]));
       if (!words) continue;
       found.set(prefix, words);
       for (const s of all) if (s.length > i && words.has(s[i]!) && s.slice(0, i).join("/") === prefix) s[i] = "{}";
@@ -79,9 +116,11 @@ export function findPathWords(paths: Iterable<string>, known: PathWords = new Ma
   return found;
 }
 
+const isPlural = (word: string) => /s$/i.test(word) && !/(ss|us)$/i.test(word) && !SECTIONS.test(word);
+
 function alike(prefix: string, group: Map<string, Set<string>>, known: Set<string> | undefined): Set<string> | undefined {
   const parent = prefix.slice(prefix.lastIndexOf("/") + 1);
-  const least = /s$/i.test(parent) && !/(ss|us)$/i.test(parent) && !SECTIONS.test(parent) ? 3 : 5;
+  const least = isPlural(parent) ? 3 : 5;
   const common = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
   // The largest set of words that are alike, directly or through another.
   let best = new Set(known);

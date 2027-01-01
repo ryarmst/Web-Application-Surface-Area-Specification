@@ -53,6 +53,27 @@ it("takes States from the context file beside a HAR, or from --state", async () 
   expect(out[0]).toMatch(/line 2: entry is not an index/);
 });
 
+it("imports the files of several States together", async () => {
+  const write = async (state: string, status: number) => {
+    const response = { status, headers: [{ name: "Content-Type", value: "application/json" }], content: { mimeType: "application/json", text: "{}" } };
+    await writeFile(join(dir, `${state}.har`), JSON.stringify({ log: { entries: [{ startedDateTime: "2026-12-31T10:00:00Z", request: { method: "GET", url: "http://shop.test/api/reports", headers: [] }, response }] } }));
+    await writeFile(join(dir, `${state}.context.jsonl`), JSON.stringify({ entry: 0, state }));
+    return join(dir, `${state}.har`);
+  };
+  const [bob, ada] = [await write("bob", 404), await write("ada", 200)];
+  expect(await run("har", bob, ada, "--out", join(dir, "both"))).toBe(0);
+  expect(out[0]).toBe("States: from the context files beside 2 of 2 captures");
+  expect(out).toContain("requests by state: 1 ada, 1 bob");
+  expect(out).toContain("observations: 2 created, 0 given new evidence, 0 unchanged");
+  expect(await run("har", bob, "--out", join(dir, "one"))).toBe(0);
+  expect(out.join()).toContain("Left out 1 address that answered only 404 or 410: GET /api/reports");
+  expect(await run("har", bob, "--out", join(dir, "kept"), "--keep-not-found")).toBe(0);
+  expect(out).toContain("observations: 1 created, 0 given new evidence, 0 unchanged");
+  expect(await run("har", bob, join(dir, "gone.har"), "--out", join(dir, "x"))).toBe(1);
+  expect(out[0]).toMatch(/^No such file: .*gone\.har$/);
+  expect(await run("openapi", "a.yaml", "b.yaml", "--app", "a")).toBe(2);
+});
+
 it("writes a folder with --out and refuses bad usage", async () => {
   expect(await run("har", join(FIXTURES, "shopfront-revisit.har"), "--out", join(dir, "app"))).toBe(0);
   expect(out.at(-1)).toMatch(/^wrote \d+ files to /);
