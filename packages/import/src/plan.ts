@@ -15,6 +15,7 @@ import {
   dispositionForStatus,
   findInteraction,
   hashText,
+  graphqlBatchSize,
   headerValue,
   inferPathTemplate,
   interactionSignature,
@@ -498,6 +499,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
   items = items.filter((i) => !setAside.has(i.exchange.hash));
   report.leftOut = report.imported - items.length;
+  // A batch is no operation of its own. An Interaction for it would fit every operation sent to that address.
+  items = items.filter((i) => i.socket || !graphqlBatchSize(capturedRequest(i.raw)));
   report.imported = items.length;
 
   // ----- 2. the Application -----
