@@ -170,3 +170,49 @@ describe("intended access (ADR 0034)", () => {
     expect(lint(model({ intendedAccess: [role(IDS.user, "allowed"), role(IDS.user, "allowed", { note: "again" })] }), "WASMS-L109")).toEqual([]);
   });
 });
+
+describe("operation (ADR 0035)", () => {
+  it("takes an action from the vocabulary of Outcome.effect, an Entity and a scope", async () => {
+    const { schemas, SCHEMA_BASE } = await import("./generated/schemas.js");
+    expect(schemaErrors(model({ operation: { action: "read", entityRef: IDS.order, scope: "instance" } }))).toEqual([]);
+    expect(schemaErrors(model({ operation: { action: "search", scope: "collection" } }))).toEqual([]);
+    for (const bad of [{}, { action: "fetch" }, { action: "read", scope: "one" }, { action: "read", extra: 1 }]) expect(schemaErrors(model({ operation: bad })), JSON.stringify(bad)).not.toEqual([]);
+    // One list for both: the Outcome and the operation refer to it.
+    const ref = { $ref: "../primitives/effect.json" };
+    expect((schemas[`${SCHEMA_BASE}core/outcome.json`] as { properties: { effect: unknown } }).properties.effect).toEqual(ref);
+    expect((schemas[`${SCHEMA_BASE}core/interaction.json`] as { properties: { operation: { properties: { action: unknown } } } }).properties.operation.properties.action).toMatchObject(ref);
+    expect(schemaErrors(model({ observations: [observation(1, IDS.userState, { outcomes: [{ effect: "read" }] })] }))).toEqual([]);
+    expect(schemaErrors(model({ observations: [observation(1, IDS.userState, { outcomes: [{ effect: "fetch" }] })] }))).not.toEqual([]);
+  });
+
+  it("must not contradict the safety level in an obvious way (WASMS-L110)", () => {
+    const l110 = ["WASMS-L110 /operation/action"];
+    expect(lint(model({ operation: { action: "read" }, safety: "safe" }), "WASMS-L110")).toEqual([]);
+    expect(lint(model({ operation: { action: "read" }, safety: "destructive" }), "WASMS-L110")).toEqual(l110);
+    expect(lint(model({ operation: { action: "search" }, safety: "destructive" }), "WASMS-L110")).toEqual(l110);
+    expect(lint(model({ operation: { action: "delete" }, safety: "safe" }), "WASMS-L110")).toEqual(l110);
+    expect(lint(model({ operation: { action: "create" }, safety: "safe" }), "WASMS-L110")).toEqual(l110);
+    // A read that is logged or billed is not a contradiction, and neither is a sign-in.
+    expect(lint(model({ operation: { action: "read" }, safety: "external-side-effect" }), "WASMS-L110")).toEqual([]);
+    expect(lint(model({ operation: { action: "authenticate" }, safety: "safe" }), "WASMS-L110")).toEqual([]);
+    expect(lint(model({ operation: { action: "delete" }, safety: undefined }), "WASMS-L110")).toEqual([]);
+  });
+
+  it("is compared with the outcomes of allowed Observations (WASMS-L210)", () => {
+    const seen = (effect: string, disposition = "allowed") => observation(effect.length, IDS.userState, { disposition, outcomes: [{ effect }] });
+    expect(lint(model({ operation: { action: "read" }, observations: [seen("read")] }), "WASMS-L210")).toEqual([]);
+    expect(lint(model({ operation: { action: "read" }, observations: [seen("update")] }), "WASMS-L210")).toEqual(["WASMS-L210 /operation/action"]);
+    expect(lint(model({ operation: { action: "read" }, observations: [seen("update"), seen("read")] }), "WASMS-L210")).toEqual([]);
+    // No outcomes, or only those of a request that did not get through, say nothing.
+    expect(lint(model({ operation: { action: "read" }, observations: [observation(1, IDS.userState)] }), "WASMS-L210")).toEqual([]);
+    expect(lint(model({ operation: { action: "read" }, observations: [seen("update", "denied")] }), "WASMS-L210")).toEqual([]);
+  });
+
+  it("is named in the description of an Interaction", async () => {
+    const { operationPhrase } = await import("./describe.js");
+    const graph = graphOf(model({ operation: { action: "read", entityRef: IDS.order, scope: "instance" } }));
+    expect(operationPhrase(graph, graph.interactions[0]!)).toBe("read Order (instance)");
+    expect(operationPhrase(graph, { ...graph.interactions[0]!, operation: { action: "search" } })).toBe("search");
+    expect(operationPhrase(graphOf(model()), graphOf(model()).interactions[0]!)).toBeUndefined();
+  });
+});

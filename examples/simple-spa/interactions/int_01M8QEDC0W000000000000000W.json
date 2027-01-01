@@ -24,6 +24,11 @@
     ],
     "responseContentType": "application/json"
   },
+  "operation": {
+    "action": "read",
+    "entityRef": "ent_01M8QEDC0H000000000000000H",
+    "scope": "instance"
+  },
   "safety": "safe",
   "intendedAccess": [
     {

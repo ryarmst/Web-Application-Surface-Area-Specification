@@ -95,6 +95,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L107": { level: "mapped", title: "Shape is still opaque" },
   "WASMS-L108": { level: "mapped", title: "Interface has no Interactions" },
   "WASMS-L109": { level: "mapped", title: "Intended-access rules contradict each other" },
+  "WASMS-L110": { level: "mapped", title: "Operation contradicts the safety level" },
   "WASMS-L201": { level: "scan-ready", title: "Interaction has no Observations" },
   "WASMS-L202": { level: "scan-ready", title: "No signature identifies a denied or unauthenticated response" },
   "WASMS-L203": { level: "scan-ready", title: "State with a Principal has no way to authenticate" },
@@ -104,7 +105,12 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L207": { level: "scan-ready", title: "Target Scope has no baseUrl" },
   "WASMS-L208": { level: "scan-ready", title: "Auth Scheme of a Workflow-established session has no session check" },
   "WASMS-L209": { level: "scan-ready", title: "No working request: no Observation got through and a required parameter has no default" },
+  "WASMS-L210": { level: "scan-ready", title: "No Observation shows the stated operation" },
 };
+
+/** Actions that only read, and actions that change something: what `safety` can contradict (WASMS-L110). */
+const READING = new Set(["read", "search"]);
+const CHANGING = new Set(["create", "update", "delete", "state-change", "side-effect"]);
 
 const ORDER: Record<LintLevel, number> = { error: 0, mapped: 1, "scan-ready": 2 };
 
@@ -414,6 +420,17 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   if (!observations.length) report("WASMS-L201", `Interaction '${interaction.name}' has no Observations`, { id });
   if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety) {
     report("WASMS-L204", `${rep.method} Interaction has no safety level`, { id, path: "/safety" });
+  }
+  const action = interaction.operation?.action;
+  if (action && interaction.safety) {
+    if (READING.has(action) && interaction.safety === "destructive") report("WASMS-L110", `operation '${action}' only reads, but safety is destructive`, { id, path: "/operation/action" });
+    if (CHANGING.has(action) && interaction.safety === "safe") report("WASMS-L110", `operation '${action}' changes something, but safety is safe`, { id, path: "/operation/action" });
+  }
+  if (action) {
+    const effects = new Set(observations.filter((o) => o.disposition === "allowed").flatMap((o) => (o.outcomes ?? []).map((x) => x.effect)));
+    if (effects.size && !effects.has(action)) {
+      report("WASMS-L210", `the operation is '${action}', but the outcomes of the allowed Observations are ${[...effects].join(", ")}`, { id, path: "/operation/action" });
+    }
   }
   for (const [first, second] of contradictoryAccessRules(interaction)) {
     report("WASMS-L109", `intendedAccess rules ${first + 1} and ${second + 1} name the same \`who\` and disagree`, { id, path: `/intendedAccess/${second}` });

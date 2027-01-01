@@ -18,6 +18,11 @@
       }
     ]
   },
+  "operation": {
+    "action": "delete",
+    "entityRef": "ent_01M8QEDC0G000000000000000G",
+    "scope": "instance"
+  },
   "safety": "destructive",
   "intendedAccess": [
     {

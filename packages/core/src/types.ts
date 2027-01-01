@@ -399,20 +399,23 @@ export interface Output extends ShapeRefOrInline {
   literal?: JsonValue;
 }
 
+/** What an Interaction does (schemas/primitives/effect.json). */
+export type Effect =
+  | "create"
+  | "read"
+  | "update"
+  | "delete"
+  | "search"
+  | "side-effect"
+  | "authenticate"
+  | "deauthenticate"
+  | "authorize"
+  | "state-change"
+  | "other";
+
 export interface Outcome {
   description?: string;
-  effect:
-    | "create"
-    | "read"
-    | "update"
-    | "delete"
-    | "search"
-    | "side-effect"
-    | "authenticate"
-    | "deauthenticate"
-    | "authorize"
-    | "state-change"
-    | "other";
+  effect: Effect;
   entityRef?: string;
   shapeRefs?: string[];
   producesState?: string;
@@ -503,10 +506,18 @@ export interface AccessRule {
   note?: string;
 }
 
+/** What an Interaction is for, as the modeller states it (docs/protocols.md#operation). */
+export interface Operation {
+  action: Effect;
+  entityRef?: string;
+  scope?: "instance" | "collection";
+}
+
 export interface Interaction extends DocumentBase, Navigation {
   interfaceRef: string;
   protocol: Protocol;
   representation: Representation;
+  operation?: Operation;
   safety?: Safety;
   doNotFuzz?: boolean;
   intendedAccess?: AccessRule[];

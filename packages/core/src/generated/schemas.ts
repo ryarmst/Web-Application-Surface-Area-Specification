@@ -1416,6 +1416,32 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "object",
     "description": "Wire representation; its schema is selected by protocol."
    },
+   "operation": {
+    "type": "object",
+    "description": "What the Interaction is for, as the modeller states it. The outcomes of its Observations are the evidence of what happened (docs/protocols.md#operation).",
+    "properties": {
+     "action": {
+      "$ref": "../primitives/effect.json",
+      "description": "The same vocabulary as Outcome.effect."
+     },
+     "entityRef": {
+      "$ref": "../meta/ids.json#/$defs/entity",
+      "description": "The Entity it acts on."
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "instance",
+       "collection"
+      ],
+      "description": "instance: one object, which a parameter identifies. collection: the set of objects, as in a list, a search or a create."
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
    "safety": {
     "type": "string",
     "enum": [
@@ -1729,20 +1755,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "string"
    },
    "effect": {
-    "type": "string",
-    "enum": [
-     "create",
-     "read",
-     "update",
-     "delete",
-     "search",
-     "side-effect",
-     "authenticate",
-     "deauthenticate",
-     "authorize",
-     "state-change",
-     "other"
-    ]
+    "$ref": "../primitives/effect.json"
    },
    "entityRef": {
     "$ref": "../meta/ids.json#/$defs/entity"
@@ -4635,6 +4648,26 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "other"
   ]
  },
+ "https://wasms.dev/schemas/0.6/primitives/effect.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/effect.json",
+  "title": "Effect",
+  "description": "What an Interaction does: the effect of an Outcome, and the action of an Interaction's operation.",
+  "type": "string",
+  "enum": [
+   "create",
+   "read",
+   "update",
+   "delete",
+   "search",
+   "side-effect",
+   "authenticate",
+   "deauthenticate",
+   "authorize",
+   "state-change",
+   "other"
+  ]
+ },
  "https://wasms.dev/schemas/0.6/primitives/evidence-ref.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/primitives/evidence-ref.json",
@@ -6181,6 +6214,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "meta/provenance.json",
    "meta/value-source.json",
    "primitives/disposition.json",
+   "primitives/effect.json",
    "primitives/evidence-ref.json",
    "primitives/expression.json",
    "primitives/header-name.json",

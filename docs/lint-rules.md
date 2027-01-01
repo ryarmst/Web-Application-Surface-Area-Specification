@@ -53,7 +53,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Mapped Rules (`WASMS-L101` – `WASMS-L109`)
+## Mapped Rules (`WASMS-L101` – `WASMS-L110`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -66,10 +66,11 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L107 | Shape is still opaque | A Shape uses `kind: "opaque"`, marking a value whose structure has not been analyzed yet. |
 | WASMS-L108 | Interface has no Interactions | An Interface exists in the graph with zero Interactions pointing to it via `interfaceRef`. |
 | WASMS-L109 | Intended-access rules contradict each other | Two rules in an Interaction's `intendedAccess` have the same `who`, and one says `allowed` and the other `denied`, or both say `allowed` with different `objects` ([Roles & Principals](roles-and-principals.md#intended-access)). |
+| WASMS-L110 | Operation contradicts the safety level | An Interaction's `operation.action` is `read` or `search` while `safety` is `destructive`, or it is `create`, `update`, `delete`, `state-change` or `side-effect` while `safety` is `safe` ([Protocols](protocols.md#operation)). |
 
 ---
 
-## Scan-Ready Rules (`WASMS-L201` – `WASMS-L209`)
+## Scan-Ready Rules (`WASMS-L201` – `WASMS-L210`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -82,6 +83,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L207 | Target Scope has no baseUrl | A Target Scope defines `urlRegex` without `baseUrl`, so tools cannot construct concrete request URLs. |
 | WASMS-L208 | Auth Scheme of a Workflow-established session has no session check | A State with `establishedBy` uses an Auth Scheme without `sessionCheck`. A scanner then cannot tell an expired session from an expected authorization denial, so it either re-authenticates on every denial or misreads expiry as access control. |
 | WASMS-L209 | No working request: no Observation got through and a required parameter has no default | An Interaction of a protocol whose requests are rendered has no Observation with disposition `allowed`, `redirected` or `partial`, and a parameter with `presence: "required"` or `in: "path"` has no `default`. No request that is meant to work can be built from the model. Add a `default` to the parameter, or record an Observation that got through. |
+| WASMS-L210 | No Observation shows the stated operation | The `allowed` Observations of an Interaction record outcomes, and none has the `effect` that `operation.action` states. Either the operation or the outcomes are wrong, or the Interaction does more than it says. |
 
 ---
 

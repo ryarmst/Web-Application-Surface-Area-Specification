@@ -33,6 +33,14 @@ export function interactionSummary(interaction: Interaction): string {
   return target ? `${verb} ${target}${by}` : verb;
 }
 
+/** What an Interaction is for, from its `operation`: "read Order (instance)". Undefined without one. */
+export function operationPhrase(graph: Graph, interaction: Interaction): string | undefined {
+  const op = interaction.operation;
+  if (!op?.action) return undefined;
+  const entity = op.entityRef ? ` ${nameOf(graph, op.entityRef)}` : "";
+  return `${op.action}${entity}${op.scope ? ` (${op.scope})` : ""}`;
+}
+
 /** One State and Interaction of the authorization matrix. */
 export type AuthzCell =
   | { kind: "observed"; dispositions: Array<Disposition | undefined>; observationIds: string[] }

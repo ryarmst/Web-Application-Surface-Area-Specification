@@ -97,6 +97,7 @@
     "meta/provenance.json",
     "meta/value-source.json",
     "primitives/disposition.json",
+    "primitives/effect.json",
     "primitives/evidence-ref.json",
     "primitives/expression.json",
     "primitives/header-name.json",

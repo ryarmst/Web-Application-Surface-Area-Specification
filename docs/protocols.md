@@ -25,12 +25,29 @@ Regardless of protocol, every Interaction supports:
 | --- | --- |
 | `representation` | Protocol-specific wire definition (method, path, operation, parameters). |
 | `observations` | Recorded behavioral variants per actor ([Observations](observations.md)). |
+| `operation` | What it does: `{ action, entityRef?, scope? }` ([below](#operation)). |
 | `safety` | Scanner guardrail: `safe`, `state-changing`, `destructive`, or `external-side-effect`. Non-GET/HEAD/OPTIONS Interactions without `safety` trigger `WASMS-L204`. |
 | `doNotFuzz` | When `true`, automated tools must never send mutated payloads here. |
 | `intendedAccess` | Who should be able to use it: rules of `{ who, access, objects?, basis?, note? }` ([Roles & Principals](roles-and-principals.md#intended-access)). |
 | `preconditions` | What must hold first: `statesAnyOf`, `statesAllOf`, `rolesAnyOf`, `contextsAllOf`, `priorInteractions`, `priorWorkflows`, `otherRequirements`. |
 | `externalTests` | Links to external QA/E2E or scanner tests: `{ system, id, url?, description? }`. |
 | `group`, `tags` | Human navigation: feature area (e.g. `"Orders"`) and labels. |
+
+### Operation
+
+`operation` says what an Interaction is for, so that a test can be chosen by meaning and not by method ([ADR 0035](decisions/0035-operations.md)):
+
+```json
+"operation": { "action": "read", "entityRef": "ent_01M8QEDC0H000000000000000H", "scope": "instance" }
+```
+
+| Member | Meaning |
+| --- | --- |
+| `action` | Required. One of `create`, `read`, `update`, `delete`, `search`, `side-effect`, `authenticate`, `deauthenticate`, `authorize`, `state-change`, `other`: the list of an outcome's `effect` (`schemas/primitives/effect.json`). |
+| `entityRef` | The Entity it acts on ([Data Model](data-model.md)). |
+| `scope` | `instance`: one object, which a parameter identifies. `collection`: the set of objects, as in a list, a search or a create. |
+
+It is your statement of purpose. The `outcomes` of Observations are the evidence of what happened ([Observations](observations.md)). `WASMS-L110` reports an action that contradicts `safety`, and `WASMS-L210` an Interaction whose allowed Observations never show the stated action. Importers do not write `operation`.
 
 ---
 

@@ -46,6 +46,7 @@ Three links tie your API surface back to business Entities:
 
 1. **Parameters & Inputs (`entityRef`)** — marks which Entity an identifier refers to (for example, `orderId` → `Order`).
 2. **Observation Outcomes (`outcomes[].entityRef`)** — records what an Interaction did to that Entity (`create`, `read`, `update`, `delete`, `search`).
+   An Interaction's `operation` states the same as a purpose, without an Observation: `{ "action": "read", "entityRef": "ent_…", "scope": "instance" }` ([Protocols](protocols.md#operation)).
 3. **Principal Ownership (`Principal.owns`)** — lists concrete Entity instances owned by each test user, which `roleRelative` inputs pull from when testing IDOR ([Roles & Principals](roles-and-principals.md)).
 
 ---
