@@ -122,6 +122,7 @@ As you map each Interaction:
 - **Keep Shapes inline by default**; promote to a standalone `shapes/shp_….json` only when a value is shared across endpoints, tracked as `essential`/`secret`, or used on an Entity ([Shapes](shapes.md)).
 - **Set `safety`** on every non-GET/HEAD/OPTIONS Interaction (`WASMS-L204`) and `doNotFuzz: true` on risky endpoints.
 - **Add Observations** for each State you test, including `response.signature` (if different from the Interface default) and `disposition`.
+- **State who should get in** with `intendedAccess` when you know it: `{ "who": { "roleRef": "rol_01J…" }, "access": "allowed", "objects": "own", "basis": "stated" }`. `wasms analyze` then reports Observations that contradict it ([Roles & Principals](roles-and-principals.md#intended-access)).
 - **Give required parameters a `default`** when the Interaction has no Observation that got through, for example when it comes from documentation: `"default": { "literal": "MUG-01" }` or `"default": { "roleRelative": { "ownership": "self" } }`. A request can then be built without an Observation ([Materialization](materialization.md#requests-from-defaults), `WASMS-L209`).
 
 An Observation is an entry in the Interaction's `observations` list, not a file. It needs an id of its own (`npx wasms new-id observation`) and the State that sent the request:

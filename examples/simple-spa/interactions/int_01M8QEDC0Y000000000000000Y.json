@@ -19,6 +19,30 @@
     ]
   },
   "safety": "destructive",
+  "intendedAccess": [
+    {
+      "who": {
+        "roleRef": "rol_01M8QEDC070000000000000007"
+      },
+      "access": "allowed",
+      "basis": "stated"
+    },
+    {
+      "who": {
+        "authenticated": true
+      },
+      "access": "denied",
+      "basis": "stated",
+      "note": "Only administrators manage users."
+    },
+    {
+      "who": {
+        "anyone": true
+      },
+      "access": "denied",
+      "basis": "assumed"
+    }
+  ],
   "doNotFuzz": true,
   "preconditions": {
     "description": "Admin only.",

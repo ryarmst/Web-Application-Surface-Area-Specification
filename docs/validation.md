@@ -73,6 +73,7 @@ npx wasms matrix examples/simple-spa
 Prints an **Interaction × State** coverage table:
 - Observed dispositions appear directly in each cell (e.g., `allowed`, `denied`, `allowed,denied`).
 - **`UNTESTED`** marks an applicable State with no Observation on that Interaction.
+- **`!`** after a cell marks Observations that contradict the Interaction's `intendedAccess` ([Roles & Principals](roles-and-principals.md#intended-access)).
 - **`-`** marks a State excluded by the Interface's `applicableStateRefs`.
 
 The browser Explorer renders the same matrix interactively.

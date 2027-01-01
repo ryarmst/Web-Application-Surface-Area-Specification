@@ -29,7 +29,7 @@ Each rule has one confidence, given in the table below.
 
 ---
 
-## Rules (`WASMS-A001` to `WASMS-A016`)
+## Rules (`WASMS-A001` to `WASMS-A018`)
 
 "Authentication flows" below are Interactions used by a Workflow whose `standardFlow` is `authentication`, `registration`, `password-reset`, `mfa-enrollment`, `mfa-challenge`, `logout`, `token-refresh`, `oauth2-authorization-code` or `oauth2-client-credentials`. Rules about access control leave them out, because sign-in and sign-up endpoints are open by design.
 
@@ -54,6 +54,8 @@ An Interaction is "state-changing" when its `safety` is anything but `safe`. Wit
 | WASMS-A014 | Orphan data flow | low | A standalone Shape with `semantic: "identifier"` that parameters or inputs send but no recorded response, output or outcome returns, so nothing in the model shows where its values come from. Also, an Entity that Principals own but no parameter, input, output or outcome refers to with `entityRef`. |
 | WASMS-A015 | Dead Control or Auth Scheme | medium | A Control whose `appliesTo` selects no Interaction, and an Auth Scheme that no State uses through `authSchemeRef`. |
 | WASMS-A016 | Possible CSRF gap | low | A state-changing Interaction, other than an authentication flow or sign-in and sign-out, runs on a `session-cookie` Auth Scheme (from its Interface's `authSchemeRefs` or its Observations' States) that records no defence against forged requests, and no Finding with code `csrf-protection` targets the Interaction or its Observations. A defence is a companion token with `purpose` `csrf` or no purpose, or an entry in `csrf.defenses` other than `none` and `same-site-cookie`. Tokens that are all `boundTo: none` count, and so do the token entries in `defenses`, only when they are accepted in headers alone. Interactions in `csrf.exemptInteractionRefs` are reported in any case. |
+| WASMS-A017 | Access that the model says is not intended | high | An `allowed` Observation of a State that the Interaction's `intendedAccess` denies ([Roles & Principals](roles-and-principals.md#intended-access)). Also an `allowed` Observation on another Principal's object when the intention is `objects: "own"`: an input is `roleRelative` with ownership `other`, or a literal that `Principal.owns` gives to another Principal for the parameter's Entity and not to the acting one. Observations that a Finding targets are left out. The quick fix raises a `bfla` or `idor` Finding. States that no rule covers are not judged. |
+| WASMS-A018 | Intended access was denied | low | A `denied` Observation of a State that `intendedAccess` allows, when that State has no `allowed` Observation on the Interaction. With `objects: "own"` it is reported only when the inputs show that the object is the State's own. Usually the session, an input or the rule is wrong. |
 
 ### Rules that read evidence
 
@@ -99,7 +101,7 @@ In the explorer, **Suppress** on a result asks for a reason, and with results gr
 
 ## Adding an Analysis Rule
 
-1. Claim the next free id, `WASMS-A017` onward. Ids are never reused.
+1. Claim the next free id, `WASMS-A019` onward. Ids are never reused.
 2. Implement it in `analyzeGraph` in `packages/core/src/analysis.ts` and register it in `ANALYSIS_RULES`, with `evidence: true` if it needs exchange bodies.
 3. Document it in the table above (a test fails when this page and `ANALYSIS_RULES` disagree).
 4. Add a test in `packages/core/src/analysis.test.ts` with a model variant that triggers the rule and one that does not. Run `wasms analyze examples/*/` to check that the examples stay free of false positives.

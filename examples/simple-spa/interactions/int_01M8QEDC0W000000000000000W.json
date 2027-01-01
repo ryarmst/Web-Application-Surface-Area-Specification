@@ -25,6 +25,32 @@
     "responseContentType": "application/json"
   },
   "safety": "safe",
+  "intendedAccess": [
+    {
+      "who": {
+        "roleRef": "rol_01M8QEDC060000000000000006"
+      },
+      "access": "allowed",
+      "objects": "own",
+      "basis": "stated",
+      "note": "The API documentation says a customer reads their own orders."
+    },
+    {
+      "who": {
+        "roleRef": "rol_01M8QEDC070000000000000007"
+      },
+      "access": "allowed",
+      "objects": "any",
+      "basis": "stated"
+    },
+    {
+      "who": {
+        "anyone": true
+      },
+      "access": "denied",
+      "basis": "assumed"
+    }
+  ],
   "group": "Orders",
   "externalTests": [
     {

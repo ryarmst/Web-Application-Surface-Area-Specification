@@ -53,7 +53,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Mapped Rules (`WASMS-L101` – `WASMS-L108`)
+## Mapped Rules (`WASMS-L101` – `WASMS-L109`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -65,6 +65,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L106 | Observation has no disposition | An Observation omits `disposition`, so it shows as `?` in the authorization matrix. |
 | WASMS-L107 | Shape is still opaque | A Shape uses `kind: "opaque"`, marking a value whose structure has not been analyzed yet. |
 | WASMS-L108 | Interface has no Interactions | An Interface exists in the graph with zero Interactions pointing to it via `interfaceRef`. |
+| WASMS-L109 | Intended-access rules contradict each other | Two rules in an Interaction's `intendedAccess` have the same `who`, and one says `allowed` and the other `denied`, or both say `allowed` with different `objects` ([Roles & Principals](roles-and-principals.md#intended-access)). |
 
 ---
 

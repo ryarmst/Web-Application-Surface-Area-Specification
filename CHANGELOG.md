@@ -30,6 +30,7 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 
 ### On the way to 1.0
 - A parameter can carry a `default`: a value that makes a normal, working request, with exactly one of `literal`, `expression`, `computed`, `roleRelative` and `generated` ([ADR 0033](docs/decisions/0033-parameter-defaults.md)). `materialize` without an Observation fills the parameters from their defaults, marks the template with `source.basis: "defaults"` and reports a required parameter without one as `no-default`. Every template now has `source.basis`. New lint rules `WASMS-L022` (a literal default that does not fit its Shape) and `WASMS-L209` (no working request can be built). `core/variable.json` takes its value sources from `meta/value-source.json` and accepts what it did before.
+- An Interaction can state who should be able to use it: `intendedAccess`, a list of `{ who, access, objects?, basis?, note? }` rules for a Role, for `anyone` or for everyone who is `authenticated` ([ADR 0034](docs/decisions/0034-intended-access.md)). New analysis rules `WASMS-A017` (observed access that is not intended) and `WASMS-A018` (intended access that was denied), lint rule `WASMS-L109` (rules that contradict each other), and a `!` marker in `wasms matrix`. `@wasms/core` exports `intendedAccess`, `accessMismatches`, `objectOwnership` and `isAnonymous`.
 
 ### Protocols
 - New `document` protocol for HTML-serving Interfaces, with a `client` block (framework, CSP, routes, storage, postMessage listeners, DOM sinks, bundles).

@@ -5,6 +5,7 @@ export * from "./graph.js";
 export * from "./scope.js";
 export * from "./technology.js";
 export * from "./describe.js";
+export * from "./access.js";
 export * from "./fit.js";
 export * from "./export.js";
 export { MODEL_DATA_KEYS, isDataKey, pointer, walkModel } from "./walk.js";

@@ -10,6 +10,7 @@ import {
   parseSuppressions,
   OBJECT_TYPES,
   WASMS_VERSION,
+  accessMismatches,
   lintGraph,
   migrate05,
   newId,
@@ -222,14 +223,19 @@ async function matrix(dir: string): Promise<number> {
   const { graph } = await loadFolder(dir);
   const states = graph.states;
   const header = ["Interaction", ...states.map((s) => s.name)];
+  let marked = 0;
   const rows = graph.authzMatrix().map(({ interaction, cells }) => {
     const iface = graph.interfaceOf(interaction);
     const applicable = new Set(iface ? graph.applicableStates(iface).map((s: State) => s.id) : []);
+    const mismatches = accessMismatches(graph, interaction);
     return [
       interaction.name,
       ...states.map((s) => {
         const d = cells.get(s.id);
-        if (d) return d.map((x) => x ?? "?").join(",");
+        // A cell whose Observations contradict the Interaction's intendedAccess.
+        const mark = mismatches.some((m) => m.stateRef === s.id) ? " !" : "";
+        if (mark) marked++;
+        if (d) return d.map((x) => x ?? "?").join(",") + mark;
         return applicable.has(s.id) ? "UNTESTED" : "-";
       }),
     ];
@@ -239,6 +245,7 @@ async function matrix(dir: string): Promise<number> {
   console.log(line(header));
   console.log(widths.map((w) => "-".repeat(w)).join("-|-"));
   for (const r of rows) console.log(line(r));
+  if (marked) console.log(`\n! ${marked} ${marked === 1 ? "cell contradicts" : "cells contradict"} the intended access of the Interaction (wasms analyze, WASMS-A017 and WASMS-A018).`);
   return 0;
 }
 

@@ -1430,6 +1430,66 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "boolean",
     "description": "Automated tools must not mutate this Interaction's inputs."
    },
+   "intendedAccess": {
+    "type": "array",
+    "description": "Who should be able to use this Interaction, as the owner states or the modeller assumes. Observations record what happened; this records what is meant to happen. A State that no rule covers has no stated intention (docs/roles-and-principals.md#intended-access).",
+    "items": {
+     "type": "object",
+     "properties": {
+      "who": {
+       "type": "object",
+       "description": "Exactly one of: a Role, anyone (with or without a session), or anyone with a session.",
+       "properties": {
+        "roleRef": {
+         "$ref": "../meta/ids.json#/$defs/role"
+        },
+        "anyone": {
+         "const": true
+        },
+        "authenticated": {
+         "const": true
+        }
+       },
+       "minProperties": 1,
+       "maxProperties": 1,
+       "additionalProperties": false
+      },
+      "access": {
+       "type": "string",
+       "enum": [
+        "allowed",
+        "denied"
+       ]
+      },
+      "objects": {
+       "type": "string",
+       "enum": [
+        "own",
+        "any"
+       ],
+       "default": "any",
+       "description": "For an allowed rule on an Interaction that addresses one Entity instance: own means only instances the acting Principal owns; any means every instance."
+      },
+      "basis": {
+       "type": "string",
+       "enum": [
+        "stated",
+        "assumed"
+       ],
+       "default": "assumed",
+       "description": "stated: the owner of the application or its documentation says so. assumed: the modeller concluded it."
+      },
+      "note": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "who",
+      "access"
+     ],
+     "additionalProperties": false
+    }
+   },
    "preconditions": {
     "$ref": "precondition.json"
    },

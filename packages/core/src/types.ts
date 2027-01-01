@@ -491,12 +491,25 @@ export interface Interface extends DocumentBase {
 
 export type Safety = "safe" | "state-changing" | "destructive" | "external-side-effect";
 
+/** Who should be able to use an Interaction (docs/roles-and-principals.md#intended-access). */
+export interface AccessRule {
+  /** Exactly one member. */
+  who: { roleRef?: string; anyone?: true; authenticated?: true };
+  access: "allowed" | "denied";
+  /** Default `any`. */
+  objects?: "own" | "any";
+  /** Default `assumed`. */
+  basis?: "stated" | "assumed";
+  note?: string;
+}
+
 export interface Interaction extends DocumentBase, Navigation {
   interfaceRef: string;
   protocol: Protocol;
   representation: Representation;
   safety?: Safety;
   doNotFuzz?: boolean;
+  intendedAccess?: AccessRule[];
   preconditions?: Precondition;
   observations?: Observation[];
   externalTests?: ExternalTest[];

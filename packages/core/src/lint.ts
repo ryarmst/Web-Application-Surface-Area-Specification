@@ -2,6 +2,7 @@
 //   error       the graph is broken
 //   mapped      the graph is usable but incomplete for people
 //   scan-ready  what automated testing still needs
+import { contradictoryAccessRules } from "./access.js";
 import { criterionError } from "./criteria.js";
 import { ExpressionError, expressionsIn, parseTemplate } from "./expressions.js";
 import { registries } from "./generated/registries.js";
@@ -93,6 +94,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L106": { level: "mapped", title: "Observation has no disposition" },
   "WASMS-L107": { level: "mapped", title: "Shape is still opaque" },
   "WASMS-L108": { level: "mapped", title: "Interface has no Interactions" },
+  "WASMS-L109": { level: "mapped", title: "Intended-access rules contradict each other" },
   "WASMS-L201": { level: "scan-ready", title: "Interaction has no Observations" },
   "WASMS-L202": { level: "scan-ready", title: "No signature identifies a denied or unauthenticated response" },
   "WASMS-L203": { level: "scan-ready", title: "State with a Principal has no way to authenticate" },
@@ -412,6 +414,9 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   if (!observations.length) report("WASMS-L201", `Interaction '${interaction.name}' has no Observations`, { id });
   if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety) {
     report("WASMS-L204", `${rep.method} Interaction has no safety level`, { id, path: "/safety" });
+  }
+  for (const [first, second] of contradictoryAccessRules(interaction)) {
+    report("WASMS-L109", `intendedAccess rules ${first + 1} and ${second + 1} name the same \`who\` and disagree`, { id, path: `/intendedAccess/${second}` });
   }
   // Parameter defaults: a value for a request that no Observation describes (docs/materialization.md#requests-from-defaults).
   const info = protocolInfo(interaction.protocol);

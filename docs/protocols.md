@@ -27,6 +27,7 @@ Regardless of protocol, every Interaction supports:
 | `observations` | Recorded behavioral variants per actor ([Observations](observations.md)). |
 | `safety` | Scanner guardrail: `safe`, `state-changing`, `destructive`, or `external-side-effect`. Non-GET/HEAD/OPTIONS Interactions without `safety` trigger `WASMS-L204`. |
 | `doNotFuzz` | When `true`, automated tools must never send mutated payloads here. |
+| `intendedAccess` | Who should be able to use it: rules of `{ who, access, objects?, basis?, note? }` ([Roles & Principals](roles-and-principals.md#intended-access)). |
 | `preconditions` | What must hold first: `statesAnyOf`, `statesAllOf`, `rolesAnyOf`, `contextsAllOf`, `priorInteractions`, `priorWorkflows`, `otherRequirements`. |
 | `externalTests` | Links to external QA/E2E or scanner tests: `{ system, id, url?, description? }`. |
 | `group`, `tags` | Human navigation: feature area (e.g. `"Orders"`) and labels. |

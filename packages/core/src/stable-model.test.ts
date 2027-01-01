@@ -6,7 +6,7 @@ import { lintGraph } from "./lint.js";
 import { schemaUrl, validateAgainst } from "./validate.js";
 
 const prov = { origin: "manual", verified: true, confidence: 1 };
-const id = (prefix: string, n: number) => `${prefix}_01KC00000000000000000000${String(n).padStart(2, "0")}`;
+export const id = (prefix: string, n: number) => `${prefix}_01KC00000000000000000000${String(n).padStart(2, "0")}`;
 export const IDS = { app: id("app", 1), tgt: id("tgt", 1), ifc: id("ifc", 1), int: id("int", 1), admin: id("rol", 1), user: id("rol", 2), adminState: id("st", 1), userState: id("st", 2), anonymous: id("st", 3), alice: id("prn", 1), bob: id("prn", 2), order: id("ent", 1) };
 
 type Doc = Record<string, unknown>;
@@ -92,5 +92,81 @@ describe("parameter defaults (ADR 0033)", () => {
     expect(lint(model({ observations: [observation(1, IDS.userState, { disposition: "denied" })] }), "WASMS-L209")).toEqual(l209);
     // Nothing is required, so the request is complete as it is.
     expect(lint(model({ representation: { method: "GET", path: "/orders", parameters: [{ name: "q", in: "query", shape: { kind: "string" } }] } }), "WASMS-L209")).toEqual([]);
+  });
+});
+
+describe("intended access (ADR 0034)", () => {
+  const role = (roleRef: string, access: string, rest: Doc = {}) => ({ who: { roleRef }, access, ...rest });
+  const run = async (docs: Doc[], rule: string) => {
+    const { analyzeGraph } = await import("./analysis.js");
+    return analyzeGraph(graphOf(docs), { rules: [rule] }).map((r) => `${r.id} ${r.key.split(":").slice(2).join(":")}`.trim());
+  };
+
+  it("takes one key in `who`, and allowed or denied", () => {
+    const ok = [role(IDS.admin, "allowed", { objects: "any", basis: "stated", note: "n" }), { who: { anyone: true }, access: "denied" }, { who: { authenticated: true }, access: "allowed", objects: "own" }];
+    expect(schemaErrors(model({ intendedAccess: ok }))).toEqual([]);
+    for (const bad of [{ who: {}, access: "allowed" }, { who: { anyone: true, authenticated: true }, access: "allowed" }, { who: { anyone: false }, access: "allowed" }, { who: { anyone: true } }, { who: { anyone: true }, access: "maybe" }]) {
+      expect(schemaErrors(model({ intendedAccess: [bad] })), JSON.stringify(bad)).not.toEqual([]);
+    }
+  });
+
+  it("decides for a State by its Roles first, then by whether it is signed in", async () => {
+    const { intendedAccess } = await import("./access.js");
+    const rules = [role(IDS.admin, "allowed"), { who: { authenticated: true }, access: "allowed", objects: "own" }, { who: { anyone: true }, access: "denied" }];
+    const of = (roleRefs: string[], principalRef?: string) => intendedAccess({ intendedAccess: rules } as never, { roleRefs, ...(principalRef ? { principalRef } : {}) });
+    expect(of([IDS.admin], IDS.alice)).toMatchObject({ access: "allowed", objects: "any", rules: [0] });
+    expect(of([IDS.user], IDS.bob)).toMatchObject({ access: "allowed", objects: "own", rules: [1] });
+    expect(of([])).toMatchObject({ access: "denied", rules: [2] });
+    // One Role that is allowed is enough, and a Role rule wins over a general one.
+    const mixed = { intendedAccess: [role(IDS.admin, "allowed"), role(IDS.user, "denied"), { who: { anyone: true }, access: "allowed" }] } as never;
+    expect(intendedAccess(mixed, { roleRefs: [IDS.user, IDS.admin] })?.access).toBe("allowed");
+    expect(intendedAccess(mixed, { roleRefs: [IDS.user] })?.access).toBe("denied");
+    // Nothing is stated for a State that no rule covers.
+    expect(intendedAccess({ intendedAccess: [role(IDS.admin, "allowed")] } as never, { roleRefs: [IDS.user] })).toBeUndefined();
+    expect(intendedAccess({ intendedAccess: [{ who: { authenticated: true }, access: "allowed" }] } as never, {})).toBeUndefined();
+  });
+
+  it("reports access that is not intended (WASMS-A017)", async () => {
+    const rules = [role(IDS.admin, "allowed"), role(IDS.user, "denied"), { who: { anyone: true }, access: "denied" }];
+    const docs = model({ intendedAccess: rules, observations: [observation(1, IDS.adminState), observation(2, IDS.userState), observation(3, IDS.anonymous), observation(4, IDS.userState, { disposition: "denied" })] });
+    expect(await run(docs, "WASMS-A017")).toEqual([`${id("obs", 2)} not-intended`, `${id("obs", 3)} not-intended`]);
+    // Without rules, and for a State no rule covers, nothing is reported.
+    expect(await run(model({ observations: [observation(2, IDS.userState)] }), "WASMS-A017")).toEqual([]);
+    expect(await run(model({ intendedAccess: [role(IDS.admin, "allowed")], observations: [observation(2, IDS.userState)] }), "WASMS-A017")).toEqual([]);
+  });
+
+  it("reports access to another user's object where only own objects are meant (WASMS-A017)", async () => {
+    const own = [role(IDS.user, "allowed", { objects: "own" }), role(IDS.admin, "allowed")];
+    const input = (value: Doc) => ({ inputs: [{ parameter: "orderId", ...value }] });
+    const docs = model({
+      intendedAccess: own,
+      observations: [
+        observation(1, IDS.userState, input({ literal: "2002" })),
+        observation(2, IDS.userState, input({ literal: 1001 })),
+        observation(3, IDS.userState, input({ roleRelative: { ownership: "other" } })),
+        observation(4, IDS.userState, input({ literal: "9999" })),
+        observation(5, IDS.adminState, input({ literal: "2002" })),
+      ],
+    });
+    expect(await run(docs, "WASMS-A017")).toEqual([`${id("obs", 2)} not-own`, `${id("obs", 3)} not-own`]);
+  });
+
+  it("notes intended access that was denied (WASMS-A018)", async () => {
+    const rules = [role(IDS.user, "allowed"), role(IDS.admin, "allowed", { objects: "own" })];
+    const denied = { disposition: "denied", response: { signature: [{ condition: "$statusCode == 403" }] } };
+    expect(await run(model({ intendedAccess: rules, observations: [observation(1, IDS.userState, denied)] }), "WASMS-A018")).toEqual([id("obs", 1)]);
+    // The State got in with other inputs, so the denial is about the inputs.
+    expect(await run(model({ intendedAccess: rules, observations: [observation(1, IDS.userState, denied), observation(2, IDS.userState)] }), "WASMS-A018")).toEqual([]);
+    // With own objects only, a denial counts when the object is the State's own.
+    expect(await run(model({ intendedAccess: rules, observations: [observation(1, IDS.adminState, denied)] }), "WASMS-A018")).toEqual([]);
+    expect(await run(model({ intendedAccess: rules, observations: [observation(1, IDS.adminState, { ...denied, inputs: [{ parameter: "orderId", literal: 1001 }] })] }), "WASMS-A018")).toEqual([id("obs", 1)]);
+  });
+
+  it("checks the rules themselves (WASMS-L002, WASMS-L109)", () => {
+    const missing = id("rol", 9);
+    expect(lint(model({ intendedAccess: [role(missing, "allowed")] }), "WASMS-L002")).toEqual(["WASMS-L002 /intendedAccess/0/who/roleRef"]);
+    expect(lint(model({ intendedAccess: [role(IDS.user, "allowed"), role(IDS.admin, "allowed"), role(IDS.user, "denied")] }), "WASMS-L109")).toEqual(["WASMS-L109 /intendedAccess/2"]);
+    expect(lint(model({ intendedAccess: [{ who: { anyone: true }, access: "allowed", objects: "own" }, { who: { anyone: true }, access: "allowed" }] }), "WASMS-L109")).toEqual(["WASMS-L109 /intendedAccess/1"]);
+    expect(lint(model({ intendedAccess: [role(IDS.user, "allowed"), role(IDS.user, "allowed", { note: "again" })] }), "WASMS-L109")).toEqual([]);
   });
 });
