@@ -71,7 +71,7 @@ Every document names `https://wasms.dev/schemas/0.6/…`. Nothing is served ther
 
 - An outbound Interaction says nothing of retries, source addresses or the order of deliveries.
 - `effect` is closed. Whether it takes `x-` terms later is left open on purpose ([ADR 0037](decisions/0037-open-lists.md)).
-- The importers do not write `operation` or `default`. Both can be derived from traffic in many cases.
+- The importers write `operation` only where a path parameter has an Entity ([ADR 0035](decisions/0035-operations.md)), and no `default`. More of both can be derived from traffic.
 
 ## What 1.0 does not wait for
 

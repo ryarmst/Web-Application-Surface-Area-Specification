@@ -2,6 +2,7 @@ export { ImportError, parseHar } from "./har.js";
 export { MAX_DECODED_BODY, parseBurpXml, rawToHarEntry, splitHttpMessage } from "./burp.js";
 export { mergeShapes, shapeOfValue } from "./shapes.js";
 export { EXTENSION, planImport, type ImportFormat, type ImportPlan, type ImportReport, type PlanOptions, type Reading, type UnknownSession } from "./plan.js";
+export { inferOperation, inferOperations } from "./infer-operation.js";
 export { planDecisions, type Decision, type MappingPlan } from "./decide.js";
 export {
   contextName,

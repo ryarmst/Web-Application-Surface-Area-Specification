@@ -44,6 +44,20 @@ Earlier versions put all operations at one address into one `rest` Interaction. 
 
 **Interactions.** A request belongs to an existing Interaction when that Interaction's path template matches the request path and their signatures agree ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)); when several templates match, the one with the most literal text wins. Otherwise a new Interaction is made with `inferPathTemplate`, so `/api/orders/ord_7c1f00a1` becomes `/orders/{orderId}` on the `/api` Interface. A template made that way takes no plain word for an id (`/issues/gantt` is not an issue), unless the server answers 400, 404, 410 or 422. Parameters come from the path, the query string, headers that browsers do not add on their own, and top-level JSON, form and multipart body members, each with an inline Shape ([ADR 0013](../../docs/decisions/0013-shapes.md)). A later request can add parameters (a query parameter seen only on the second page, say). Shapes are taken only from requests the server accepted, so a value that drew a 400 does not widen a parameter's Shape. Shapes and optional parameters keep growing with later imports until somebody verifies, renames or describes the Interaction. From then on its Shapes stay, and the mapping checks report what does not fit. A change to a Shape alone does not stop it, so verify an Interaction whose Shapes you edited. New Interactions get a `safety` guessed from the method.
 
+**Operations.** An import writes what a `rest` Interaction does (`operation`) only where the model already says which Entity a path is about ([ADR 0035](../../docs/decisions/0035-operations.md#amendment-2027-01-01-importers-write-an-operation-where-the-model-says-enough)). An import creates no Entities and gives no parameter an `entityRef`, so a first import writes none. Once somebody gives a path parameter its Entity, the next import fills in:
+
+| Request | Operation |
+| --- | --- |
+| `GET` on a path that ends in that parameter, such as `/orders/{orderId}` | `read`, `instance` |
+| `PUT` or `PATCH` on it | `update`, `instance` |
+| `DELETE` on it | `delete`, `instance` |
+| `GET` on the path before the parameter (`/orders`), on the same Interface | `read`, `collection` |
+| `POST` on that path | `create`, `collection` |
+
+The Entity is the parameter's. A list is `read`, not `search`, because a method and a path do not show that criteria choose the objects. Nothing is written for other methods, for a path such as `/orders/{orderId}/invoice`, for a collection whose instance paths name two Entities, for an Interaction with a `discriminator`, for an outbound one, or for `document`, `graphql`, `soap` and `websocket` Interactions.
+
+An operation that is there is never replaced, whoever wrote it, so correct one that is wrong and it stays. An Interaction that a person verified or accepted gets none. The operation has no provenance of its own: like `safety`, it is covered by the Interaction's, and the import's report names the Interactions it set. An inferred operation does not count as somebody having worked on the Interaction, so its Shapes keep growing.
+
 A `POST` that asks for another method, in a field or query parameter `_method` or a header such as `X-HTTP-Method-Override`, gets a `discriminator` with it, and the `safety` of the method it asks for. An edit form and a delete button at one address thus become two Interactions. An Interaction in the model that has any other discriminator, such as `grant_type`, matches the requests that carry its value. One without a discriminator, from an import before 2026-12-29, stays as it is and may mix both.
 
 <a id="requests-that-found-nothing"></a>**Requests that found nothing.** Whoever explores an application tries addresses that do not exist. An address whose every request got 404 or 410 makes no Interaction, its exchanges are not stored, and the report lists it. It does count:
@@ -136,6 +150,8 @@ const states = await readContext("capture.har"); // undefined without a context 
 const { report, changeset } = await importIntoStore(store, "shop", entries, { format: "har", actor: "alice", ...(states && { states }) });
 ```
 
+`inferOperation(graph, interaction)` returns the operation the rules above give an Interaction, or undefined, and `inferOperations(graph)` sets it on every Interaction that lacks one.
+
 `planImport(documents, entries, options)` does the work without touching a store or the disk. It returns the documents to write (new and changed, in full), the exchanges to store and a report, so other callers (the MCP server, the Burp extension) can apply the plan their own way. `importIntoFolder` applies it to an application folder. `parseBurpXml` reads a Burp XML export (base64 or plain items, chunked and gzip, deflate or br bodies) into HAR entries. A body that would decompress to more than 64 MiB is kept compressed.
 
 ## Limits
@@ -146,7 +162,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 - When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
 - Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
-- No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
+- No Roles, Workflows or Entities are created, and no parameter gets an `entityRef` or a `default`. An `operation` is written only once a person or another tool has given a path parameter its Entity. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.
 
 ## OpenAPI
@@ -180,8 +196,8 @@ npx wasms export openapi --app shop --out shop.openapi.yaml  # or a folder: wasm
 
 **Over a model built from traffic, and re-import.** An operation whose signature matches an Interaction already on the Target Scope ([ADR 0008](../../docs/decisions/0008-interaction-signatures.md)) does not create one:
 
-- **From traffic or by hand:** the Interaction keeps its name, path template, parameters and Observations. The spec fills in what it lacks: a description, the `operationId`, the response media type, the group, parameters the traffic never sent, and parameter descriptions. It also adds `{ origin: documented, source: "wasms import openapi" }` to `provenance.corroboratedBy`, so `wasms verify` counts the Interaction as recorded by two independent sources. Auth Schemes and Shapes the spec matches are corroborated the same way.
-- **From an earlier import of a spec:** the Interaction is refreshed from the spec, keeping its id and Observations.
+- **From traffic or by hand:** the Interaction keeps its name, path template, parameters and Observations. The spec fills in what it lacks: a description, the `operationId`, the response media type, the group, parameters the traffic never sent, parameter descriptions, and an `operation` under the rules [above](#what-an-import-produces). It also adds `{ origin: documented, source: "wasms import openapi" }` to `provenance.corroboratedBy`, so `wasms verify` counts the Interaction as recorded by two independent sources. Auth Schemes and Shapes the spec matches are corroborated the same way.
+- **From an earlier import of a spec:** the Interaction is refreshed from the spec, keeping its id, its Observations and an `operation` it has. Its parameters are replaced by the spec's, so an `entityRef` given to one of them is lost, and such an Interaction gets no operation from an import.
 
 Importing the same spec twice changes nothing. On the shopfront capture, the spec in `test/fixtures/shopfront.openapi.json` matches 17 of its 18 operations. The 18th, `PUT /cart/items/{sku}`, is one the capture never used.
 

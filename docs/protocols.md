@@ -69,7 +69,7 @@ Regardless of protocol, every Interaction supports:
 | `entityRef` | The Entity it acts on ([Data Model](data-model.md)). |
 | `scope` | `instance`: one object, which a parameter identifies. `collection`: the set of objects, as in a list, a search or a create. |
 
-It is your statement of purpose. The `outcomes` of Observations are the evidence of what happened ([Observations](observations.md)). `WASMS-L110` reports an action that contradicts `safety`, and `WASMS-L210` an Interaction whose allowed Observations never show the stated action. Importers do not write `operation`.
+It is your statement of purpose. The `outcomes` of Observations are the evidence of what happened ([Observations](observations.md)). `WASMS-L110` reports an action that contradicts `safety`, and `WASMS-L210` an Interaction whose allowed Observations never show the stated action. The importers write an `operation` only for a `rest` Interaction whose path ends in, or leads to, a path parameter that has an `entityRef`, and never replace one ([`@wasms/import`](../packages/import/README.md#what-an-import-produces)).
 
 ### Direction: requests the application sends
 
