@@ -319,6 +319,20 @@ describe("map_traffic", () => {
     }
   });
 
+  it("asks about a key in a header of its own, until a decision says that it carries the session", async () => {
+    const capture = JSON.parse(har([{ url: `${S}/me` }, { url: `${S}/me?b=1` }, { url: `${S}/open` }]));
+    for (const n of [0, 1]) capture.log.entries[n].request.headers.push({ name: "X-Shop-Key", value: `KEY-${n}` });
+    await writeFile(join(captures, "key.har"), JSON.stringify(capture));
+    const { call, map } = await connect();
+    const point = /- 2 requests that count as Anonymous send the header X-Shop-Key \(2 values, such as [0-9a-f]{12}\)\. .* Decide with session/;
+    const { text } = await call("ingest_capture", { app: "shop", file: "key.har" });
+    expect(text).toMatch(point);
+    expect(text.match(/X-Shop-Key/g)).toHaveLength(1);
+    const decided = await map([{ kind: "session", carriedBy: { in: "header", name: "X-Shop-Key" } }]);
+    expect(decided.text).not.toMatch(point);
+    expect(decided.text.match(/Session [0-9a-f]{8} \(header X-Shop-Key/g)).toHaveLength(2);
+  });
+
   it("writes nothing when one decision cannot be applied", async () => {
     const { map } = await ingested();
     const before = await latest();
