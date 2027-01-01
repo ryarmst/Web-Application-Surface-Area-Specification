@@ -21,6 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
+| Importer: each operation of a GraphQL batch is modelled, and a `template` decision joins paths whose words below it were read as values | `claude/importer-batches` | Claude (wasms-constructor session) | In review |
 | The Changes queue: decide about single objects, edit before accepting ([The-Orchestrator issue 80](https://github.com/ryarmst/The-Orchestrator/issues/80)) | `claude/changes-queue` | Claude | In review |
 
 ## Files

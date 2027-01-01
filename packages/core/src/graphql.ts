@@ -1,9 +1,9 @@
 // Reads GraphQL operations from captured HTTP requests (docs/protocols.md, "GraphQL"): what the operation is,
 // the variables sent with it and the values written into its document.
 import { Kind, parse, print, visit, type ConstValueNode, type DocumentNode, type FragmentDefinitionNode, type OperationDefinitionNode, type SelectionSetNode, type TypeNode, type ValueNode } from "graphql";
-import { headerValue, type CapturedRequest } from "./capture.js";
+import { capturedRequest, headerValue, responseText, type CapturedRequest } from "./capture.js";
 import { hashText } from "./evidence.js";
-import type { JsonValue, Shape } from "./types.js";
+import type { GraphqlRepresentation, HarEntry, Interaction, JsonValue, Shape } from "./types.js";
 
 export interface SentVariable {
   name: string;
@@ -176,10 +176,42 @@ function callOf(payload: unknown): GraphqlCall | undefined {
 /** The GraphQL operation a request sends; undefined when it sends none, or several at once. */
 export const readGraphql = (request: CapturedRequest): GraphqlCall | undefined => callOf(payloadOf(request));
 
-/** How many GraphQL operations a request sends as one batch; 0 when it is not a batch. */
-export function graphqlBatchSize(request: CapturedRequest): number {
-  const payload = payloadOf(request);
-  return Array.isArray(payload) && payload.length && payload.every((p) => callOf(p)) ? payload.length : 0;
+const looksLikeCall = (payload: unknown) => isObject(payload) && ((typeof payload.query === "string" && !!payload.query) || !!persistedHashOf(payload));
+
+/**
+ * The operations that a request sends as one GraphQL batch, each as if it was sent alone: with its member of the request,
+ * and its member of the answer. Undefined when the request is not a batch. A server that refuses the batch answers once,
+ * and that is the answer to every operation.
+ */
+export function graphqlBatch(entry: HarEntry): HarEntry[] | undefined {
+  if (!/^\s*\[/.test(entry.request.postData?.text ?? "")) return undefined;
+  const sent = payloadOf(capturedRequest(entry));
+  if (!Array.isArray(sent) || !sent.length || !sent.every(looksLikeCall) || !sent.some(callOf)) return undefined;
+  const answers = json(responseText(entry));
+  const own = Array.isArray(answers) && answers.length === sent.length ? answers : undefined;
+  return sent.map((payload, n): HarEntry => {
+    const { encoding: _, size: __, ...content } = entry.response?.content ?? {};
+    return {
+      ...entry,
+      request: { ...entry.request, postData: { ...entry.request.postData, text: JSON.stringify(payload) } },
+      ...(entry.response && own ? { response: { ...entry.response, content: { ...content, text: JSON.stringify(own[n]) } } } : {}),
+    };
+  });
+}
+
+/** What an exchange says about one Interaction: all of it, or of a GraphQL batch the operations that the Interaction describes. */
+export function entriesOf(interaction: Pick<Interaction, "protocol" | "representation">, entry: HarEntry): HarEntry[] {
+  const batch = interaction.protocol === "graphql" ? graphqlBatch(entry) : undefined;
+  if (!batch) return [entry];
+  const rep = interaction.representation as GraphqlRepresentation;
+  const document = rep.document && !rep.operationName ? normalizeGraphqlDocument(rep.document) : undefined;
+  return batch.filter((part) => {
+    const call = readGraphql(capturedRequest(part));
+    if (!call) return false;
+    if (call.persistedHash && call.persistedHash === rep.documentHash) return true;
+    if (call.operationName) return call.operationName === rep.operationName && (!call.document || call.operationType === rep.operationType);
+    return !!document && !!call.document && normalizeGraphqlDocument(call.document) === document;
+  });
 }
 
 /**

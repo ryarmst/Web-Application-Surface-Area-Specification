@@ -556,6 +556,27 @@ describe("list_exchanges", () => {
     expect(text).toMatch(new RegExp(`</captured-[0-9a-f]+>\\n[^\\n]*offset ${shown}`));
   });
 
+  it("names the Interactions of every operation in a GraphQL batch", async () => {
+    const call = (name: string, id: string) => ({ query: `query ${name}($id: ID!) { ${name.toLowerCase()}(id: $id) }`, variables: { id } });
+    const odd = { data: { book: null }, errors: [{ message: "odd" }] };
+    await writeFile(join(captures, "batch.har"), har(["1", "2", "3"].map((id) => ({ method: "POST", url: `${S}/graphql`, body: [call("Book", id), call("Shelf", `s${id}`)], answer: [odd, { data: { shelf: Number(id) } }] }))));
+    const client = await connect();
+    const ingested = (await client.call("ingest_capture", { app: "shop", file: "batch.har" })).text;
+    expect(ingested).toMatch(/query Book {2}\| 3 exchanges \| error 200 ×3/);
+    expect(ingested).toMatch(/query Shelf {2}\| 3 exchanges \| allowed 200 ×3/);
+    expect(ingested).toMatch(/query Book.*: 3 answers with an error that no known code explains/);
+    expect(ingested).toContain("mapping: 3 of 3 exchanges pass");
+    const rows = async (args: Record<string, unknown>) => (await client.call("list_exchanges", args)).text.split("\n").filter((l) => l.startsWith("sha256:"));
+    // The second exchange is linked by no Observation, because only the first and the latest are.
+    for (const row of await rows({})) expect(row).toMatch(/200 error \| Anonymous \| query Book; 200 allowed \| Anonymous \| query Shelf \|/);
+    const shelf = (await byName("query Shelf")).id;
+    expect((await rows({ interaction: shelf })).map((r) => r.split(" | ").at(-1))).toEqual(['id="s1"', 'id="s2"', 'id="s3"']);
+    // They come in the order of the batch, not in that of the model.
+    await writeFile(join(captures, "turned.har"), har([{ method: "POST", url: `${S}/graphql`, body: [call("Shelf", "s4"), call("Book", "4")], answer: [{ data: { shelf: 4 } }, odd] }]));
+    await client.call("ingest_capture", { app: "shop", file: "turned.har" });
+    expect((await rows({ text: '"s4"' }))[0]).toMatch(/200 allowed \| Anonymous \| query Shelf; 200 error \| Anonymous \| query Book \|/);
+  });
+
   it("lists what is stored but not modelled, and works without write access", async () => {
     const { map } = await listed();
     await map([{ kind: "skip", path: "/open", reason: "Not ours" }]);

@@ -206,6 +206,7 @@ No tool sends an outbound Interaction. `materialize` answers with the diagnostic
 - Every operation needs either `operationName` or—for unnamed and persisted queries—`documentHash` (`sha256:<hex>`). Set `persistedQuery: true` for Automatic Persisted Queries (APQ).
 - `documentHash` is the hash that the client sends when it uses persisted queries. For any other unnamed operation it is the sha256 of the document after normalisation, so that the same operation with other values or another layout has the same hash: comments removed, one layout, and inline argument values blanked (`graphqlDocumentHash()` in `@wasms/core`).
 - `transport` defaults to `http` (or `websocket` for subscriptions).
+- Some clients send several operations in one request, as a JSON array, and get an array of answers back (a batch). Each operation is an Interaction of its own, as if it was sent alone, and the exchange is evidence for all of them. A signature is compared with the answer to that operation (`entriesOf()` in `@wasms/core`). When the server answers the whole batch once, such as with a refusal, that is the answer to every operation. Requests made from the model send one operation at a time. The model does not say that the server takes batches.
 - Because GraphQL APIs frequently return errors inside HTTP `200` responses, denied signatures typically inspect the JSON body (see [`examples/graphql-api`](../examples/graphql-api)):
   ```json
   {

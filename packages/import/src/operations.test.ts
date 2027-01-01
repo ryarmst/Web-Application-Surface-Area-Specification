@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Graph, lintGraph, newId, schemaUrl, validateDocument, type AuthScheme, type Exchange, type GraphqlRepresentation, type HarEntry, type Interaction, type Observation, type SoapRepresentation, type State, type WasmsDocument } from "@wasms/core";
+import { Graph, judgeEvidence, lintGraph, newId, schemaUrl, validateDocument, type AuthScheme, type Exchange, type GraphqlRepresentation, type HarEntry, type Interaction, type Observation, type SoapRepresentation, type State, type WasmsDocument } from "@wasms/core";
 import { checkMapping, describeMapping, type MappingReport } from "@wasms/materialize";
 import { SqliteStore } from "@wasms/store";
-import { importIntoStore, planImport, type ImportPlan } from "./index.js";
+import { importIntoStore, planDecisions, planImport, type Decision, type ImportPlan } from "./index.js";
 
 let clock = 0;
 type Headers = Record<string, string>;
@@ -134,9 +134,10 @@ describe("a GraphQL capture", () => {
     }
   });
 
-  it("reports what cannot be modelled: a batch, unknown members, and documents that differ", async () => {
-    const batch = await importHar([gql([{ query: "{ a }" }, { query: "{ b }" }], [{ data: {} }, { data: {} }])]);
-    expect(problems(batch.report.mapping)).toEqual(["WASMS-M002 POST /graphql sends 2 GraphQL operations as one batch, which cannot be modelled yet ×1"]);
+  it("reports what cannot be modelled: what it cannot read in a batch, unknown members, and documents that differ", async () => {
+    const batch = await importHar([gql([{ query: "{ a }" }, { query: "{ b" }], [{ data: { a: 1 } }, refused()])]);
+    expect(problems(batch.report.mapping)).toEqual(["WASMS-M002 POST /graphql: operation 2 of a batch of 2 cannot be read ×1"]);
+    expect(interactions(batch.documents).map((i) => i.name)).toEqual(["query { a }"]);
     const member = await importHar([gql({ query: "query A { a }", tenant: "t1" }, { data: { a: 1 } })]);
     expect(problems(member.report.mapping)).toEqual(["WASMS-M003 Not modelled: member tenant ×1"]);
     const fields = await importHar([gql({ query: "query A { a }" }, { data: { a: 1 } }), gql({ query: "query A { a b }" }, { data: { a: 1, b: 2 } })]);
@@ -144,15 +145,55 @@ describe("a GraphQL capture", () => {
     expect(problems(fields.report.mapping)).toEqual(["WASMS-M006 Requests with this operation name ask for different fields. The model holds one document. ×1"]);
   });
 
-  it("keeps a batch out of the way of the operations sent alone", async () => {
-    const batch = gql([{ query: "{ a }" }, { query: "{ b }" }], [{ data: { a: 1 } }, { data: { b: 1 } }]);
-    const alone = gql({ query: "{ a }" }, { data: { a: 1 } });
-    for (const sent of [[batch, alone], [alone, batch]]) {
+  it("models each operation of a batch, with its own answer", async () => {
+    const batch = gql([{ query: "{ a }" }, { query: "query B($id: ID!) { b(id: $id) }", variables: { id: "7" } }, { query: "{ c }" }], [{ data: { a: 1 } }, refused("FORBIDDEN"), { data: { c: { d: "x" } } }], bob);
+    const alone = gql({ query: "{ a }" }, { data: { a: 1 } }, bob);
+    for (const sent of [[batch, alone], [alone, batch], [batch]]) {
       const plan = await importHar(sent);
-      expect(interactions(plan.documents).map((i) => i.name)).toEqual(["query { a }"]);
-      expect(plan.exchanges).toHaveLength(2);
-      expect(plan.report.mapping).toMatchObject({ exchanges: 2, passed: 1 });
+      const graph = new Graph(plan.documents);
+      expect(graph.interactions.map((i) => `${i.name}: ${i.observations!.map((o) => o.disposition).join()}`).sort()).toEqual(["query B: denied", "query { a }: allowed", "query { c }: allowed"]);
+      expect(plan.exchanges).toHaveLength(sent.length);
+      expect(plan.report.mapping).toMatchObject({ exchanges: sent.length, passed: sent.length, problems: [] });
+      const b = graph.interactions.find((i) => i.name === "query B")!;
+      expect(b.observations![0]!.inputs).toEqual([{ parameter: "id", literal: "7" }]);
+      const stored = new Map(plan.exchanges.map((e) => [e.hash, e]));
+      for (const i of graph.interactions) for (const o of i.observations!) for (const { ref } of o.evidence!) expect(judgeEvidence(graph, i, o, stored.get(ref)!)).toMatchObject({ verdict: "pass" });
+      // The other operations of the batch say nothing about this one.
+      expect(judgeEvidence(graph, b, { ...b.observations![0]!, disposition: "allowed", response: { status: 200, signature: [{ context: "$response.body", condition: "$.data.b", type: "jsonpath" }] } }, [...stored.values()].find((e) => b.observations![0]!.evidence![0]!.ref === e.hash)!).verdict).toBe("fail");
+      const again = await planImport(plan.documents, sent, { format: "har" });
+      expect({ documents: again.documents, deleted: again.deleted }).toEqual({ documents: [], deleted: [] });
+      const decided = await planDecisions(plan.documents, plan.exchanges, []);
+      expect({ documents: decided.documents, deleted: decided.deleted }).toEqual({ documents: [], deleted: [] });
     }
+  });
+
+  it("keeps the results of an operation that a batch calls twice apart", async () => {
+    const call = (id: string) => ({ query: "query B($id: ID!) { b(id: $id) }", variables: { id } });
+    const plan = await importHar([gql([call("1"), call("2"), call("3")], [refused("FORBIDDEN"), { data: { b: 1 } }, { data: { b: 2 } }], bob)]);
+    const [b, ...others] = interactions(plan.documents);
+    expect(others).toEqual([]);
+    expect(b!.observations!.map((o) => [o.disposition, o.inputs![0]!.literal])).toEqual([["denied", "1"], ["allowed", "2"]]);
+    expect(plan.report.mapping).toMatchObject({ passed: 1, problems: [] });
+    // A planning run leaves what somebody corrected, whichever of the two it is.
+    for (const n of [0, 1]) {
+      const corrected = structuredClone(plan.documents);
+      interactions(corrected)[0]!.observations![n]!.disposition = "not-found";
+      const again = await planDecisions(corrected, plan.exchanges, []);
+      expect({ documents: again.documents, deleted: again.deleted }).toEqual({ documents: [], deleted: [] });
+    }
+    // A decision about one result leaves the other, and a second run changes nothing.
+    const decisions: Decision[] = [{ kind: "disposition", on: b!.id, when: [{ context: "$response.body", condition: "$.errors[0].extensions.code == 'FORBIDDEN'", type: "jsonpath" }], means: "not-found" }];
+    const done = await planDecisions(plan.documents, plan.exchanges, decisions);
+    expect(done.effects).toEqual(["disposition not-found on query B: 1 exchange of 3"]);
+    const after = [...plan.documents.filter((d) => !done.documents.some((x) => x.id === d.id)), ...done.documents];
+    expect(interactions(after)[0]!.observations!.map((o) => [o.id, o.disposition])).toEqual(expect.arrayContaining([[b!.observations![0]!.id, "not-found"], [b!.observations![1]!.id, "allowed"]]));
+    expect((await planDecisions(after, plan.exchanges, decisions)).documents).toEqual([]);
+  });
+
+  it("takes the one answer to a whole batch as the answer to each operation", async () => {
+    const plan = await importHar([gql([{ query: "{ a }" }, { query: "{ b }" }], refused("UNAUTHENTICATED"))]);
+    expect(interactions(plan.documents).map((i) => `${i.name}: ${i.observations!.map((o) => o.disposition).join()}`).sort()).toEqual(["query { a }: unauthenticated", "query { b }: unauthenticated"]);
+    expect(plan.report.mapping).toMatchObject({ passed: 1, problems: [] });
   });
 
   it("reads an answer that withholds a field as partial, and tells it from one that does not", async () => {

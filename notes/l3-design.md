@@ -160,7 +160,7 @@ Ryan accepted the recommendations on 2026-12-31, and asked for the flags and the
 
 ## Not in L3
 
-- Batched GraphQL (several operations in one request), subscriptions, and SOAP attachments. They are reported as errors, not mapped wrongly. If bookhive or ledgerline uses one, I will come back to you.
+- GraphQL subscriptions and SOAP attachments. They are reported as errors, not mapped wrongly. Batched GraphQL (several operations in one request) was left out too, and was added on 2027-01-01.
 - XML and plain-text bodies outside SOAP. Check 3 reports them.
 - `gaps`, `record_gap` and discovery (L4), protocol definitions (L5), the Burp extension (M8).
 

@@ -113,6 +113,24 @@ describe("template", () => {
     expect(asked.map((d) => [d.name, (d as Interaction).provenance!.review])).toEqual([["GET /b/{slug}", { state: "question", note: "Can a slug be an id?" }]]);
   });
 
+  it("joins paths above words that an import read as values in some of them", async () => {
+    // Only the answers about one project are trees with the branch as their id. In the others, each branch is a page.
+    const tree = (project: string, branch: string, body = {}) => entry("GET", `${S}/${project}/-/tree/${branch}`, undefined, { body });
+    const before = await capture([
+      ...["main", "stable"].flatMap((b) => [tree("acme/web", b, { id: b }), tree("acme/app", b), tree("umbrella/lab", b)]),
+      tree("acme/web", "e5830fe89b0b23751f0c5b5137e34fe448edb389"),
+      entry("GET", `${S}/help`),
+    ]);
+    expect(names(before)).toHaveLength(6);
+    const model = await decide(before, { kind: "template", path: "/{namespace}/{project}", except: ["help"] });
+    expect(names(model)).toEqual(["GET /help", "GET /{namespace}/{project}/-/tree/{treeId}"]);
+    expect(await errors(model)).toEqual([]);
+    const words = model.graph.targetScopes.map((t) => (t.extensions!["x-wasms-import"] as { pathWords: unknown }).pathWords);
+    expect(words).toEqual([{ "/{}/{}/-/tree": ["main", "stable"] }]);
+    const later = await capture([tree("new/one", "main")], model);
+    expect(names(later)).toEqual(names(model));
+  });
+
   it("refuses what cannot be a template or matches nothing", async () => {
     const model = await capture(books());
     for (const [path, message] of [["/b/dune", /needs a parameter/], ["/b/x{slug}", /needs a parameter/], ["/c/{slug}", /no stored exchange/], ["b/{slug}", /starts with/], ["/{a}/{a}", /same name/]] as const)
