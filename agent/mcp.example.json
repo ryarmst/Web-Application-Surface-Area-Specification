@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "wasms": {
+      "command": "node",
+      "args": [
+        "<WASMS repository>/packages/cli/dist/cli.js",
+        "mcp",
+        "--store",
+        "<work folder>/store",
+        "--captures",
+        "<work folder>/runs/<name>/captures"
+      ]
+    },
+    "constructor": {
+      "type": "http",
+      "url": "http://127.0.0.1:4747/mcp",
+      "headers": {
+        "Authorization": "Bearer <agent token>"
+      }
+    }
+  }
+}

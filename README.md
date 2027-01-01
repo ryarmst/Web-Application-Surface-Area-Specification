@@ -55,6 +55,9 @@ npx wasms analyze examples/simple-spa
 # Launch the interactive browser explorer
 npm run dev
 
+# Start a model folder of your own, ready for the checks above
+npx wasms init my-workspace/shop --name "Shop" --url https://shop.example.test
+
 # Edit model folders in the explorer, saving to disk (prints a sign-in address)
 npx wasms serve my-workspace
 ```
@@ -69,13 +72,14 @@ npx wasms serve my-workspace
 | [registry/](registry/) | Controlled vocabularies (semantics, finding codes, control types…) and `object-types.json` |
 | [examples/](examples/README.md) | Four complete models: `simple-spa`, `graphql-api`, `soap-service`, `oauth-flow` |
 | [packages/core/](packages/core/) | `@wasms/core`: types, IDs, validator, graph index, linter, signatures, expressions, Criteria, computed functions, evidence, migration |
-| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`validate`, `lint`, `analyze`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`, `store`, `evidence`, `import`, `export`, `verify`, `mcp`) |
+| [packages/cli/](packages/cli/) | `@wasms/cli`: the `wasms` command (`init`, `validate`, `lint`, `analyze`, `matrix`, `materialize`, `index`, `migrate`, `new-id`, `rules`, `serve`, `store`, `evidence`, `import`, `export`, `verify`, `mcp`) |
 | [packages/store/](packages/store/README.md) | `@wasms/store`: the SQLite model store, with changesets, document history, revert, evidence and lossless folder import and export (`wasms store`) |
 | [packages/import/](packages/import/README.md) | `@wasms/import`: HAR, Burp XML and OpenAPI importers that turn captured traffic or a spec into a changeset (`wasms import`), and OpenAPI export (`wasms export openapi`) |
 | [packages/mcp/](packages/mcp/README.md) | `@wasms/mcp`: an MCP server for language models: search, authorization matrix, data flow, sample requests, and changes to models in a store (`wasms mcp`) |
 | [packages/materialize/](packages/materialize/README.md) | Turns Interactions into engine-neutral request templates with a locator for every value, and writes them as raw HTTP or cURL ([docs/materialization.md](docs/materialization.md)) |
 | [test-vectors/](test-vectors/README.md) | Language-neutral cases for Criteria, expressions, computed functions and evidence hashing |
 | [apps/explorer/](apps/explorer/README.md) | React explorer and editor: Surface Table, graph, authorization matrix, request composer, validator; edits saved in the browser or, with `wasms serve`, to model folders |
+| [agent/](docs/agent-mapping.md) | Files to give an agent that maps an application: a Claude Code skill, an example `.mcp.json`, and the authoring rules for writing a model folder by hand |
 | [docs/](docs/README.md) | Human-readable specification, authoring guide, lint rules, and architecture decision records |
 | [scripts/generate.mjs](scripts/generate.mjs) | Generates ID patterns, the Shape Kind dispatcher, the schema catalog, and embedded bundles |
 | [notes/](notes/README.md) | Current status, plans, the work log and archived reviews (non-normative) |
@@ -86,4 +90,4 @@ npx wasms serve my-workspace
 
 - **New to WASMS?** Start with the [Documentation Index](docs/README.md) or [Overview](docs/overview.md).
 - **Want to explore a live model?** Open the [hosted Explorer](https://ryarmst.github.io/Web-Application-Surface-Area-Specification/), run `npm run dev` to start the [WASMS Explorer](apps/explorer/README.md) locally, or browse the [Examples](examples/README.md).
-- **Ready to map an app?** Follow the step-by-step [Authoring Guide](docs/authoring.md).
+- **Ready to map an app?** Follow the step-by-step [Authoring Guide](docs/authoring.md), or [map it with an agent](docs/agent-mapping.md).

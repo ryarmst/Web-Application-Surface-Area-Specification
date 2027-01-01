@@ -31,11 +31,13 @@ import { IMPORT_USAGE, importCommand } from "./import.js";
 import { EXPORT_USAGE, exportCommand } from "./export.js";
 import { VERIFY_USAGE, verifyCommand } from "./verify.js";
 import { MCP_USAGE, mcpCommand } from "./mcp.js";
+import { INIT_USAGE, initCommand } from "./init.js";
 import { writeFile } from "node:fs/promises";
 
 const USAGE = `wasms ${WASMS_VERSION}
 
 Usage:
+${INIT_USAGE}
   wasms validate <graph-dir>...           Check every document (and evidence) against its JSON Schema
   wasms lint <graph-dir>... [options]     Validate and lint graphs (docs/lint-rules.md)
       --level error|mapped|scan-ready     Highest readiness level to report (default: scan-ready)
@@ -301,6 +303,8 @@ async function main(): Promise<number> {
       for (let i = 0; i < n; i++) console.log(newId(type));
       return 0;
     }
+    case "init":
+      return initCommand(args);
     case "serve":
       return serveCommand(args);
     case "store":

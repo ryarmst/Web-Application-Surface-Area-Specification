@@ -1,6 +1,6 @@
 # Authoring a Model
 
-Most of a model can come from importers: `wasms import har`, `burp` and `openapi` write into a store or a folder ([packages/import](../packages/import/README.md)). A language model can query a model through `wasms mcp`, and create or edit objects of a model in a store ([packages/mcp](../packages/mcp/README.md)). You author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve`, on folders or on a store (see Step 6).
+Most of a model can come from importers: `wasms import har`, `burp` and `openapi` write into a store or a folder ([packages/import](../packages/import/README.md)). A language model can query a model through `wasms mcp`, and create or edit objects of a model in a store ([packages/mcp](../packages/mcp/README.md)). To have an agent do the mapping, see [Map an application with an agent](agent-mapping.md). You author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve`, on folders or on a store (see Step 6).
 
 Because WASMS schemas validate **structure only** ([Validation](validation.md)), you can start small—with rough drafts and zero Observations—and build up coverage iteratively using `wasms lint` and `wasms matrix`.
 
@@ -24,7 +24,13 @@ npx wasms --help
 
 ## Step 1: Create the Application & Target Scope
 
-Mint IDs first, then create `application.json` and one `target-scopes/tgt_….json` file per reachable origin:
+`wasms init` writes the first files: the Application, one Target Scope, one Interface and an Anonymous State, with ids of their own. It refuses a folder that is not empty.
+
+```bash
+npx wasms init my-model --name "My App" --url https://api.example.test
+```
+
+To write them by hand instead, or to add a Target Scope for another origin, mint IDs first, then create `application.json` and one `target-scopes/tgt_….json` file per reachable origin:
 
 ```bash
 npx wasms new-id application
@@ -126,7 +132,7 @@ An Observation is an entry in the Interaction's `observations` list, not a file.
     "name": "Owner reads an order",
     "stateRef": "st_01J…",
     "disposition": "allowed",
-    "response": { "statusCode": 200 }
+    "response": { "status": 200 }
   }
 ]
 ```

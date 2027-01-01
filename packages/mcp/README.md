@@ -4,6 +4,8 @@ An MCP server that lets a language model answer questions about WASMS models and
 
 Requires Node.js 22.13 or later. Build first with `npm run build`.
 
+To set up an agent that maps a running application with this server and wasms-constructor, see [Map an application with an agent](../../docs/agent-mapping.md).
+
 ## Running it
 
 `wasms mcp` speaks the Model Context Protocol over standard input and output, so an MCP client starts it. For Claude Code, run this in the repository:

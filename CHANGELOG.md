@@ -130,6 +130,11 @@ These entries were reconstructed from the git history in December 2026 and are a
 - `$request` documents and validates its members: `.method`, `.url`, `.path` (no query string), `.body`, `.header.<name>`, `.cookie.<name>`, `.query.<name>`. `$response` has `.status`, `.body`, `.header.<name>`, `.cookie.<name>`. An unknown member is `WASMS-L010`.
 - New rule `WASMS-L019`: a secret value written anywhere in a document outside a recorded `response`, including descriptions. `wasms lint --secrets <file>` supplies known values; well-known token formats (JWT, private key, AWS key id, `whsec_`, `sk_live_`/`sk_test_`, GitHub and Slack tokens) are always checked.
 
+### Agent quick start
+- `wasms init <folder> --name <name> --url <base URL>` starts a model folder: the Application, one Target Scope with a pattern made from the address, one Interface (`--protocol`, `rest` by default) and an Anonymous State. It refuses a folder that is not empty, and `--store` also creates the application in a store.
+- [docs/agent-mapping.md](docs/agent-mapping.md) describes three ways to have an agent map an application: any MCP client, Claude Code with a skill, and files only. `agent/` holds the skill, an example `.mcp.json` and `AGENTS.model.md`, the rules for an agent that writes a model folder by hand.
+- The Observation example in [docs/authoring.md](docs/authoring.md) used `response.statusCode`, which the schema refuses. It is `response.status`.
+
 ### 0.5.0 (2026-07-29)
 - Shape Kinds as separate schemas under `schemas/kinds/`, referenced by URL.
 - Encoding registry (`registry/encodings/`).
