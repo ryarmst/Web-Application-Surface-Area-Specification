@@ -272,6 +272,21 @@ export function modelLinks(versions: Version[]): Set<string> {
   });
 }
 
+/** Whether only a language model said whose sessions a State has, from all its versions, oldest first. */
+export function modelNamedSessions(versions: Version[]): boolean {
+  return unvouched(versions, (doc) => new Map(((importNotes(doc).sessionHashes ?? []) as string[]).map((h) => [h, h]))).size > 0;
+}
+
+/** The dispositions for which only a language model said how to recognise them, on an Interaction or an Interface, from all its versions, oldest first. */
+export function modelReadResults(versions: Version[]): Set<string> {
+  return unvouched(versions, (doc) => {
+    const { defaultSignatures = {} } = doc as { defaultSignatures?: Record<string, unknown> };
+    const out = new Map(Object.entries(defaultSignatures).map(([d, criteria]) => [d, canonicalJson(criteria)]));
+    for (const { when, means } of (importNotes(doc).results ?? []) as Array<{ when: unknown; means: string }>) out.set(means, `${out.get(means) ?? ""}\n${canonicalJson(when)}`);
+    return out;
+  });
+}
+
 /** Ids of the facts that differ between two versions of a document (null: it did not exist). With `review`, also those whose own review status differs. */
 export function changedFacts(before: WasmsDocument | null, after: WasmsDocument | null, review = false): Set<string> {
   const a = before ? factsOf(before) : new Map<string, Fact>();

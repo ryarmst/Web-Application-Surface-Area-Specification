@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | `wasms verify` no longer accepts an imported exchange as proof when only a language model said who sent it or what its answer means (ADR 0031 amended). | (this commit) |
 | 2026-12-31 | Importer, from recordings of two whole test applications: requests that only got 404 or 410 are left out, ids in answers show which path segments are values, the order of the files does not matter for the mapping checks, several files in one import, and WebSocket messages. | (this commit) |
 | 2026-12-31 | M6 phase L3, step 2: `ingest_capture` and `map_traffic` in `wasms mcp`, mapping decisions kept in the model and followed by later imports, `provenance.review`, State names on exchanges, and no verification by exchanges a language model linked (ADR 0031). | (this commit) |
 | 2026-12-31 | M6 phase L3, step 1: the importer recognises GraphQL, SOAP and JSON-RPC operations, the renderer writes inline arguments and any SOAP element, and mapping checks compare a model with its traffic. The design of the phase is accepted ([l3-design.md](l3-design.md)). | (this commit) |

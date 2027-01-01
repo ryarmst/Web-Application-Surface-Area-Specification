@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Graph, lintGraph, type Interaction, type State, type TargetScope, type WasmsDocument } from "@wasms/core";
+import { importIntoStore, parseCapture } from "@wasms/import";
 import { SqliteStore, verifyApp, type Store } from "@wasms/store";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { combineSources, createServer, storeSource, type ModelSource } from "./index.js";
@@ -356,5 +357,104 @@ describe("map_traffic", () => {
     expect((await model()).states.filter((s: State) => s.name === "Alice")).toHaveLength(1);
     await store.createApp("bare", { documents: [{ $schema: "https://wasms.dev/schemas/0.6/core/application.json", id: "app_01M8QEDC0000000000000000A0", name: "Bare", provenance: { origin: "manual", verified: false, confidence: 1 } } as WasmsDocument] }, { source: "manual" });
     expect(await map([], { app: "bare" })).toMatchObject({ error: true, text: expect.stringMatching(/no exchanges from a capture\. Import one with ingest_capture/) });
+  });
+});
+
+describe("wasms verify, when a model wrote a result and an import finds traffic for it", () => {
+  const when = [{ context: "$response.body", type: "jsonpath", condition: "$.error == 'Not yours'" }];
+  /** An application with GET /me, where the model expects something for Bob. */
+  const expecting = async (disposition = "allowed") => {
+    const c = await ingested([{ url: `${S}/me` }, { url: `${S}/me`, cookie: A }]);
+    await c.map([{ kind: "session", carriedBy: { in: "cookie", name: "sid" } }]);
+    const r = await c.call("propose_changes", { message: "Expect", changes: [
+      { action: "create", type: "state", id: "new:bob", document: { name: "Bob" } },
+      { action: "create", type: "observation", in: "GET /me", document: { name: "Expected", stateRef: "new:bob", disposition, response: { status: 200 } } },
+    ] });
+    expect(r.error, r.text).toBe(false);
+    return c;
+  };
+  const later = [{ url: `${S}/me`, cookie: B, answer: { name: "bob" } }];
+  /** As a person runs `wasms import har`. */
+  const byPerson = async (sent: Sent[], states?: string[]) => importIntoStore(store, "shop", parseCapture(har(sent), "har"), { format: "har", ...(states && { states }) });
+  const expected = async () => (await byName("GET /me")).observations!.find((o) => o.name === "Expected")!;
+  const verified = async () => {
+    expect(new Set((await expected()).evidence?.map((e) => e.ref)).size).toBe(1);
+    const { report } = await verifyApp(store, "shop", { dryRun: true });
+    const { id } = await expected();
+    return { yes: report.verified.some((f) => f.id === id), byModel: report.selfRecorded.some((f) => f.id === id && f.linkedByModel) };
+  };
+  const sessionOfBob = async (c: Awaited<ReturnType<typeof expecting>>) => {
+    await byPerson([{ url: `${S}/other`, cookie: B }]);
+    const sessions = [...(await c.map([])).text.matchAll(/Session ([0-9a-f]{8}) \([^)]*such as ([0-9a-f]{12})/g)];
+    for (const [, session, hash] of sessions) if ((await c.call("get_evidence", { evidence: hash })).text.includes(B)) return session!;
+    throw new Error("Bob's session is not open");
+  };
+  const accept = async (name: string) => byHand((await model()).states.find((s) => s.name === name)!.id, (s: State) => { s.provenance!.review = { state: "accepted" }; });
+
+  it("a person's recording that names the user verifies it", async () => {
+    await expecting();
+    await byPerson(later, ["Bob"]);
+    expect(await verified()).toEqual({ yes: true, byModel: false });
+  });
+
+  it("a capture whose user the model named does not", async () => {
+    const { call } = await expecting();
+    await writeFile(join(captures, "bob.har"), har(later));
+    await call("ingest_capture", { app: "shop", file: "bob.har", state: "Bob" });
+    expect(await verified()).toEqual({ yes: false, byModel: true });
+  });
+
+  it("but that capture still shows that the operation exists", async () => {
+    await byPerson([{ url: `${S}/me`, cookie: A }]);
+    const { id } = await byName("GET /me");
+    // As a specification describes it, before any traffic.
+    await store.deleteApp("shop");
+    await byPerson([{ url: `${S}/other`, cookie: A }]);
+    const other = (await byName("GET /other")) as unknown as WasmsDocument;
+    const spec = { ...structuredClone(other), id, name: "GET /me", representation: { method: "GET", path: "/me" }, observations: [], provenance: { origin: "documented", source: "openapi", verified: false, confidence: 0.9 } };
+    await store.apply("shop", { put: [spec as unknown as WasmsDocument] }, { source: "import", tool: "wasms import openapi" });
+    await writeFile(join(captures, "a.har"), har([{ url: `${S}/me`, cookie: A }]));
+    const { call } = await connect();
+    await call("ingest_capture", { app: "shop", file: "a.har", state: "Alice" });
+    const { verified } = (await verifyApp(store, "shop", { dryRun: true })).report;
+    expect(verified.filter((f) => f.id === id).map((f) => f.rule)).toEqual(["corroboration"]);
+  });
+
+  it("nor does a later capture that a person imports, when only the model said whose session it is", async () => {
+    const c = await expecting();
+    await c.map([{ kind: "session", session: await sessionOfBob(c), state: "Bob" }]);
+    await byPerson(later);
+    expect(await verified()).toEqual({ yes: false, byModel: true });
+    // A person who accepts the State stands behind it.
+    await accept("Bob");
+    expect(await verified()).toEqual({ yes: true, byModel: false });
+  });
+
+  it("but one that names the user needs no model's word for it", async () => {
+    const c = await expecting();
+    await c.map([{ kind: "session", session: await sessionOfBob(c), state: "Bob" }]);
+    await byPerson(later, ["Bob"]);
+    expect(await verified()).toEqual({ yes: true, byModel: false });
+  });
+
+  it("nor when the session was learned from a capture whose user the model named", async () => {
+    const { call } = await expecting();
+    await writeFile(join(captures, "bob.har"), har([{ url: `${S}/other`, cookie: B }]));
+    await call("ingest_capture", { app: "shop", file: "bob.har", state: "Bob" });
+    await byPerson(later);
+    expect(await verified()).toEqual({ yes: false, byModel: true });
+  });
+
+  it("nor when only the model said what the answer means", async () => {
+    for (const on of ["interaction", "interface"] as const) {
+      const c = await expecting("denied");
+      const target = on === "interaction" ? "GET /me" : (await model()).interfaces[0]!.id;
+      await byPerson([{ url: `${S}/me`, cookie: A, answer: refusal }]);
+      const r = await c.map([{ kind: "disposition", on: target, when, means: "denied" }]);
+      expect(r.error, r.text).toBe(false);
+      await byPerson([{ ...later[0]!, answer: refusal }], ["Bob"]);
+      expect(await verified(), on).toEqual({ yes: false, byModel: true });
+      await store.deleteApp("shop");
+    }
   });
 });
