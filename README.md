@@ -9,7 +9,7 @@ That shared surface map lets:
 - **Scanning engines** know where to inject, what not to touch, how to maintain sessions, and how to tell *allowed* from *denied*.
 - **Language models** query and extend the surface through structured tools instead of guessing from raw proxy logs.
 
-> **Status:** Version **0.6.0** (pre-release). Version 0.6 is a clean break from 0.5—see the [CHANGELOG](CHANGELOG.md) and [0.5 → 0.6 migration guide](docs/migration-0.5.md).
+> **Status:** Version **0.6.0** (pre-release). Version 0.6 is a clean break from 0.5—see the [CHANGELOG](CHANGELOG.md) and [0.5 → 0.6 migration guide](docs/migration-0.5.md). What 1.0 will promise and what is still open: [roadmap to 1.0](docs/roadmap-1.0.md).
 
 ---
 

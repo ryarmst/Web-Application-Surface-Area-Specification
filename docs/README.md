@@ -57,5 +57,6 @@ New to WASMS? Read these three pages in order:
 ## 4. Background & Rationale
 
 - **[Examples](../examples/README.md)** — Four complete reference models (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`).
+- **[Roadmap to 1.0](roadmap-1.0.md)** — What 1.0 will promise, what is settled, and what is still open.
 - **[Architecture Decision Records](decisions/README.md)** — The design rationale behind 0.6's decisions (ADRs 0001–0021).
 - **[Changelog](../CHANGELOG.md)** — Version history and compatibility policy.
