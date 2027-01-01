@@ -112,6 +112,7 @@
     "primitives/presence.json",
     "primitives/regex.json",
     "primitives/slug.json",
+    "primitives/transport.json",
     "primitives/url.json",
     "primitives/variable-name.json",
     "primitives/vocabulary-term.json",

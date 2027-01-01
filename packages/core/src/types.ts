@@ -226,8 +226,8 @@ export interface ShapeDocument extends Shape {
 // ----- protocols -----
 
 /** Generated from registry/protocols.json: the registered names, or a custom `x-` name. */
-import type { Protocol } from "./generated/protocols.js";
-export type { Protocol };
+import type { Protocol, Transport } from "./generated/protocols.js";
+export type { Protocol, Transport };
 
 export interface HttpParameter extends ShapeRefOrInline {
   name: string;
@@ -420,6 +420,8 @@ export interface Outcome {
   shapeRefs?: string[];
   producesState?: string;
   clearsState?: string;
+  /** An outbound Interaction: the request the Application sent as a consequence. */
+  outboundRef?: string;
 }
 
 export interface FieldAccess {
@@ -485,6 +487,8 @@ export interface Interface extends DocumentBase {
   applicationRef: string;
   targetScopeRef: string;
   protocol: Protocol;
+  /** How the messages travel, when it is not the protocol's default. */
+  transport?: Transport;
   protocolConfig?: Record<string, unknown>;
   authSchemeRefs?: string[];
   applicableStateRefs?: string[];
@@ -517,6 +521,10 @@ export interface Interaction extends DocumentBase, Navigation {
   interfaceRef: string;
   protocol: Protocol;
   representation: Representation;
+  /** Default `inbound`. `outbound`: the Application sends the request; tools never send it. */
+  direction?: "inbound" | "outbound";
+  /** For an outbound Interaction: the inbound Interactions that cause it. */
+  triggeredBy?: string[];
   operation?: Operation;
   safety?: Safety;
   doNotFuzz?: boolean;

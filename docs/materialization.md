@@ -2,7 +2,7 @@
 
 A scan needs concrete requests, but a WASMS graph describes requests abstractly: parameters with Shapes, inputs with value sources, sessions established by Workflows. **Materialization** turns one Interaction, optionally with one of its Observations and a State, into a **request template**: the request as it would be sent with its base values, plus a **slot** for every value the spec describes. An orchestrator combines templates with test cases to build jobs for a scanning engine.
 
-The template is engine-neutral. WASMS does not produce an engine's job format, schedule work, choose payloads or send traffic ([ADR 0024](decisions/0024-request-templates.md)). Materialization supports the `rest`, `document`, `graphql` and `soap` protocols.
+The template is engine-neutral. WASMS does not produce an engine's job format, schedule work, choose payloads or send traffic ([ADR 0024](decisions/0024-request-templates.md)). Materialization supports the `rest`, `document`, `graphql` and `soap` protocols over the `http` transport, and inbound Interactions only: a request that the application sends (`direction: "outbound"`) is never built.
 
 ```bash
 node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
@@ -191,6 +191,8 @@ With an `observationId` the defaults are not used. A parameter that the Observat
 | `unknown-id` | The Observation or State asked for is not there. |
 | `missing-base-url` | The Target Scope has no `baseUrl`; the URL starts with `${baseUrl}`. |
 | `unsupported-protocol` | The protocol has no renderer. |
+| `unsupported-transport` | The protocol has a renderer, but not for this transport: GraphQL over WebSocket. No request is built. |
+| `outbound` | The Interaction is a request that the application sends ([Protocols](protocols.md#direction-requests-the-application-sends)). No request is built and there are no slots. |
 | `unsupported-content-type` | The body's content type has no encoder; the first body value is written as text. |
 | `unknown-parameter` | An input matches no parameter and has no location of its own. |
 | `no-default` | No Observation was given, and a required parameter has no `default`. |

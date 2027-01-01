@@ -60,16 +60,18 @@ const customSignature = (rep: Record<string, unknown>): string[] | undefined =>
 /**
  * The canonical signature: the protocol name, then the parts its registry entry lists.
  * A custom protocol has no entry: its signature is the members that `representation.signature`
- * names, or else the whole representation.
+ * names, or else the whole representation. An outbound Interaction has `outbound ` in front.
  */
-export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation">): string {
+export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation" | "direction">): string {
   const rep = interaction.representation as unknown as Record<string, unknown>;
   const info = protocolInfo(interaction.protocol);
+  // A request the Application sends is never the same Interaction as one it receives. Inbound has no prefix.
+  const prefix = interaction.direction === "outbound" ? "outbound " : "";
   if (!info) {
     const names = customSignature(rep);
-    return `${interaction.protocol} ${canonicalJson(names ? Object.fromEntries(names.map((n) => [n, rep[n]])) : rep)}`;
+    return `${prefix}${interaction.protocol} ${canonicalJson(names ? Object.fromEntries(names.map((n) => [n, rep[n]])) : rep)}`;
   }
-  const parts: unknown[] = [info.name];
+  const parts: unknown[] = [`${prefix}${info.name}`];
   for (const part of info.signature) {
     const value = part.firstOf ? part.firstOf.map((f) => rep[f]).find((v) => v !== undefined && v !== null) : part.field ? rep[part.field] : undefined;
     const text = part.rule ? RULES[part.rule](rep, value) : (value ?? "");

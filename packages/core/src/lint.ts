@@ -9,7 +9,7 @@ import { registries } from "./generated/registries.js";
 import { shapeMismatches } from "./fit.js";
 import { Graph } from "./graph.js";
 import { isId, typeOfId } from "./ids.js";
-import { declaredParameters, protocolInfo } from "./protocols.js";
+import { declaredParameters, isOutbound, protocolInfo } from "./protocols.js";
 import { interactionSignature } from "./signature.js";
 import type {
   AuthScheme,
@@ -86,6 +86,8 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L020": { level: "error", title: "Computation step reads a request, response or session" },
   "WASMS-L021": { level: "error", title: "Custom protocol signature names a missing member" },
   "WASMS-L022": { level: "error", title: "Parameter default conflicts with its Shape" },
+  "WASMS-L023": { level: "error", title: "Outbound Interaction is linked the wrong way" },
+  "WASMS-L024": { level: "error", title: "Transport is not one the protocol allows" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -106,6 +108,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L208": { level: "scan-ready", title: "Auth Scheme of a Workflow-established session has no session check" },
   "WASMS-L209": { level: "scan-ready", title: "No working request: no Observation got through and a required parameter has no default" },
   "WASMS-L210": { level: "scan-ready", title: "No Observation shows the stated operation" },
+  "WASMS-L211": { level: "scan-ready", title: "Outbound Interaction used where a request is sent" },
 };
 
 /** Actions that only read, and actions that change something: what `safety` can contradict (WASMS-L110). */
@@ -328,6 +331,16 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   for (const iface of graph.interfaces) {
     const interactions = graph.interactionsOf(iface.id);
     if (!interactions.length) report("WASMS-L108", `Interface '${iface.name}' has no Interactions`, { id: iface.id });
+    // L024: the registry says which transports a protocol has. A custom protocol may name any.
+    const allowed = protocolInfo(iface.protocol)?.transports as readonly string[] | undefined;
+    if (iface.transport !== undefined && allowed && !allowed.includes(iface.transport)) {
+      report("WASMS-L024", `transport ${iface.transport} is not one of ${iface.protocol}'s: ${allowed.join(", ")}`, { id: iface.id, path: "/transport" });
+    }
+    // L023: an Interface is one side of the traffic, so its Interactions have one direction.
+    const outbound = interactions.filter(isOutbound);
+    if (outbound.length && outbound.length < interactions.length) {
+      for (const i of outbound) report("WASMS-L023", `Interface '${iface.name}' also has inbound Interactions; put outbound ones on an Interface of the receiving side`, { id: i.id, path: "/direction" });
+    }
     const seen = new Map<string, string>();
     for (const interaction of interactions) {
       const sig = interactionSignature(interaction);
@@ -368,6 +381,8 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
         report("WASMS-L015", `Observation ${check.observationRef} belongs to ${owner.interaction.id}, not ${check.interactionRef}`, { id: scheme.id, path: "/sessionCheck/observationRef" });
       }
     }
+    const checked = check ? (graph.get(check.interactionRef) as Interaction | undefined) : undefined;
+    if (checked && isOutbound(checked)) report("WASMS-L211", `sessionCheck names '${checked.name}', which the Application sends and no tool can`, { id: scheme.id, path: "/sessionCheck/interactionRef" });
     const established = graph.states.some((st) => st.authSchemeRef === scheme.id && !!st.establishedBy);
     if (established && !check) {
       report("WASMS-L208", `Auth Scheme '${scheme.name}' has Workflow-established sessions but no sessionCheck; a scanner cannot tell an expired session from a denial`, { id: scheme.id, path: "/sessionCheck" });
@@ -418,9 +433,17 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   const params = new Map(parametersOf(interaction).map((p) => [p.name, p]));
   const observations = interaction.observations ?? [];
   if (!observations.length) report("WASMS-L201", `Interaction '${interaction.name}' has no Observations`, { id });
-  if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety) {
+  // A tool never sends an outbound request, so it needs no guardrail.
+  if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety && !isOutbound(interaction)) {
     report("WASMS-L204", `${rep.method} Interaction has no safety level`, { id, path: "/safety" });
   }
+  // L023: what causes an outbound Interaction is inbound, and only an outbound one is caused.
+  const outbound = isOutbound(interaction);
+  (Array.isArray(interaction.triggeredBy) ? interaction.triggeredBy : []).forEach((ref, ti) => {
+    const cause = graph.get(ref) as Interaction | undefined;
+    if (!outbound) report("WASMS-L023", "triggeredBy is for an Interaction with direction outbound", { id, path: `/triggeredBy/${ti}` });
+    else if (cause && isOutbound(cause)) report("WASMS-L023", `'${cause.name}' is outbound itself; name the inbound Interaction that starts the chain`, { id, path: `/triggeredBy/${ti}` });
+  });
   const action = interaction.operation?.action;
   if (action && interaction.safety) {
     if (READING.has(action) && interaction.safety === "destructive") report("WASMS-L110", `operation '${action}' only reads, but safety is destructive`, { id, path: "/operation/action" });
@@ -462,7 +485,7 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
       }
     });
   }
-  if (info?.sendable && !observations.some((o) => WORKED.has(o.disposition ?? ""))) {
+  if (info?.sendable && !outbound && !observations.some((o) => WORKED.has(o.disposition ?? ""))) {
     const open = [...params.values()].filter((p) => (p.presence === "required" || p.in === "path") && !p.default).map((p) => p.name);
     if (open.length) {
       report("WASMS-L209", `Interaction '${interaction.name}' has no Observation that got through, and ${open.length === 1 ? "its required parameter" : "its required parameters"} ${open.join(", ")} ${open.length === 1 ? "has" : "have"} no default, so no working request can be built`, { id, path: "/representation" });
@@ -488,6 +511,10 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
         report("WASMS-L202", `unauthenticated Observation ${o.id} has no response signature, and neither the Interface nor an Auth Scheme defines one`, { id, path: `${base}/response` });
       }
     }
+    (o.outcomes ?? []).forEach((outcome, xi) => {
+      const sent = outcome.outboundRef ? (graph.get(outcome.outboundRef) as Interaction | undefined) : undefined;
+      if (sent && !isOutbound(sent)) report("WASMS-L023", `outboundRef names '${sent.name}', which is not outbound`, { id, path: `${base}/outcomes/${xi}/outboundRef` });
+    });
     const declared = new Set((o.variables ?? []).map((v) => v.name));
     (o.inputs ?? []).forEach((input, ii) => lintInput(input, `${base}/inputs/${ii}`, id, params, declared, shapes, report));
     for (const [vi, v] of (o.variables ?? []).entries()) {
@@ -602,6 +629,8 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
   for (const [step, path] of all) {
     if (ids.has(step.stepId)) report("WASMS-L012", `duplicate stepId '${step.stepId}'`, { id, path: `${path}/stepId` });
     ids.add(step.stepId);
+    const sends = step.interactionRef ? (graph.get(step.interactionRef) as Interaction | undefined) : undefined;
+    if (sends && isOutbound(sends)) report("WASMS-L211", `step '${step.stepId}' names '${sends.name}', which the Application sends and no tool can`, { id, path: `${path}/interactionRef` });
     if (step.observationRef && step.interactionRef) {
       const owner = graph.observation(step.observationRef);
       if (owner && owner.interaction.id !== step.interactionRef) {

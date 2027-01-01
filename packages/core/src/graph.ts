@@ -1,4 +1,5 @@
 import { isId, objectTypeInfo, typeOfId } from "./ids.js";
+import { protocolInfo, transportOf } from "./protocols.js";
 import type {
   Application,
   AuthScheme,
@@ -246,7 +247,7 @@ export class Graph {
   activeControls(interaction: Interaction): Control[] {
     const iface = this.interfaceOf(interaction);
     const rep = interaction.representation as { path?: string; method?: string };
-    const method = effectiveMethod(interaction);
+    const method = effectiveMethod(interaction, iface);
     return this.controls.filter((c) => {
       if (c.exemptions?.some((e) => e.interactionRef === interaction.id)) return false;
       const a = c.appliesTo;
@@ -386,15 +387,15 @@ function fieldOf(path: string[]): string {
  * The HTTP method an Interaction is sent with. SOAP is always POST; GraphQL over
  * HTTP defaults to POST; WebSocket messages have none.
  */
-export function effectiveMethod(interaction: Pick<Interaction, "protocol" | "representation">): string | undefined {
-  const rep = interaction.representation as { method?: string; transport?: string };
+export function effectiveMethod(interaction: Pick<Interaction, "protocol" | "representation">, iface?: Pick<Interface, "transport">): string | undefined {
+  const rep = interaction.representation as { method?: string };
+  // Only a request over HTTP has a method (registry/protocols.json gives each protocol's transport).
+  if (protocolInfo(interaction.protocol) && transportOf(interaction, iface) !== "http") return undefined;
   switch (interaction.protocol) {
     case "soap":
       return "POST";
     case "graphql":
-      return rep.transport === "websocket" ? undefined : (rep.method ?? "POST");
-    case "websocket":
-      return undefined;
+      return rep.method ?? "POST";
     default:
       return rep.method;
   }

@@ -1,7 +1,7 @@
 // Requests built from parameter defaults, without an Observation (ADR 0033).
 import { Graph, type WasmsDocument } from "@wasms/core";
 import { describe, expect, it } from "vitest";
-import { materialize } from "./index.js";
+import { materialize, materializeInteraction } from "./index.js";
 
 const ref = (type: string, n = 1) => `${type}_01KC000000000000000000000${n}`;
 const schema = (name: string) => `https://wasms.dev/schemas/0.6/core/${name}.json`;
@@ -79,5 +79,26 @@ describe("requests from defaults", () => {
     expect(body.query).toContain("first: 5");
     const soap = graph("soap", { path: "/ws", soapVersion: "1.1", operation: "GetOrder", namespace: "urn:orders", parameters: [{ name: "orderId", in: "soap-body", presence: "required", shape: { kind: "integer" }, default: { literal: 1001 } }] });
     expect(materialize(soap, { interactionId: ref("int") }).request.body!.text).toContain("<orderId>1001</orderId>");
+  });
+});
+
+describe("what is never built (ADR 0036)", () => {
+  it("is a request that the Application sends", () => {
+    const g = graph("rest", rest([{ ...orderId, default: { literal: 7 } }]));
+    const interaction = { ...g.interactions[0]!, direction: "outbound" as const };
+    const t = materializeInteraction(g, interaction, { stateId: ref("st") });
+    expect(t.diagnostics.map((d) => d.code)).toEqual(["outbound"]);
+    expect(t.slots).toEqual([]);
+    expect(t.request).toEqual({ method: "GET", url: "https://p.test", headers: [] });
+  });
+
+  it("is GraphQL over WebSocket, by the Interface or by the operation", () => {
+    const rep = { path: "/graphql", operationType: "subscription", operationName: "S", document: "subscription S { orders { id } }" };
+    const own = graph("graphql", { ...rep, transport: "websocket" });
+    expect(materialize(own, { interactionId: ref("int") }).diagnostics).toEqual([{ code: "unsupported-transport", message: "graphql over websocket is not materialised.", target: ref("int") }]);
+    const http = graph("graphql", rep);
+    expect(materialize(http, { interactionId: ref("int") }).diagnostics).toEqual([]);
+    Object.assign(http.interfaces[0]!, { transport: "websocket" });
+    expect(materialize(http, { interactionId: ref("int") }).diagnostics.map((d) => d.code)).toEqual(["unsupported-transport"]);
   });
 });

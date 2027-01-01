@@ -57,7 +57,7 @@ Only `id` and `stateRef` are structurally required; fill in the rest as you obse
 | `variables` | Optional shared dynamic values reused by two or more `inputs`. |
 | `response` | Wire response details and machine-checkable `signature` criteria. |
 | `outputs` | Named values extracted from the response for Workflows and data flow. |
-| `outcomes` | Side effects (`create`, `read`, `update`, `delete`, `authenticate`, `deauthenticate`, `state-change`, …), affected `entityRef`, and States produced or cleared. |
+| `outcomes` | Side effects (`create`, `read`, `update`, `delete`, `authenticate`, `deauthenticate`, `state-change`, …), affected `entityRef`, and States produced or cleared. `outboundRef` names an outbound Interaction that the application sent as a consequence, such as a webhook ([Protocols](protocols.md#direction-requests-the-application-sends)). |
 | `fieldAccess` | Field-level authorization (BOPLA / mass assignment). |
 | `disposition` | Request-level authorization/behavior verdict. |
 | `controlRef` | The Control responsible when `disposition` is `blocked` or `rate-limited`. |

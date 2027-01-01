@@ -55,7 +55,8 @@ function indented(template: RequestTemplate): RequestTemplate {
 /** The request for an Interaction as an Observation and State would send it, built by @wasms/materialize. Nothing is sent. */
 export function composeRequest(graph: Graph, input: ComposeInput): ComposedRequest | undefined {
   const { interaction } = input;
-  if (!COMPOSABLE.has(interaction.protocol)) return undefined;
+  // A request that the Application sends is not one to compose.
+  if (!COMPOSABLE.has(interaction.protocol) || interaction.direction === "outbound") return undefined;
   const http = interaction.protocol === "rest" || interaction.protocol === "document";
   const iface = graph.interfaceOf(interaction);
   if (http && !(iface && graph.targetScopeOf(iface))) return undefined;

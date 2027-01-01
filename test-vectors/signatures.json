@@ -1,5 +1,5 @@
 {
-  "description": "Interaction signatures (docs/protocols.md#interaction-identity-deduplication-signatures). `vectors`: a protocol and a representation, and the signature they must give. `examples`: the signature of every Interaction in examples/, by folder and id; they were computed before the signature parts moved to registry/protocols.json and must not change.",
+  "description": "Interaction signatures (docs/protocols.md#interaction-identity-deduplication-signatures). `vectors`: a protocol and a representation, and the signature they must give. `examples`: the signature of every Interaction in examples/, by folder and id; they were computed before the signature parts moved to registry/protocols.json and must not change. An entry added later, for an Interaction added later, follows the same rule: once written it must not change. `direction` is given where it is part of the signature.",
   "vectors": [
     {
       "name": "rest: method is uppercased, parameter names and the trailing slash are erased",
@@ -253,13 +253,46 @@
         ]
       },
       "signature": "x-mqtt {\"topic\":{\"filter\":\"orders/+\",\"qos\":1}}"
+    },
+    {
+      "name": "outbound: a request the application sends has `outbound` in front",
+      "protocol": "rest",
+      "direction": "outbound",
+      "representation": {
+        "method": "post",
+        "path": "/hooks/{id}"
+      },
+      "signature": "outbound rest POST /hooks/{}"
+    },
+    {
+      "name": "outbound: inbound is the default and adds nothing",
+      "protocol": "rest",
+      "direction": "inbound",
+      "representation": {
+        "method": "post",
+        "path": "/hooks/{id}"
+      },
+      "signature": "rest POST /hooks/{}"
+    },
+    {
+      "name": "outbound: a custom protocol takes the prefix too",
+      "protocol": "x-mqtt",
+      "direction": "outbound",
+      "representation": {
+        "topic": "orders",
+        "signature": [
+          "topic"
+        ]
+      },
+      "signature": "outbound x-mqtt {\"topic\":\"orders\"}"
     }
   ],
   "examples": {
     "graphql-api": {
       "int_01M8T0T30F000000000000000F": "graphql /graphql query GetBook",
       "int_01M8T0T30G000000000000000G": "graphql /graphql mutation AddBook",
-      "int_01M8T0T30H000000000000000H": "graphql /graphql query sha256:9a1b7c4f3e2d5a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"
+      "int_01M8T0T30H000000000000000H": "graphql /graphql query sha256:9a1b7c4f3e2d5a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+      "int_01M8T0T3100000000000000010": "outbound rest POST /books application/json"
     },
     "oauth-flow": {
       "int_01M8Z5KH0K000000000000000K": "document GET /oauth2/authorize redirect",

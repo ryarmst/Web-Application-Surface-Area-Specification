@@ -4,7 +4,7 @@
 import { accessMismatches } from "./access.js";
 import { effectiveMethod, type Graph } from "./graph.js";
 import { idTime } from "./ids.js";
-import { declaredParameters } from "./protocols.js";
+import { declaredParameters, isOutbound } from "./protocols.js";
 import { canonicalJson } from "./signature.js";
 import { judgeEvidence } from "./verify.js";
 import type {
@@ -219,7 +219,8 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
   for (const interaction of graph.interactions) {
     const iface = graph.interfaceOf(interaction);
     const observations = interaction.observations ?? [];
-    const changing = isStateChanging(interaction);
+    // Rules about what a tool sends do not apply to a request that the Application sends.
+    const changing = !isOutbound(interaction) && isStateChanging(interaction);
     const inAuthFlow = authFlows.has(interaction.id);
 
     // A001: the linked exchange contradicts the recorded disposition.

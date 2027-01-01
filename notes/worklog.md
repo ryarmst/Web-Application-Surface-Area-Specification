@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Towards 1.0, 4 of 5: `style`, `transport` and `transports` in the protocol registry, `Interface.transport`, and `direction: outbound` for requests that the application sends, with `triggeredBy` and `outcome.outboundRef` (`WASMS-L023`, `WASMS-L024`, `WASMS-L211`, ADR 0036, [Orchestrator issue 76](https://github.com/ryarmst/The-Orchestrator/issues/76)). | (this commit) |
 | 2027-01-01 | Towards 1.0, 3 of 5: `operation` on an Interaction says what it does, with the list of `Outcome.effect` as `primitives/effect.json` (`WASMS-L110`, `WASMS-L210`, ADR 0035). | (this commit) |
 | 2027-01-01 | Towards 1.0, 2 of 5: `intendedAccess` on an Interaction says who should get in, and the analysis compares it with the Observations (`WASMS-A017`, `WASMS-A018`, `WASMS-L109`, `!` in `wasms matrix`, ADR 0034). | (this commit) |
 | 2027-01-01 | Towards 1.0, 1 of 5: a parameter can carry a `default`, and `materialize` builds a request from defaults when no Observation is given (`source.basis`, diagnostic `no-default`, `WASMS-L022`, `WASMS-L209`, ADR 0033, [Orchestrator issue 86](https://github.com/ryarmst/The-Orchestrator/issues/86)). | (this commit) |

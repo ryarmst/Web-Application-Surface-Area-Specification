@@ -39,3 +39,4 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0033](0033-parameter-defaults.md) | A parameter can carry a default value |
 | [0034](0034-intended-access.md) | Intended access is part of the model |
 | [0035](0035-operations.md) | An Interaction says what it does |
+| [0036](0036-transport-style-direction.md) | Transport, style and direction |

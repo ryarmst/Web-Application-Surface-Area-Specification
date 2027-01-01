@@ -24,13 +24,30 @@ export interface ProtocolInfo {
   description: string;
   /** Schema of the representation, relative to schemas/. */
   schema: string;
+  /** The API style, a term of registry/protocol-styles.json. */
+  style: ProtocolStyle;
+  /** How messages travel unless the Interface says otherwise. */
+  transport: RegisteredTransport;
+  /** The transports an Interface of this protocol can name, the default first. */
+  transports: readonly RegisteredTransport[];
   signature: readonly SignaturePart[];
   /** The members of the representation that hold parameter lists, and the locations their parameters can have. */
   parameters: ReadonlyArray<{ member: string; in?: readonly string[] }>;
   operationLabel: { verb: LabelPart; target: LabelPart };
-  /** Whether @wasms/materialize renders a request. */
+  /** Whether @wasms/materialize renders a request (over the http transport only). */
   sendable: boolean;
 }
+
+/** The registered transports (registry/transports.json). */
+export const TRANSPORTS = ["http","websocket"] as const;
+
+export type RegisteredTransport = (typeof TRANSPORTS)[number];
+
+/** A registered transport, or a custom one. */
+export type Transport = RegisteredTransport | `x-${string}`;
+
+/** The API styles (registry/protocol-styles.json). */
+export type ProtocolStyle = "rest" | "graphql" | "soap" | "document" | "messages";
 
 /** The registered protocol names, in registry order. */
 export const PROTOCOLS = ["rest","graphql","soap","document","websocket"] as const;
@@ -46,6 +63,11 @@ export const PROTOCOL_REGISTRY: Record<RegisteredProtocol, ProtocolInfo> = {
   "title": "REST",
   "description": "HTTP APIs, including RPC-style endpoints.",
   "schema": "protocols/rest.json",
+  "style": "rest",
+  "transport": "http",
+  "transports": [
+   "http"
+  ],
   "signature": [
    {
     "field": "method",
@@ -89,6 +111,12 @@ export const PROTOCOL_REGISTRY: Record<RegisteredProtocol, ProtocolInfo> = {
   "title": "GraphQL",
   "description": "GraphQL operations over HTTP or WebSocket.",
   "schema": "protocols/graphql.json",
+  "style": "graphql",
+  "transport": "http",
+  "transports": [
+   "http",
+   "websocket"
+  ],
   "signature": [
    {
     "field": "path",
@@ -136,6 +164,11 @@ export const PROTOCOL_REGISTRY: Record<RegisteredProtocol, ProtocolInfo> = {
   "title": "SOAP",
   "description": "SOAP 1.1 and 1.2 web services.",
   "schema": "protocols/soap.json",
+  "style": "soap",
+  "transport": "http",
+  "transports": [
+   "http"
+  ],
   "signature": [
    {
     "field": "path",
@@ -173,6 +206,11 @@ export const PROTOCOL_REGISTRY: Record<RegisteredProtocol, ProtocolInfo> = {
   "title": "Document",
   "description": "Browser HTML navigations, redirects, form posts and callbacks.",
   "schema": "protocols/document.json",
+  "style": "document",
+  "transport": "http",
+  "transports": [
+   "http"
+  ],
   "signature": [
    {
     "field": "method"
@@ -215,6 +253,11 @@ export const PROTOCOL_REGISTRY: Record<RegisteredProtocol, ProtocolInfo> = {
   "title": "WebSocket",
   "description": "Individual WebSocket message types.",
   "schema": "protocols/websocket.json",
+  "style": "messages",
+  "transport": "websocket",
+  "transports": [
+   "websocket"
+  ],
   "signature": [
    {
     "field": "path",

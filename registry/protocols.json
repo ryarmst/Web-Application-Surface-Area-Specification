@@ -1,13 +1,16 @@
 {
   "$schema": "https://wasms.dev/schemas/0.6/registry/protocols.json",
   "name": "protocols",
-  "description": "The protocols of an Interface: the representation schema, what makes an Interaction's signature, where its parameters are, how it is labelled, and whether a request is rendered from it. scripts/generate.mjs derives schemas/protocols/protocol.json, the protocol branches of schemas/core/interaction.json and packages/core/src/generated/protocols.ts from this file.",
+  "description": "The protocols of an Interface: the representation schema, its API style and how its messages travel, what makes an Interaction's signature, where its parameters are, how it is labelled, and whether a request is rendered from it. scripts/generate.mjs derives schemas/protocols/protocol.json, the protocol branches of schemas/core/interaction.json and packages/core/src/generated/protocols.ts from this file.",
   "entries": [
     {
       "name": "rest",
       "title": "REST",
       "description": "HTTP APIs, including RPC-style endpoints.",
       "schema": "protocols/rest.json",
+      "style": "rest",
+      "transport": "http",
+      "transports": ["http"],
       "signature": [
         { "field": "method", "rule": "uppercase" },
         { "field": "path", "rule": "path-template" },
@@ -23,6 +26,9 @@
       "title": "GraphQL",
       "description": "GraphQL operations over HTTP or WebSocket.",
       "schema": "protocols/graphql.json",
+      "style": "graphql",
+      "transport": "http",
+      "transports": ["http", "websocket"],
       "signature": [
         { "field": "path", "rule": "path-template" },
         { "field": "operationType" },
@@ -37,6 +43,9 @@
       "title": "SOAP",
       "description": "SOAP 1.1 and 1.2 web services.",
       "schema": "protocols/soap.json",
+      "style": "soap",
+      "transport": "http",
+      "transports": ["http"],
       "signature": [
         { "field": "path", "rule": "path-template" },
         { "field": "soapAction" },
@@ -51,6 +60,9 @@
       "title": "Document",
       "description": "Browser HTML navigations, redirects, form posts and callbacks.",
       "schema": "protocols/document.json",
+      "style": "document",
+      "transport": "http",
+      "transports": ["http"],
       "signature": [
         { "field": "method" },
         { "field": "path", "rule": "path-template" },
@@ -66,6 +78,9 @@
       "title": "WebSocket",
       "description": "Individual WebSocket message types.",
       "schema": "protocols/websocket.json",
+      "style": "messages",
+      "transport": "websocket",
+      "transports": ["websocket"],
       "signature": [
         { "field": "path", "rule": "path-template" },
         { "field": "direction" },

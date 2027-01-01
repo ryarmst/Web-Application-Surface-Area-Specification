@@ -127,6 +127,24 @@
       "type": "object",
       "description": "Wire representation; its schema is selected by protocol."
     },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "inbound",
+        "outbound"
+      ],
+      "default": "inbound",
+      "description": "inbound: a client sends the request to the Application. outbound: the Application sends it to another party (a webhook delivery, a callback, a fetch of a user-supplied URL). Tools never send an outbound Interaction (docs/protocols.md#direction-requests-the-application-sends)."
+    },
+    "triggeredBy": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/interaction"
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "description": "For an outbound Interaction: the inbound Interactions that make the Application send it."
+    },
     "operation": {
       "type": "object",
       "description": "What the Interaction is for, as the modeller states it. The outcomes of its Observations are the evidence of what happened (docs/protocols.md#operation).",

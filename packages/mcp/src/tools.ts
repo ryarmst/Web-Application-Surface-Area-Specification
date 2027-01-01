@@ -5,7 +5,9 @@ import {
   applySuppressions,
   authzCells,
   declaredParameters,
+  isOutbound,
   isStateChanging,
+  transportOf,
   shapeMismatches,
   effectiveMethod,
   interactionSummary,
@@ -671,6 +673,8 @@ function missingSession(graph: Graph, interaction: Interaction, sender: State | 
 export function renderRequest(app: LoadedApp, args: RenderArgs): string {
   const { graph } = app;
   const interaction = graph.get(resolve(graph, args.interaction, ["interaction"])) as Interaction;
+  if (isOutbound(interaction)) throw new QueryError(`${label(graph, interaction.id)} is a request that the application sends (direction: outbound), so there is none to send. get shows what it looks like${interaction.triggeredBy?.length ? `, and it is caused by ${interaction.triggeredBy.map((ref) => label(graph, ref)).join(", ")}` : ""}.`);
+  if (transportOf(interaction, graph.interfaceOf(interaction)) !== "http" && protocolInfo(interaction.protocol)?.sendable) throw new QueryError(`Requests are rendered over HTTP only; ${label(graph, interaction.id)} is ${interaction.protocol} over ${transportOf(interaction, graph.interfaceOf(interaction))}.`);
   if (!protocolInfo(interaction.protocol)?.sendable) throw new QueryError(`Requests are rendered for ${SENDABLE_PROTOCOLS.slice(0, -1).join(", ")} and ${SENDABLE_PROTOCOLS.at(-1)}; ${label(graph, interaction.id)} uses ${interaction.protocol}.`);
   const stateId = args.state ? resolve(graph, args.state, ["state"]) : undefined;
   const all = interaction.observations ?? [];

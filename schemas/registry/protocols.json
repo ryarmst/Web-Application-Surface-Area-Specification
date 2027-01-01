@@ -42,6 +42,23 @@
             "pattern": "^protocols/[a-z0-9-]+\\.json$",
             "description": "Schema of the representation, relative to schemas/."
           },
+          "style": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "The API style, a term of registry/protocol-styles.json."
+          },
+          "transport": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "How messages travel unless the Interface says otherwise: a term of registry/transports.json, and the first of `transports`."
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/vocabulary-term.json"
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The transports an Interface of this protocol can name in `transport`, the default first."
+          },
           "signature": {
             "type": "array",
             "description": "The parts of the canonical signature after the protocol name, in order. The parts are joined with one space.",
@@ -141,7 +158,7 @@
           },
           "sendable": {
             "type": "boolean",
-            "description": "Whether @wasms/materialize renders a request for an Interaction of this protocol."
+            "description": "Whether @wasms/materialize renders a request for an Interaction of this protocol. It does so over the http transport only."
           }
         },
         "required": [
@@ -149,6 +166,9 @@
           "title",
           "description",
           "schema",
+          "style",
+          "transport",
+          "transports",
           "signature",
           "parameters",
           "operationLabel",

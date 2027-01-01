@@ -27,6 +27,10 @@
     "protocol": {
       "$ref": "../protocols/protocol.json"
     },
+    "transport": {
+      "$ref": "../primitives/transport.json",
+      "description": "How the messages travel, when it is not the protocol's default (registry/protocols.json lists what each protocol allows), e.g. websocket for GraphQL over WebSocket."
+    },
     "protocolConfig": {
       "type": "object",
       "description": "Protocol defaults, e.g. default content types.",

@@ -6,6 +6,7 @@
   "description": "POST /graphql; errors come back with HTTP 200 and an errors array.",
   "targetScopeRef": "tgt_01M8T0T3010000000000000001",
   "protocol": "graphql",
+  "transport": "http",
   "protocolConfig": {
     "introspection": false,
     "batching": true,

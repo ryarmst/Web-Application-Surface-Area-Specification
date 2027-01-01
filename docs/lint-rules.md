@@ -24,7 +24,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Error Rules (`WASMS-L001` – `WASMS-L022`)
+## Error Rules (`WASMS-L001` – `WASMS-L024`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -50,6 +50,8 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L020 | Computation step reads a request, response or session | A [computation step](workflows.md#computation-steps) has no exchange and no State, so its arguments and Criteria can read only `$inputs`, `$steps`, `$workflows` and `$secrets`. |
 | WASMS-L021 | Custom protocol signature names a missing member | On an Interaction with an `x-` protocol, `representation.signature` must be a list of names, each a different member of the same representation ([Custom Protocols](protocols.md#custom-protocols-x-)). A name that is absent, named twice or `signature` itself is reported, and so is an empty list or a value that is not a list. |
 | WASMS-L022 | Parameter default conflicts with its Shape | A parameter's `default.literal` does not fit the parameter's Shape: the Kind, a limit, the pattern, the enum values or the outer encoding, and for JSON objects and arrays the members the Shape names ([Materialization](materialization.md#requests-from-defaults)). Other default sources have no value to check before run time. |
+| WASMS-L023 | Outbound Interaction is linked the wrong way | `triggeredBy` is set on an Interaction that is not `direction: "outbound"`, or names an Interaction that is outbound itself. An outcome's `outboundRef` names an Interaction that is not outbound. Or one Interface has both inbound and outbound Interactions: outbound ones belong on an Interface of the receiving side ([Protocols](protocols.md#direction-requests-the-application-sends)). |
+| WASMS-L024 | Transport is not one the protocol allows | `Interface.transport` must be one of the `transports` of the protocol's entry in `registry/protocols.json`, for example `http` or `websocket` for `graphql`. An Interface with an `x-` protocol may name any transport. |
 
 ---
 
@@ -70,20 +72,21 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Scan-Ready Rules (`WASMS-L201` – `WASMS-L210`)
+## Scan-Ready Rules (`WASMS-L201` – `WASMS-L211`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
 | WASMS-L201 | Interaction has no Observations | No behavioral variants have been recorded for this Interaction under any State yet. |
 | WASMS-L202 | No signature identifies a denied or unauthenticated response | A `denied` Observation has no `response.signature` and its Interface has no `defaultSignatures.denied`, so a scanner cannot tell denied from allowed on replay. An `unauthenticated` Observation needs a `response.signature`, `defaultSignatures.unauthenticated` on its Interface, `session.loggedOutSignature` on its State, or `unauthenticatedSignature` on the Auth Scheme. |
 | WASMS-L203 | State with a Principal has no way to authenticate | A State names a `principalRef` but has neither an `establishedBy` Workflow nor `request.inputs` carrying credentials. |
-| WASMS-L204 | State-changing method without a safety level | A non-`GET`/`HEAD`/`OPTIONS` Interaction omits `safety`, leaving scanners unsure whether replay is safe or destructive. |
+| WASMS-L204 | State-changing method without a safety level | A non-`GET`/`HEAD`/`OPTIONS` Interaction omits `safety`, leaving scanners unsure whether replay is safe or destructive. An outbound Interaction is never sent and is left out. |
 | WASMS-L205 | Applicable State never observed | A State listed in `Interface.applicableStateRefs` (or any Application State when omitted) has no Observation on any Interaction of that Interface. Run `wasms matrix` for per-Interaction gaps. |
 | WASMS-L206 | Observed assertion without evidence | `provenance.origin` is `"observed"` but `provenance.evidence` is empty (an Interaction's own provenance is exempt because its Observations hold evidence; each Observation with its own `observed` provenance is checked). For a Technology, evidence on its `indicators` counts too. |
 | WASMS-L207 | Target Scope has no baseUrl | A Target Scope defines `urlRegex` without `baseUrl`, so tools cannot construct concrete request URLs. |
 | WASMS-L208 | Auth Scheme of a Workflow-established session has no session check | A State with `establishedBy` uses an Auth Scheme without `sessionCheck`. A scanner then cannot tell an expired session from an expected authorization denial, so it either re-authenticates on every denial or misreads expiry as access control. |
-| WASMS-L209 | No working request: no Observation got through and a required parameter has no default | An Interaction of a protocol whose requests are rendered has no Observation with disposition `allowed`, `redirected` or `partial`, and a parameter with `presence: "required"` or `in: "path"` has no `default`. No request that is meant to work can be built from the model. Add a `default` to the parameter, or record an Observation that got through. |
+| WASMS-L209 | No working request: no Observation got through and a required parameter has no default | An Interaction of a protocol whose requests are rendered has no Observation with disposition `allowed`, `redirected` or `partial`, and a parameter with `presence: "required"` or `in: "path"` has no `default`. Outbound Interactions are left out. No request that is meant to work can be built from the model. Add a `default` to the parameter, or record an Observation that got through. |
 | WASMS-L210 | No Observation shows the stated operation | The `allowed` Observations of an Interaction record outcomes, and none has the `effect` that `operation.action` states. Either the operation or the outcomes are wrong, or the Interaction does more than it says. |
+| WASMS-L211 | Outbound Interaction used where a request is sent | A Workflow step or an Auth Scheme's `sessionCheck` names an Interaction with `direction: "outbound"`. The application sends that request; no tool can, so the step or the check cannot run. |
 
 ---
 

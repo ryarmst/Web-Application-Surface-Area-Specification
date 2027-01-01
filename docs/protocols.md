@@ -13,6 +13,26 @@ Every web application exposes one or more **Interfaces** (for example, a REST AP
 
 The named protocols are the entries of [`registry/protocols.json`](../registry/protocols.json) ([Adding a Protocol](#adding-a-protocol-to-the-specification)).
 
+### Transport and style
+
+A protocol name stands for two things: the **style** of the API and the **transport** its messages travel on ([ADR 0036](decisions/0036-transport-style-direction.md)). The registry entry gives both, and the transports an Interface of the protocol can use:
+
+| `protocol` | `style` | Default `transport` | Allowed `transports` |
+| --- | --- | --- | --- |
+| `rest` | `rest` | `http` | `http` |
+| `graphql` | `graphql` | `http` | `http`, `websocket` |
+| `soap` | `soap` | `http` | `http` |
+| `document` | `document` | `http` | `http` |
+| `websocket` | `messages` | `websocket` | `websocket` |
+
+An Interface names its transport only when it is not the default:
+
+```json
+{ "protocol": "graphql", "transport": "websocket" }
+```
+
+`WASMS-L024` reports a transport that the protocol does not allow. The transports are the terms of [`registry/transports.json`](../registry/transports.json) or an `x-` name, and the styles those of [`registry/protocol-styles.json`](../registry/protocol-styles.json). A GraphQL representation can also set `transport` for one operation, and that wins over the Interface. `transportOf(interaction, interface)` in `@wasms/core` gives the result. Requests are rendered over `http` only ([Materialization](materialization.md)).
+
 An Interface may also hold free-form protocol settings in `protocolConfig` (for example, a WSDL/OpenAPI URL or `"introspection": false`).
 
 ---
@@ -25,6 +45,8 @@ Regardless of protocol, every Interaction supports:
 | --- | --- |
 | `representation` | Protocol-specific wire definition (method, path, operation, parameters). |
 | `observations` | Recorded behavioral variants per actor ([Observations](observations.md)). |
+| `direction` | `inbound` (default) or `outbound`: who sends the request ([below](#direction-requests-the-application-sends)). |
+| `triggeredBy` | For an outbound Interaction: the inbound Interactions that cause it. |
 | `operation` | What it does: `{ action, entityRef?, scope? }` ([below](#operation)). |
 | `safety` | Scanner guardrail: `safe`, `state-changing`, `destructive`, or `external-side-effect`. Non-GET/HEAD/OPTIONS Interactions without `safety` trigger `WASMS-L204`. |
 | `doNotFuzz` | When `true`, automated tools must never send mutated payloads here. |
@@ -48,6 +70,32 @@ Regardless of protocol, every Interaction supports:
 | `scope` | `instance`: one object, which a parameter identifies. `collection`: the set of objects, as in a list, a search or a create. |
 
 It is your statement of purpose. The `outcomes` of Observations are the evidence of what happened ([Observations](observations.md)). `WASMS-L110` reports an action that contradicts `safety`, and `WASMS-L210` an Interaction whose allowed Observations never show the stated action. Importers do not write `operation`.
+
+### Direction: requests the application sends
+
+Most Interactions are **inbound**: a client sends the request to the application. An application also sends requests: a webhook delivery, a callback after a payment, a fetch of a URL that a user supplied. Model each as an Interaction with `"direction": "outbound"` ([ADR 0036](decisions/0036-transport-style-direction.md)):
+
+```json
+{
+  "id": "int_01M8T0T3100000000000000010",
+  "interfaceRef": "ifc_01M8T0T30Z000000000000000Z",
+  "name": "Book added webhook",
+  "protocol": "rest",
+  "representation": { "method": "POST", "path": "/books", "requestContentType": "application/json", "parameters": [] },
+  "direction": "outbound",
+  "triggeredBy": ["int_01M8T0T30G000000000000000G"]
+}
+```
+
+- The `representation` describes the request that the application sends: method, path, headers such as a signature, and the body.
+- `interfaceRef` names an Interface of the **receiving side**. Its Target Scope is the receiver. When a user or a tester chooses the address, the Target Scope is a placeholder named by its role ("Webhook receiver"), and a tool that listens for the request puts its own address there ([Target Scopes](engagements.md#addresses-and-scope-rules)). An Interface holds Interactions of one direction (`WASMS-L023`).
+- `triggeredBy` lists the inbound Interactions that make the application send it.
+- An Observation of the causing Interaction can name it in an outcome: `{ "effect": "side-effect", "outboundRef": "int_…" }` ([Observations](observations.md)).
+- An Observation of the outbound Interaction records a delivery that was seen, for example on a listener. Its `stateRef` is the State whose request caused it.
+
+No tool sends an outbound Interaction. `materialize` answers with the diagnostic `outbound`, `render_request` refuses, and `WASMS-L211` reports a Workflow step or session check that names one. Its signature starts with `outbound `, so captured requests to the application never match it.
+
+`direction` is not the `direction` of a WebSocket representation, which says which end of an open connection sends a message.
 
 ---
 
@@ -270,7 +318,7 @@ Normalization rules:
 - Path parameter names are erased (`/users/{id}` and `/users/{userId}` have the same signature), and trailing slashes are ignored.
 - Media types are lowercased with parameters stripped (`Application/JSON; charset=utf-8` → `application/json`).
 
-A signature is the protocol name and then its parts, joined with one space. A part without a value is empty; an optional part is left out. [`registry/protocols.json`](../registry/protocols.json) lists the parts of each protocol, and [`test-vectors/signatures.json`](../test-vectors/signatures.json) has cases for each. Implemented in `@wasms/core` as `interactionSignature()`.
+A signature is the protocol name and then its parts, joined with one space. For an Interaction with `direction: "outbound"`, `outbound ` comes first; the transport is not part of a signature. A part without a value is empty; an optional part is left out. [`registry/protocols.json`](../registry/protocols.json) lists the parts of each protocol, and [`test-vectors/signatures.json`](../test-vectors/signatures.json) has cases for each. Implemented in `@wasms/core` as `interactionSignature()`.
 
 ### Path-Template Inference (For Importers)
 
@@ -338,6 +386,7 @@ The protocol list is part of the specification: a new name needs a release. The 
 | --- | --- | --- |
 | `name`, `title`, `description` | The value of `protocol`, and what it models | The enum in `schemas/protocols/protocol.json`, the `Protocol` type and the `PROTOCOLS` list in `@wasms/core`, the protocol choices of the explorer and of `wasms mcp` |
 | `schema` | The schema of the representation | The branch of `schemas/core/interaction.json` that checks `representation` |
+| `style`, `transport`, `transports` | The API style, the default transport, and the transports an Interface can name ([above](#transport-and-style)) | `transportOf()`, `effectiveMethod()`, `WASMS-L024`, and whether a request is rendered |
 | `signature` | The parts of the signature, in order: a member (`field`), the first present of several (`firstOf`), or a named `rule` | `interactionSignature()` |
 | `parameters` | The members that hold parameter lists, and the locations (`in`) of each | Where lint, the analysis and the explorer's data flow find parameters |
 | `operationLabel` | The verb and the target of the short label, such as `GET /orders` | `operationOf()`, which the tables of the explorer and `wasms mcp` use |
@@ -364,7 +413,7 @@ A new rule needs its name in that schema and a function in `packages/core/src/si
 
 Code is still needed where a protocol behaves in its own way:
 
-- **`@wasms/core`:** a representation type (`types.ts`), for typed access only. The method a request counts as when it is not `representation.method` (`graph.ts`, `effectiveMethod`). The location of a parameter without `in`, and what counts as state-changing (`analysis.ts`). Reading parameter values from a captured request (`inputs.ts`) and recognising a captured exchange (`capture.ts`).
+- **`@wasms/core`:** a representation type (`types.ts`), for typed access only. The default method of a request over `http` when it is not `representation.method` (`graph.ts`, `effectiveMethod`). The location of a parameter without `in`, and what counts as state-changing (`analysis.ts`). Reading parameter values from a captured request (`inputs.ts`) and recognising a captured exchange (`capture.ts`).
 - **`@wasms/materialize`**, for a sendable protocol: a renderer in `index.ts`, and the mapping from a request back to parameters in `mapping.ts`.
 - **`@wasms/import`**, to import traffic: recognition of operations (`operations.ts`) and the plan that creates Interactions (`plan.ts`).
 - **`@wasms/mcp`:** an example change in `templates.ts`.

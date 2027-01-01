@@ -5,7 +5,7 @@ import { Graph } from "./graph.js";
 import { lintGraph } from "./lint.js";
 import { schemaUrl, validateAgainst } from "./validate.js";
 
-const prov = { origin: "manual", verified: true, confidence: 1 };
+export const prov = { origin: "manual", verified: true, confidence: 1 };
 export const id = (prefix: string, n: number) => `${prefix}_01KC00000000000000000000${String(n).padStart(2, "0")}`;
 export const IDS = { app: id("app", 1), tgt: id("tgt", 1), ifc: id("ifc", 1), int: id("int", 1), admin: id("rol", 1), user: id("rol", 2), adminState: id("st", 1), userState: id("st", 2), anonymous: id("st", 3), alice: id("prn", 1), bob: id("prn", 2), order: id("ent", 1) };
 
@@ -214,5 +214,98 @@ describe("operation (ADR 0035)", () => {
     expect(operationPhrase(graph, graph.interactions[0]!)).toBe("read Order (instance)");
     expect(operationPhrase(graph, { ...graph.interactions[0]!, operation: { action: "search" } })).toBe("search");
     expect(operationPhrase(graphOf(model()), graphOf(model()).interactions[0]!)).toBeUndefined();
+  });
+});
+
+describe("transport, style and direction (ADR 0036)", () => {
+  const load = async () => ({ ...(await import("./protocols.js")), ...(await import("./graph.js")), ...(await import("./signature.js")), ...(await import("./generated/registries.js")) });
+  const of = (protocol: string, representation: Doc = {}) => ({ protocol, representation }) as never;
+  /** A second Interface with one outbound Interaction that the first Interaction causes. */
+  const webhook = (interaction: Doc = {}, cause: Doc = {}) =>
+    model(cause, (docs) => {
+      const [, tgt, ifc, , , , , , , , , int] = docs as [Doc, Doc, Doc, Doc, Doc, Doc, Doc, Doc, Doc, Doc, Doc, Doc];
+      docs.push({ ...tgt, id: id("tgt", 2), name: "Webhook receiver", urlRegex: "^https://hooks\\.partner\\.test/", baseUrl: "https://hooks.partner.test" });
+      docs.push({ ...ifc, id: id("ifc", 2), name: "Webhooks", targetScopeRef: id("tgt", 2) });
+      docs.push({ ...int, id: id("int", 2), name: "Order webhook", interfaceRef: id("ifc", 2), safety: undefined, observations: [], representation: { method: "POST", path: "/orders" }, direction: "outbound", triggeredBy: [IDS.int], ...interaction });
+    });
+
+  it("gives every protocol a style, a default transport and the transports it allows", async () => {
+    const { PROTOCOLS, PROTOCOL_REGISTRY, TRANSPORTS, registries } = await load();
+    expect(PROTOCOLS.map((p) => [p, PROTOCOL_REGISTRY[p].style, PROTOCOL_REGISTRY[p].transport, PROTOCOL_REGISTRY[p].transports])).toEqual([
+      ["rest", "rest", "http", ["http"]],
+      ["graphql", "graphql", "http", ["http", "websocket"]],
+      ["soap", "soap", "http", ["http"]],
+      ["document", "document", "http", ["http"]],
+      ["websocket", "messages", "websocket", ["websocket"]],
+    ]);
+    expect([...TRANSPORTS]).toEqual(registries.transports!.entries.map((e) => e.term));
+    const styles = registries["protocol-styles"]!.entries.map((e) => e.term);
+    for (const p of PROTOCOLS) expect(styles).toContain(PROTOCOL_REGISTRY[p].style);
+  });
+
+  it("finds the transport of an Interaction: its own, its Interface's, or the protocol's", async () => {
+    const { transportOf, effectiveMethod } = await load();
+    expect(transportOf(of("rest"))).toBe("http");
+    expect(transportOf(of("websocket"))).toBe("websocket");
+    expect(transportOf(of("graphql"))).toBe("http");
+    expect(transportOf(of("graphql"), { transport: "websocket" })).toBe("websocket");
+    expect(transportOf(of("graphql", { transport: "http" }), { transport: "websocket" })).toBe("http");
+    expect(transportOf(of("x-grpc"))).toBeUndefined();
+    expect(transportOf(of("x-grpc"), { transport: "x-http2" })).toBe("x-http2");
+    // Only a request over HTTP has a method.
+    expect(effectiveMethod(of("graphql"))).toBe("POST");
+    expect(effectiveMethod(of("graphql"), { transport: "websocket" })).toBeUndefined();
+    expect(effectiveMethod(of("graphql", { transport: "websocket" }))).toBeUndefined();
+    expect(effectiveMethod(of("websocket"))).toBeUndefined();
+    expect(effectiveMethod(of("soap"))).toBe("POST");
+    expect(effectiveMethod(of("rest", { method: "PUT" }))).toBe("PUT");
+    expect(effectiveMethod(of("x-grpc", { method: "Get" }))).toBe("Get");
+  });
+
+  it("lets an Interface name a transport that its protocol allows (WASMS-L024)", () => {
+    const withTransport = (protocol: string, transport: string, representation: Doc) =>
+      model({ protocol, representation }, (docs) => Object.assign(docs[2]!, { protocol, transport }));
+    const gql = { path: "/graphql", operationType: "subscription", operationName: "S" };
+    expect(schemaErrors(withTransport("graphql", "websocket", gql))).toEqual([]);
+    expect(lint(withTransport("graphql", "websocket", gql), "WASMS-L024")).toEqual([]);
+    expect(lint(withTransport("rest", "websocket", { method: "GET", path: "/a" }), "WASMS-L024")).toEqual(["WASMS-L024 /transport"]);
+    expect(lint(withTransport("x-grpc", "x-http2", { service: "a" }), "WASMS-L024")).toEqual([]);
+    expect(schemaErrors(withTransport("rest", "carrier-pigeon", { method: "GET", path: "/a" }))).not.toEqual([]);
+  });
+
+  it("keeps the signature of an inbound Interaction, and sets an outbound one apart", async () => {
+    const { interactionSignature } = await load();
+    const rep = { method: "POST", path: "/orders" };
+    expect(interactionSignature({ protocol: "rest", representation: rep })).toBe("rest POST /orders");
+    expect(interactionSignature({ protocol: "rest", representation: rep, direction: "inbound" })).toBe("rest POST /orders");
+    expect(interactionSignature({ protocol: "rest", representation: rep, direction: "outbound" })).toBe("outbound rest POST /orders");
+  });
+
+  it("accepts an outbound Interaction with what causes it, and an outcome that names it", () => {
+    const docs = webhook({}, { observations: [observation(1, IDS.userState, { outcomes: [{ effect: "side-effect", outboundRef: id("int", 2) }] })] });
+    expect(schemaErrors(docs)).toEqual([]);
+    expect(lint(docs, "WASMS-L023")).toEqual([]);
+    // It is not sent, so it needs neither a safety level nor a working request.
+    expect(lintGraph(graphOf(docs)).filter((f) => f.id === id("int", 2)).map((f) => f.rule)).toEqual(["WASMS-L201"]);
+    expect(schemaErrors(webhook({ direction: "sideways" }))).not.toEqual([]);
+    expect(schemaErrors(webhook({ triggeredBy: [] }))).not.toEqual([]);
+  });
+
+  it("reports links that go the wrong way (WASMS-L023)", () => {
+    // triggeredBy on an inbound Interaction, and one that names an outbound Interaction.
+    expect(lint(model({ triggeredBy: [IDS.int] }), "WASMS-L023")).toEqual(["WASMS-L023 /triggeredBy/0"]);
+    expect(lint(webhook({ triggeredBy: [id("int", 2)] }), "WASMS-L023")).toEqual(["WASMS-L023 /triggeredBy/0"]);
+    // outboundRef that names an inbound Interaction.
+    expect(lint(model({ observations: [observation(1, IDS.userState, { outcomes: [{ effect: "side-effect", outboundRef: IDS.int }] })] }), "WASMS-L023")).toEqual(["WASMS-L023 /observations/0/outcomes/0/outboundRef"]);
+    // One Interface with both directions.
+    expect(lint(webhook({ interfaceRef: IDS.ifc }), "WASMS-L023")).toEqual(["WASMS-L023 /direction"]);
+    expect(lint(webhook({ triggeredBy: [id("int", 9)] }), "WASMS-L002")).toEqual(["WASMS-L002 /triggeredBy/0"]);
+  });
+
+  it("says where an outbound Interaction is used as a request to send (WASMS-L211)", () => {
+    const docs = webhook({}, {});
+    docs.push({ $schema: schemaUrl("workflows/workflow.json"), id: id("wf", 1), applicationRef: IDS.app, name: "Flow", description: "d", provenance: prov, steps: [{ stepId: "a", interactionRef: IDS.int }, { stepId: "b", interactionRef: id("int", 2) }] });
+    expect(schemaErrors(docs)).toEqual([]);
+    expect(lint(docs, "WASMS-L211")).toEqual(["WASMS-L211 /steps/1/interactionRef"]);
   });
 });

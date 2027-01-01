@@ -26,6 +26,10 @@
     },
     "clearsState": {
       "$ref": "../meta/ids.json#/$defs/state"
+    },
+    "outboundRef": {
+      "$ref": "../meta/ids.json#/$defs/interaction",
+      "description": "An outbound Interaction: the request that the Application sent as a consequence."
     }
   },
   "required": [

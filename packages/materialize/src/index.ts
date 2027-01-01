@@ -12,6 +12,9 @@ import {
   canonicalJson,
   expressionsIn,
   isCompleteDiscriminator,
+  isOutbound,
+  protocolInfo,
+  transportOf,
   renderTemplate,
   withGraphqlArguments,
   type AuthScheme,
@@ -137,6 +140,8 @@ export interface Diagnostic {
     | "unknown-id"
     | "missing-base-url"
     | "unsupported-protocol"
+    | "unsupported-transport"
+    | "outbound"
     | "no-default"
     | "unsupported-content-type"
     | "unknown-parameter"
@@ -827,24 +832,35 @@ export function materializeInteraction(graph: Graph, interaction: Interaction, o
   const ctx: Context = { graph, options, interaction, observation, state, slots: [], diagnostics };
   let request: RequestTemplate["request"];
   const rep = interaction.representation;
-  switch (interaction.protocol) {
-    case "rest":
-    case "document":
-      request = materializeHttp(ctx, rep as RestRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    case "graphql":
-      request = materializeGraphql(ctx, rep as GraphqlRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    case "soap":
-      request = materializeSoap(ctx, rep as SoapRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    default:
-      diagnostics.push({ code: "unsupported-protocol", message: `Protocol ${interaction.protocol} is not materialised.`, target: interaction.id });
-      request = { method: "GET", url: targetScope?.baseUrl ?? "${baseUrl}", headers: [] };
+  const transport = transportOf(interaction, iface);
+  const none = (): RequestTemplate["request"] => ({ method: "GET", url: targetScope?.baseUrl ?? "${baseUrl}", headers: [] });
+  // The Application sends an outbound request. No tool does, so there is nothing to build.
+  if (isOutbound(interaction)) {
+    diagnostics.push({ code: "outbound", message: `${interaction.name} is a request that the Application sends (direction: outbound). It is not materialised.`, target: interaction.id });
+    request = none();
+  } else if (protocolInfo(interaction.protocol) && transport !== "http" && interaction.protocol !== "websocket") {
+    diagnostics.push({ code: "unsupported-transport", message: `${interaction.protocol} over ${transport} is not materialised.`, target: interaction.id });
+    request = none();
+  } else {
+    switch (interaction.protocol) {
+      case "rest":
+      case "document":
+        request = materializeHttp(ctx, rep as RestRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      case "graphql":
+        request = materializeGraphql(ctx, rep as GraphqlRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      case "soap":
+        request = materializeSoap(ctx, rep as SoapRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      default:
+        diagnostics.push({ code: "unsupported-protocol", message: `Protocol ${interaction.protocol} is not materialised.`, target: interaction.id });
+        request = none();
+    }
   }
 
   // Without an Observation the values are the defaults, and a required parameter without one leaves a gap.
-  if (!observation) {
+  if (!observation && !isOutbound(interaction)) {
     for (const slot of ctx.slots) {
       const first = slot.locator[0];
       const required = slot.presence === "required" || (!!first && "in" in first && first.in === "path");

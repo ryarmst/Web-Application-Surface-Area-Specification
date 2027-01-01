@@ -12,6 +12,8 @@ describe("every example Observation materialises", () => {
     it(name, async () => {
       const graph = await load(name);
       for (const interaction of graph.interactions) {
+        // A request that the Application sends is never built (defaults.test.ts).
+        if (interaction.direction === "outbound") continue;
         for (const observation of interaction.observations ?? []) {
           const t = materialize(graph, { interactionId: interaction.id, observationId: observation.id });
           expect(t.format).toBe(TEMPLATE_FORMAT);

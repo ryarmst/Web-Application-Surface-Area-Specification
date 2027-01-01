@@ -162,8 +162,12 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
   };
 
   // ----- servers: the Target Scope with most operations; the others per path -----
-  const rest = graph.interactions.filter((i) => i.protocol === "rest");
-  for (const i of graph.interactions) if (i.protocol !== "rest") leave(`${i.protocol} Interactions have no OpenAPI form (OpenAPI export covers REST only)`, i.id, i.name);
+  // A request that the application sends is not an operation of its API.
+  const rest = graph.interactions.filter((i) => i.protocol === "rest" && i.direction !== "outbound");
+  for (const i of graph.interactions) {
+    if (i.direction === "outbound") leave("outbound Interactions are requests that the application sends, which the export leaves out", i.id, i.name);
+    else if (i.protocol !== "rest") leave(`${i.protocol} Interactions have no OpenAPI form (OpenAPI export covers REST only)`, i.id, i.name);
+  }
   const scopeOf = (i: Interaction): TargetScope | undefined => {
     const iface = graph.interfaceOf(i);
     return iface ? graph.targetScopeOf(iface) : undefined;
