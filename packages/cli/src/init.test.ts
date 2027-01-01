@@ -41,7 +41,7 @@ it("writes a model that validates and lints without errors", async () => {
   const docs = [...graph.documents.values()].map((d) => d.doc as unknown as Record<string, unknown>);
   const byPrefix = (prefix: string) => docs.find((d) => (d.id as string).startsWith(prefix))!;
   expect(byPrefix("app_")).toMatchObject({ name: "Shop", provenance: { origin: "manual", verified: false } });
-  expect(byPrefix("tgt_")).toMatchObject({ baseUrl: "https://shop.example.test", urlRegex: "^https://shop\\.example\\.test/", excludes: [], applicationRef: byPrefix("app_").id });
+  expect(byPrefix("tgt_")).toMatchObject({ name: "Shop REST API", baseUrl: "https://shop.example.test", urlRegex: "^https://shop\\.example\\.test/", excludes: [], applicationRef: byPrefix("app_").id });
   expect(byPrefix("ifc_")).toMatchObject({
     protocol: "rest",
     targetScopeRef: byPrefix("tgt_").id,
@@ -59,6 +59,8 @@ it("writes each protocol, with status signatures only where the status says who 
     const iface = [...graph.documents.values()].map((d) => d.doc as unknown as Record<string, unknown>).find((d) => d.protocol)!;
     expect(iface.protocol).toBe(protocol);
     expect("defaultSignatures" in iface).toBe(protocol === "rest" || protocol === "document");
+    // Nothing that init writes itself is reported, only what a person still has to fill in.
+    expect(lintGraph(graph, { level: "scan-ready" }).map((f) => f.rule)).not.toContain("WASMS-L213");
   }
   expect(await run(join(dir, "other"), "--name", "Shop", "--url", "https://shop.example.test", "--protocol", "grpc")).toBe(2);
   expect(out[0]).toMatch(/^Unknown protocol grpc/);

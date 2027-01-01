@@ -1,7 +1,7 @@
 // `wasms init <folder>`: the smallest model folder that validates, to start authoring from.
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { Graph, SCHEMA_BASE, lintGraph, newId, validateDocument, type WasmsDocument } from "@wasms/core";
+import { Graph, PROTOCOLS, SCHEMA_BASE, lintGraph, newId, protocolInfo, validateDocument, type WasmsDocument } from "@wasms/core";
 import { writeFolder } from "@wasms/core/node";
 import { SqliteStore, StoreError, importFolder } from "@wasms/store";
 import { defaultActor } from "./actor.js";
@@ -9,14 +9,14 @@ import { defaultActor } from "./actor.js";
 export const INIT_USAGE = `  wasms init <folder> --name <application name> --url <base URL> [options]
                                           Start a model folder: the Application, one Target Scope, one Interface
                                           and an Anonymous State. Refuses a folder that is not empty.
-      --protocol rest|graphql|soap|document|websocket
+      --protocol ${PROTOCOLS.join("|")}
                                           The Interface's protocol (default: rest)
       --store <dir>                       Also create the application in this store, named after the folder`;
 
-const PROTOCOLS = ["rest", "graphql", "soap", "document", "websocket"] as const;
 type Protocol = (typeof PROTOCOLS)[number];
 
-const INTERFACE_NAMES: Record<Protocol, string> = { rest: "REST API", graphql: "GraphQL API", soap: "SOAP service", document: "Pages", websocket: "WebSocket" };
+/** How an Interface is called where the title in the registry is not a good name for one. */
+const INTERFACE_NAMES: Partial<Record<Protocol, string>> = { rest: "REST API", graphql: "GraphQL API", soap: "SOAP service", document: "Pages" };
 /** Where the HTTP status says who was refused. GraphQL and SOAP usually say it in the body, and a WebSocket in a message. */
 const STATUS_SIGNATURES = new Set<Protocol>(["rest", "document"]);
 const VALUED = new Set(["--name", "--url", "--protocol", "--store"]);
@@ -53,15 +53,16 @@ export function initialDocuments(options: InitOptions): WasmsDocument[] {
   const { baseUrl, urlRegex } = scopeOf(options.url);
   const provenance = { origin: "manual", verified: false, confidence: 1, source: "wasms-init" };
   const application = newId("application");
+  const interfaceName = INTERFACE_NAMES[protocol] ?? protocolInfo(protocol)?.title ?? protocol;
   const targetScope = newId("targetScope");
   const documents = [
     { $schema: `${SCHEMA_BASE}core/application.json`, id: application, name: options.name, provenance },
-    { $schema: `${SCHEMA_BASE}core/target-scope.json`, id: targetScope, applicationRef: application, name: new URL(baseUrl).host, urlRegex, baseUrl, excludes: [], provenance },
+    { $schema: `${SCHEMA_BASE}core/target-scope.json`, id: targetScope, applicationRef: application, name: `${options.name} ${interfaceName}`, urlRegex, baseUrl, excludes: [], provenance },
     {
       $schema: `${SCHEMA_BASE}core/interface.json`,
       id: newId("interface"),
       applicationRef: application,
-      name: INTERFACE_NAMES[protocol],
+      name: interfaceName,
       targetScopeRef: targetScope,
       protocol,
       ...(STATUS_SIGNATURES.has(protocol) && {

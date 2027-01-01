@@ -316,9 +316,10 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
           break;
         }
       }
-      if (key === "kind" && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
-      // Only a Shape has a `kind` that can be an extension.
-      if (key === "kind" && typeof value === "string" && value.startsWith("x-")) {
+      // A document other than a Shape can have a `kind` of its own, as a Finding does.
+      const isShapeKind = key === "kind" && (path.length > 1 || docType === "shape");
+      if (isShapeKind && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
+      if (isShapeKind && typeof value === "string" && value.startsWith("x-")) {
         report("WASMS-L212", `Shape Kind ${value} is an extension: tools keep the Shape and cannot check or build its values`, { id, path: ptr(path) });
       }
       // Only Criteria have a string `condition`.

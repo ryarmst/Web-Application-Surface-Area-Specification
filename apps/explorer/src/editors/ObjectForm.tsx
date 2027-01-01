@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { ObjectLink } from "../components/objects";
 import { objectOf } from "../model/describe";
 import { DISPOSITIONS, EFFECTS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, SAFETY, evidenceRefs } from "../model/vocab";
-import { FINDING_STATUS, newObservation, setFindingKind, type Doc } from "../model/edit";
+import { FINDING_STATUS, manualProvenance, newObservation, setFindingKind, type Doc } from "../model/edit";
 import { useExplorer } from "../store/explorer";
 import { openRecordTechnology } from "../dialogs/lazy";
 import { CriterionEditor } from "./CriterionEditor";
@@ -291,7 +291,7 @@ const WHO = [
   { value: "authenticated", label: "Signed in" },
 ];
 
-/** Who wrote a rule, when it says so: "Written by: inferred · llm · unverified". It is edited as JSON. */
+/** Who wrote a rule, when it says so: "Written by: inferred · llm · unverified". A change to the rule makes it the person's, and anything else is edited as JSON. */
 const ruleProvenance = (p: Doc) => `Written by: ${[p.origin, p.source, p.verified === true ? "verified" : "unverified"].filter(Boolean).join(" · ")}`;
 
 /** Who should be able to use an Interaction (ADR 0034). A rule that names no Role yet stays here, out of the model. */
@@ -303,17 +303,19 @@ function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChan
       <ListEditor
         items={list.items}
         addLabel="Rule"
-        add={(): Doc => ({ who: { anyone: true }, access: "denied" })}
+        add={(): Doc => ({ who: { anyone: true }, access: "denied", provenance: manualProvenance() })}
         onChange={list.change}
         render={(rule, i, update) => {
           const who = whoOf(rule);
+          // Who changes what a rule says has written it. A note only explains it.
+          const say = (next: Doc) => update({ ...next, provenance: manualProvenance() });
           const n = `Rule ${i + 1}`;
           return (
             <div className="access-rule">
               <div className="shape-line">
-                <SelectField label={`${n} who`} value={who.kind} options={WHO} onChange={(v) => v && v !== who.kind && update({ ...rule, who: v === "role" ? {} : { [v]: true } })} />
-                {who.kind === "role" && <RefPicker label={`${n} Role`} types={["role"]} required value={who.roleRef} onChange={(v) => v && update({ ...rule, who: { roleRef: v } })} />}
-                <SelectField label={`${n} access`} value={rule.access as string | undefined} options={["allowed", "denied"]} onChange={(v) => v && update(patchOf(rule, "access", v))} />
+                <SelectField label={`${n} who`} value={who.kind} options={WHO} onChange={(v) => v && v !== who.kind && say({ ...rule, who: v === "role" ? {} : { [v]: true } })} />
+                {who.kind === "role" && <RefPicker label={`${n} Role`} types={["role"]} required value={who.roleRef} onChange={(v) => v && say({ ...rule, who: { roleRef: v } })} />}
+                <SelectField label={`${n} access`} value={rule.access as string | undefined} options={["allowed", "denied"]} onChange={(v) => v && say(patchOf(rule, "access", v))} />
                 {(rule.access === "allowed" || rule.objects !== undefined) && (
                   <SelectField
                     label={`${n} objects`}
@@ -323,7 +325,7 @@ function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChan
                       { value: "own", label: "own objects only" },
                       { value: "any", label: "any object" },
                     ]}
-                    onChange={(v) => update(patchOf(rule, "objects", v))}
+                    onChange={(v) => say(patchOf(rule, "objects", v))}
                   />
                 )}
                 <SelectField
@@ -334,7 +336,7 @@ function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChan
                     { value: "stated", label: "stated by the owner" },
                     { value: "assumed", label: "assumed" },
                   ]}
-                  onChange={(v) => update(patchOf(rule, "basis", v))}
+                  onChange={(v) => say(patchOf(rule, "basis", v))}
                 />
               </div>
               <TextField label={`${n} note`} placeholder="Note, e.g. where it is stated" value={rule.note as string | undefined} onCommit={(v) => update(patchOf(rule, "note", v.trim()))} />

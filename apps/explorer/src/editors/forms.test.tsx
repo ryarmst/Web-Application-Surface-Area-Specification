@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { BrowserBackend } from "../backends/browser";
 import { BundledBackend } from "../backends/bundled";
 import { Workspace } from "../backends/workspace";
-import type { Doc } from "../model/edit";
+import { manualProvenance, type Doc } from "../model/edit";
 import { createExplorerStore, explorerStore, resetExplorerStore } from "../store/explorer";
 import { interactionRows } from "../views/surface/columns";
 import { ObjectForm } from "./ObjectForm";
@@ -94,7 +94,7 @@ describe("forms for the 1.0 members", () => {
     const rules = before.intendedAccess as Doc[];
     const params = (before.representation as Doc).parameters as Doc[];
     expect(after.operation).toEqual({ ...(before.operation as Doc), scope: "collection" });
-    expect(after.intendedAccess).toEqual([{ ...rules[0], objects: "any" }, rules[1], { ...rules[2], note: "Nothing is public." }]);
+    expect(after.intendedAccess).toEqual([{ ...rules[0], objects: "any", provenance: manualProvenance() }, rules[1], { ...rules[2], note: "Nothing is public." }]);
     expect((after.representation as Doc).parameters).toEqual([{ ...params[0], name: "id" }, params[1], { ...params[2], default: { roleRelative: { ownership: "other" } } }]);
     // Nothing else moved.
     expect({ ...after, operation: 0, intendedAccess: 0, representation: 0 }).toEqual({ ...before, operation: 0, intendedAccess: 0, representation: 0 });
@@ -117,12 +117,12 @@ describe("forms for the 1.0 members", () => {
   it("a rule is in the model only once it says who it is about", () => {
     render(<ObjectForm id={PROFILE} />);
     fireEvent.click(screen.getByRole("button", { name: "Rule" }));
-    expect(get(PROFILE).intendedAccess).toEqual([{ who: { anyone: true }, access: "denied" }]);
+    expect(get(PROFILE).intendedAccess).toEqual([{ who: { anyone: true }, access: "denied", provenance: manualProvenance() }]);
     fireEvent.change(screen.getByLabelText("Rule 1 who"), { target: { value: "role" } });
     expect(get(PROFILE)).not.toHaveProperty("intendedAccess");
     expect(screen.getByText("Not saved until it names a Role.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Rule 1 who"), { target: { value: "authenticated" } });
-    expect(get(PROFILE).intendedAccess).toEqual([{ who: { authenticated: true }, access: "denied" }]);
+    expect(get(PROFILE).intendedAccess).toEqual([{ who: { authenticated: true }, access: "denied", provenance: manualProvenance() }]);
   });
 
   it("offers a transport only where the protocol has more than one", () => {

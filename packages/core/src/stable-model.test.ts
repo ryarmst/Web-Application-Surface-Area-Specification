@@ -354,8 +354,12 @@ describe("open lists (ADR 0037)", () => {
     // A known Kind is as strict as before.
     expect(schemaErrors(shaped({ kind: "string", messageType: "x" }))).not.toEqual([]);
     expect(lint(shaped({ kind: "x-protobuf" }), "WASMS-L212")).toEqual(["WASMS-L212 /representation/parameters/0/shape/kind"]);
+    // The kind of another document is no Shape Kind, also if a later version allows extensions there.
+    const finding = { $schema: schemaUrl("core/finding.json"), id: id("fnd", 1), applicationRef: IDS.app, name: "F", provenance: prov, kind: "x-custom" };
+    expect(lint([...model(), finding], "WASMS-L212")).toEqual([]);
     const standalone = { $schema: schemaUrl("core/shape.json"), id: id("shp", 1), applicationRef: IDS.app, name: "Order message", provenance: prov, kind: "x-protobuf", messageType: "shop.Order" };
     expect(schemaErrors([standalone])).toEqual([]);
+    expect(lint([...model(), standalone], "WASMS-L212")).toEqual(["WASMS-L212 /kind"]);
   });
 
   it("takes an x- parameter location", () => {
