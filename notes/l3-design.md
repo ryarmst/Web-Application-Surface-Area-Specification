@@ -1,6 +1,6 @@
 # L3 design: mapping traffic
 
-Status: accepted by Ryan (2026-12-31). Step 1 of the [build order](#build-order) is under way. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
+Status: accepted by Ryan (2026-12-31). Steps 1 and 2 of the [build order](#build-order) are built. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
 
 **Goal.** Given only the bookhive (GraphQL) and ledgerline (SOAP) captures, an agent maps both with no generator script, and every exchange passes the four error checks.
 
@@ -177,6 +177,15 @@ The first adds the `graphql` package to `@wasms/core`, to parse operations prope
 
 Building step 1 showed two limits that the design did not list: users who sign in with WS-Security in a SOAP header are not told apart, and two requests with one GraphQL operation name but different fields share one document (a warning).
 
+Building step 2 changed these details:
+
+- `ingest_capture` lists Interactions by name and id instead of groups `g1`, `g2`, because decisions name Interactions.
+- Sessions are named by the start of their hash (`5afb80c1`) instead of `s3`, so a name stays the same in the next call.
+- `template` has `except`, for words such as `new` that are routes of their own.
+- There is no `--write` flag: `wasms mcp` writes unless `--read-only` is given.
+- Decisions that wait are queued one by one, after the others are applied.
+- Code raises a question when one State gets through with a request and is refused with the same one.
+
 ## Needed from Ryan
 
-For step 3: the bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML.
+For step 3: the bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML ([issue 17](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/17)).

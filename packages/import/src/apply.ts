@@ -7,21 +7,25 @@ import { loadEvidence, loadFolder, writeFolder } from "@wasms/core/node";
 import { StoreError, type ApplyResult, type ChangeMeta, type Store } from "@wasms/store";
 import { ImportError, parseHar } from "./har.js";
 import { parseBurpXml } from "./burp.js";
-import { planImport, type ImportFormat, type ImportReport, type PlanOptions } from "./plan.js";
+import { planImport, type ImportFormat, type ImportPlan, type ImportReport, type PlanOptions } from "./plan.js";
 import { OPENAPI_SOURCE, planOpenApi, type OpenApiDocument, type OpenApiPlanOptions, type OpenApiReport } from "./openapi.js";
 
 /** Reads a capture file as HAR entries. */
 export async function readCapture(file: string, format: ImportFormat): Promise<HarEntry[]> {
-  const text = await readFile(file, "utf8");
-  return format === "har" ? parseHar(text) : parseBurpXml(text);
+  return parseCapture(await readFile(file, "utf8"), format);
 }
+
+export const parseCapture = (text: string, format: ImportFormat): HarEntry[] => (format === "har" ? parseHar(text) : parseBurpXml(text));
+
+/** The name of the file beside a HAR that says who sent each entry. */
+export const contextName = (file: string) => `${file.replace(/\.har$/i, "")}.context.jsonl`;
 
 /**
  * The States that a recording tool noted for the entries of a HAR file, from the file beside it that ends in
  * `.context.jsonl`: one JSON object per line with `entry`, the index of the entry, and `state`, the name of the State.
  */
 export async function readContext(file: string): Promise<Array<string | undefined> | undefined> {
-  const path = `${file.replace(/\.har$/i, "")}.context.jsonl`;
+  const path = contextName(file);
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -29,6 +33,11 @@ export async function readContext(file: string): Promise<Array<string | undefine
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw err;
   }
+  return parseContext(text, path);
+}
+
+/** `path` is named in errors. */
+export function parseContext(text: string, path: string): Array<string | undefined> {
   const states: Array<string | undefined> = [];
   for (const [i, line] of text.split("\n").entries()) {
     if (!line.trim()) continue;
@@ -55,6 +64,8 @@ export interface StoreImportResult {
   changeset?: ApplyResult["changeset"];
   /** The application did not exist and was created. */
   createdApp: boolean;
+  /** Where each exchange went, by hash. */
+  placed: ImportPlan["placed"];
 }
 
 /**
@@ -77,13 +88,13 @@ export async function importIntoStore(
     ...(options.actor ? { actor: options.actor } : {}),
     message: options.message ?? `Import ${options.sourceRef ?? options.format} (${plan.report.imported} requests)`,
   };
-  if (!plan.documents.length && !plan.exchanges.length) return { report: plan.report, createdApp: false };
+  if (!plan.documents.length && !plan.exchanges.length) return { report: plan.report, placed: plan.placed, createdApp: false };
   if (!app) {
     const application = plan.documents.find((d) => d.id.startsWith("app_"));
     if (!application) throw new ImportError("the plan has no Application for a new application");
     if (!options.pending) {
       const { changeset } = await store.createApp(slug, { documents: plan.documents, exchanges: plan.exchanges }, meta);
-      return { report: plan.report, changeset, createdApp: true };
+      return { report: plan.report, placed: plan.placed, changeset, createdApp: true };
     }
     // A store creates an application with a changeset that is applied at once, so a pending
     // import into a new application creates it from the Application alone and queues the rest.
@@ -91,11 +102,11 @@ export async function importIntoStore(
     for (const e of plan.exchanges) await store.putExchange(slug, e);
     const rest = plan.documents.filter((d) => d !== application);
     const result = await store.apply(slug, { put: rest }, meta, { pending: true });
-    return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
+    return { report: plan.report, placed: plan.placed, ...(result.changeset && { changeset: result.changeset }), createdApp: true };
   }
   for (const e of plan.exchanges) await store.putExchange(slug, e);
   const result = plan.documents.length || plan.deleted.length ? await store.apply(slug, { put: plan.documents, ...(plan.deleted.length ? { delete: plan.deleted } : {}) }, meta, { pending: !!options.pending }) : { unchanged: 0 };
-  return { report: plan.report, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
+  return { report: plan.report, placed: plan.placed, ...(result.changeset && { changeset: result.changeset }), createdApp: false };
 }
 
 export interface FolderImportResult {

@@ -84,6 +84,44 @@
     },
     "notes": {
       "type": "string"
+    },
+    "review": {
+      "type": "object",
+      "description": "Whether a person has looked at the assertion. Absent: nobody has. This is not the same as verified, which says that evidence matched.",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "question",
+            "rework",
+            "accepted"
+          ],
+          "description": "question: the note asks a person something; anyone may set it. rework: a person's note says what to change. accepted: a person found it correct as it is."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "question",
+              "rework"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "note"
+        ]
+      },
+      "additionalProperties": false
     }
   },
   "required": [

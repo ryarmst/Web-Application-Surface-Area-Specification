@@ -9,7 +9,8 @@ export const MCP_USAGE = `  wasms mcp [<folder>...] [options]       Serve models
                                           It sends no requests to the applications. Only applications in a store can be changed
       --store <dir>                       A store ($WASMS_STORE, then .wasms/store, when no folder is given)
       --app <slug>                        Only this application of the store (repeatable)
-      --read-only                         Leave out the tool that changes models
+      --read-only                         Leave out the tools that change models
+      --captures <folder>                 Also let the model import the HAR and Burp XML files in this folder
       --review all                        Every change waits for review (default: only changes to facts that
                                           are verified or that a person wrote)`;
 
@@ -19,6 +20,7 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
   const folders: string[] = [];
   const apps: string[] = [];
   let storeDir: string | undefined;
+  let captures: string | undefined;
   let readOnly = false;
   let reviewAll = false;
   for (let i = 0; i < args.length; i++) {
@@ -27,7 +29,7 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
       readOnly = true;
       continue;
     }
-    const match = /^--(store|app|review)(?:=(.*))?$/.exec(arg);
+    const match = /^--(store|app|review|captures)(?:=(.*))?$/.exec(arg);
     if (!match && arg.startsWith("--")) {
       log(`Unknown option ${arg}.\nUsage:\n${MCP_USAGE}`);
       return 2;
@@ -48,6 +50,7 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
       }
       reviewAll = true;
     } else if (match[1] === "app") apps.push(value);
+    else if (match[1] === "captures") captures = value;
     else storeDir = value;
   }
   // Folders alone serve folders; a store is added only when asked for, as in wasms serve.
@@ -60,6 +63,16 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
     if (await isFile(join(dir, "application.json"))) continue;
     log(`${dir} is not an application folder: it holds no application.json.`);
     return 2;
+  }
+  if (captures) {
+    if (!storeDir || readOnly) {
+      log(readOnly ? "--captures imports into the store, so it does not go with --read-only." : "--captures imports into a store; give --store too.");
+      return 2;
+    }
+    if (!(await stat(captures).catch(() => undefined))?.isDirectory()) {
+      log(`${captures} is not a folder.`);
+      return 2;
+    }
   }
   if (storeDir && !(await isFile(join(storeDir, "store.sqlite")))) {
     log(`No store in ${resolve(storeDir)}. Create one with wasms store init, or name an application folder.`);
@@ -79,7 +92,7 @@ export async function mcpCommand(args: string[], log: (s: string) => void = cons
         log(`The store in ${resolve(storeDir)} has no application ${missing.join(", ")}.`);
         return 2;
       }
-      sources.push(storeSource(store, apps, { write: !readOnly, reviewAll }));
+      sources.push(storeSource(store, apps, { write: !readOnly, reviewAll, ...(captures && { captures: resolve(captures) }) }));
     }
     if (folders.length) sources.push(folderSource(folders));
     const source = await combineSources(sources);

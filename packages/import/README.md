@@ -57,6 +57,8 @@ The words are kept on the Target Scope, under `extensions["x-wasms-import"].path
 
 Not found: words with fewer pages in common (wiki pages, say), words directly below the base URL, and values with a file extension (`/issues/12.atom`).
 
+**Decisions.** The importer follows the mapping decisions in the model: templates, operations, results, and requests to skip ([ADR 0031](../../docs/decisions/0031-mapping-decisions.md)). `map_traffic` of [`wasms mcp`](../mcp/README.md#mapping-traffic) makes them. From code, `planDecisions(documents, exchanges, decisions)` plans them over stored exchanges.
+
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 
 - a `session-cookie` scheme for cookies that a response sets and later requests send back, if they are HttpOnly or named like a session (`sid`, `session`, `auth`, `token`). `rotation` is `per-response` when a response replaces the value mid-session, otherwise `on-login`;

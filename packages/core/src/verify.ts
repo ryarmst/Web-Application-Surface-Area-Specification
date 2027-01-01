@@ -5,7 +5,8 @@
 //   signature, judged as WASMS-A001 judges them. An Observation with origin
 //   `observed` was recorded from those exchanges (an importer read its status and
 //   signature off them), so they cannot verify it: a scan's replay, a second
-//   source or a person can. Its exchanges are still checked for contradictions;
+//   source or a person can. Its exchanges are still checked for contradictions.
+//   The same holds for exchanges that a language model linked (ADR 0031);
 // - corroboration: a fact recorded by two independent sources.
 //
 // verifyGraph is pure: it returns the documents to write, and the caller writes
@@ -88,6 +89,9 @@ interface Line {
   source?: string;
 }
 
+/** Names one link from an Observation to an exchange. */
+export const linkKey = (observation: string, hash: string): string => `${observation} ${hash}`;
+
 /** Names one record: the fact, who recorded it, and the Observation when that is what attests its Interaction. */
 export const recordKey = (fact: string, by: Partial<Corroboration>, observation = ""): string => JSON.stringify([fact, by.origin, by.source, by.sourceRef, observation]);
 
@@ -134,11 +138,11 @@ export interface VerifyReport {
   /** Evidence-backed Observations that the evidence does not verify. */
   unverified: UnverifiedFact[];
   /**
-   * Observations with origin `observed` whose exchanges pass: they were recorded from
-   * those exchanges, so passing shows only that nothing contradicts them. `verified`
+   * Observations whose exchanges pass, but are no independent check: they have origin `observed`, so they were
+   * recorded from those exchanges, or a language model chose the exchanges (`linkedByModel`). `verified`
    * says whether they are marked verified (by a person, a scan or corroboration, this run's included).
    */
-  selfRecorded: Array<{ id: string; doc: string; verified: boolean }>;
+  selfRecorded: Array<{ id: string; doc: string; verified: boolean; linkedByModel?: true }>;
 }
 
 export interface VerifyResult {
@@ -155,6 +159,11 @@ export interface VerifyOptions {
    * They do not corroborate: a fact's own record then counts as the model's inference, and others not at all.
    */
   unreliable?: ReadonlySet<string>;
+  /**
+   * Links (linkKey) that a language model made, or that were made before it changed what the Observation says.
+   * It can write an Observation to fit an exchange, so these alone verify nothing.
+   */
+  modelLinks?: ReadonlySet<string>;
 }
 
 /**
@@ -208,6 +217,10 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
         report.selfRecorded.push({ id: o.id, doc: doc.id, verified: already });
         continue;
       }
+      if (refs.every((r) => options.modelLinks?.has(linkKey(o.id, r)))) {
+        report.selfRecorded.push({ id: o.id, doc: doc.id, verified: already, linkedByModel: true });
+        continue;
+      }
       const by = [...new Set(verdicts.map((v) => v.by))].join(", ");
       const fact: VerifiedFact = { id: o.id, doc: doc.id, rule: "evidence", detail: `${refs.length} exchange${refs.length === 1 ? "" : "s"} pass${refs.length === 1 ? "es" : ""} its ${by} signature` };
       if (already && o.provenance) {
@@ -220,8 +233,9 @@ export function verifyGraph(graph: Graph, options: VerifyOptions): VerifyResult 
       if (target.provenance) target.provenance.verified = true;
       else {
         // The origin says who asserted it (a spec, a person); the evidence is what checked it.
-        const { evidence: _e, corroboratedBy: _c, ...inherited } = prov ?? { origin: "manual" as const, verified: false, confidence: 0.9 };
-        target.provenance = { ...inherited, verified: true, evidence: refs };
+        const { evidence: _e, corroboratedBy: _c, review: _r, ...inherited } = prov ?? { origin: "manual" as const, verified: false, confidence: 0.9 };
+        // What a person accepted stays accepted. A question about the Interaction is not one about each result.
+        target.provenance = { ...inherited, verified: true, evidence: refs, ...(prov?.review?.state === "accepted" && { review: prov.review }) };
       }
       report.verified.push(fact);
     }

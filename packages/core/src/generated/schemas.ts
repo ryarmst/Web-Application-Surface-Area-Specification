@@ -2789,6 +2789,11 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "string",
     "minLength": 1,
     "description": "e.g. burp-import, har-import, scanner."
+   },
+   "state": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Name of the State that sent the request, when the tool that recorded it says so. Not part of the hash."
    }
   },
   "required": [
@@ -4352,6 +4357,44 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "notes": {
     "type": "string"
+   },
+   "review": {
+    "type": "object",
+    "description": "Whether a person has looked at the assertion. Absent: nobody has. This is not the same as verified, which says that evidence matched.",
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "question",
+       "rework",
+       "accepted"
+      ],
+      "description": "question: the note asks a person something; anyone may set it. rework: a person's note says what to change. accepted: a person found it correct as it is."
+     },
+     "note": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "if": {
+     "properties": {
+      "state": {
+       "enum": [
+        "question",
+        "rework"
+       ]
+      }
+     }
+    },
+    "then": {
+     "required": [
+      "note"
+     ]
+    },
+    "additionalProperties": false
    }
   },
   "required": [

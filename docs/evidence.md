@@ -46,10 +46,11 @@ Exchanges live under `evidence/<64-hex>.json` (validated against `schemas/eviden
 | `bodyOmitted` | `true` when the response body was dropped as static or binary content. |
 | `pinned` | `true` prevents automatic retention purging or truncation. |
 | `source` | Tool or import run that captured the exchange. |
+| `state` | Name of the State that sent the request, when the recording said so. |
 | `wireRef` | `sha256:` reference to a wire record holding the exact bytes (below). |
 | `batch` | Set when the exchange was sent as part of a synchronised batch, such as a race-condition test (below). |
 
-`wireRef` and `batch` sit outside `entry`, so adding them does not change the exchange's hash.
+`state`, `wireRef` and `batch` sit outside `entry`, so adding them does not change the exchange's hash.
 
 ---
 
