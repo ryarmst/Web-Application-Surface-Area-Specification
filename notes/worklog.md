@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Importer, from a recording made with a browser: a request without an answer (status 0 or -1) no longer makes the model invalid, and no signature is proposed from a header that an answer from the browser's cache lacks. | (this commit) |
 | 2027-01-01 | Importer: five wrong readings (The-Orchestrator issue 98). An id counts only for the kind of thing that it belongs to; a redirect does not show that a State can read a thing; a 404 for one method stays where another works; replies of a WebSocket are read by whole words and codes; a refused WebSocket is an Observation of the request that opens it. | (this commit) |
 | 2027-01-01 | The explorer's bugs from the review (The-Orchestrator issue 78), and three found on the way: `Ctrl+S` in a table cell, overlapping saves, and a Glossary definition that stayed after its view was left. | (this commit) |
 | 2027-01-01 | Importer, from the recording of a GitLab: every operation of a GraphQL batch is modelled with its own answer (`graphqlBatch`, `entriesOf`), in the mapping checks, `wasms verify` and `list_exchanges` too; and a `template` decision no longer leaves several Interactions with one signature when an earlier import had read words below it as values. | (this commit) |
