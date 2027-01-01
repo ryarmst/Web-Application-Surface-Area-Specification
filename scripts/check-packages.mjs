@@ -26,7 +26,7 @@ const run = (command, args, cwd = project, input = "") =>
 try {
   const packed = JSON.parse(run("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", project, ...packages.flatMap((p) => ["-w", p.name])], root));
   for (const { name, files } of Object.values(packed)) {
-    const extra = files.map((f) => f.path).filter((f) => !/^(package\.json$|README|LICENSE|dist\/.*\.(js|d\.ts)$)/.test(f) || /\.(test|fixtures)\./.test(f));
+    const extra = files.map((f) => f.path).filter((f) => !/^(package\.json$|README|LICENSE|bin\/wasms\.js$|dist\/.*\.(js|d\.ts)$)/.test(f) || /\.(test|fixtures)\./.test(f));
     if (extra.length) problems.push(`${name} contains files it doesn't need: ${extra.join(", ")}`);
   }
 

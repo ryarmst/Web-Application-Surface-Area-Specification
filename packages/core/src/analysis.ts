@@ -219,8 +219,8 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
   };
   const nameOf = (id: string) => (graph.get(id) as { name?: string } | undefined)?.name ?? graph.observation(id)?.observation.name ?? id;
   const authFlows = authFlowInteractions(graph);
-  const findingTargets = new Set(graph.findings.flatMap((f) => f.targetRefs));
-  const findingsAbout = (ids: string[], codes: string[]) => graph.findings.some((f) => f.targetRefs.some((t) => ids.includes(t)) && (!codes.length || (!!f.code && codes.includes(f.code))));
+  const findingTargets = new Set(graph.findings.flatMap((f) => f.targetRefs ?? []));
+  const findingsAbout = (ids: string[], codes: string[]) => graph.findings.some((f) => (f.targetRefs ?? []).some((t) => ids.includes(t)) && (!codes.length || (!!f.code && codes.includes(f.code))));
 
   for (const interaction of graph.interactions) {
     const iface = graph.interfaceOf(interaction);

@@ -5,9 +5,10 @@
   "description": "wasms command-line tool: validate, lint, analyze, materialize, migrate, index, new-id, serve, store, evidence, import, export, verify, mcp.",
   "type": "module",
   "bin": {
-    "wasms": "./dist/cli.js"
+    "wasms": "./bin/wasms.js"
   },
   "files": [
+    "bin",
     "dist"
   ],
   "scripts": {

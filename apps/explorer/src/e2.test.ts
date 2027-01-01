@@ -32,6 +32,21 @@ describe("edit model", () => {
     expect((set.upsert.find((d) => d.id === both.id) as Engagement).inScope).toEqual([{ interactionRefs: [LOGIN] }]);
   });
 
+  it("a delete never leaves a Finding without targets: its last target stays, pointing at nothing", () => {
+    const only = "fnd_01M8QEDC1P000000000000001P";
+    const both = "fnd_01M8QEDC1Q000000000000001Q";
+    const plan = planDelete(graph, [GET_ORDER, LOGIN]);
+    expect(plan.broken.map((r) => r.owner)).toContain(only);
+    expect(plan.cleanable.map((r) => r.owner)).toContain(both);
+    const set = applyDelete(graph, plan, { cascade: true, dependents: true, clean: true });
+    expect(((set.upsert.find((d) => d.id === only) ?? graph.get(only)) as unknown as Doc).targetRefs).toEqual([GET_ORDER]);
+    expect((set.upsert.find((d) => d.id === both) as unknown as Doc).targetRefs).toEqual(["ctl_01M8QEDC140000000000000014"]);
+    // A draft Finding without targets is read as having none.
+    const draft = { ...(graph.get(only) as unknown as Doc), targetRefs: undefined };
+    const g = new Graph([...[...graph.documents.values()].map((d) => d.doc).filter((d) => d.id !== only), draft as never]);
+    expect(g.findingsFor(GET_ORDER)).toEqual([]);
+  });
+
   it("sets and removes nested fields; an empty value removes the field", () => {
     const doc: Doc = { a: { b: [1, 2] } };
     setPath(doc, ["a", "c", "d"], "x");

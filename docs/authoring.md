@@ -12,10 +12,13 @@ Build the workspace once from the repository root:
 
 ```bash
 npm install && npm run build
+```
+
+```bash
 npx wasms --help
 ```
 
-*(You can also run `node packages/cli/dist/cli.js` directly in place of `npx wasms`.)*
+*(From another directory, run `node <repository>/packages/cli/dist/cli.js` in place of `npx wasms`.)*
 
 ---
 
@@ -113,6 +116,22 @@ As you map each Interaction:
 - **Keep Shapes inline by default**; promote to a standalone `shapes/shp_….json` only when a value is shared across endpoints, tracked as `essential`/`secret`, or used on an Entity ([Shapes](shapes.md)).
 - **Set `safety`** on every non-GET/HEAD/OPTIONS Interaction (`WASMS-L204`) and `doNotFuzz: true` on risky endpoints.
 - **Add Observations** for each State you test, including `response.signature` (if different from the Interface default) and `disposition`.
+
+An Observation is an entry in the Interaction's `observations` list, not a file. It needs an id of its own (`npx wasms new-id observation`) and the State that sent the request:
+
+```json
+"observations": [
+  {
+    "id": "obs_01J…",
+    "name": "Owner reads an order",
+    "stateRef": "st_01J…",
+    "disposition": "allowed",
+    "response": { "statusCode": 200 }
+  }
+]
+```
+
+See [Observations](observations.md) for inputs, signatures, outputs and evidence.
 
 ---
 

@@ -261,4 +261,36 @@ One path cannot show that a word names a thing, as in `/projects/shop/issues`. A
 
 ---
 
+## Custom Protocols (`x-…`)
+
+A protocol that WASMS has no name for is modelled with a name that starts with `x-`, such as `x-grpc`. The schemas accept any `representation` for it, so the model records that the surface exists, who can use it and what was observed. The tools do less with it than with a named protocol:
+
+| Tool | With an `x-` protocol |
+| --- | --- |
+| `wasms validate` | Passes. The `representation` is not checked. |
+| `wasms lint` | Works. References, State coverage and duplicate signatures (`WASMS-L005`) are checked. Parameters are read from `representation.parameters`, so an Observation input that names a parameter kept elsewhere is reported (`WASMS-L007`). |
+| `wasms matrix`, `wasms analyze` | Work. The rules that read an HTTP method apply only if the representation has a `method`. |
+| Signature | The whole `representation` as canonical JSON. Any edit to it changes the Interaction's identity, so importers cannot match traffic to it. |
+| `wasms materialize`, `render_request`, Composer | No request. `materialize` reports the diagnostic `unsupported-protocol`; a consumer must not send the template's placeholder request. |
+| `wasms import`, `wasms export openapi` | Never create or match an `x-` Interaction; the export leaves it out and says so. |
+| Explorer | Shows and edits the object, with the `representation` as JSON. |
+
+Keep a `parameters` list in the representation, in the form of the [shared conventions](#parameters-shared-conventions), so that lint and the analysis can read it.
+
+## Adding a Protocol to the Specification
+
+The protocol list is part of the specification, not a registry: a new name needs a release. Until protocols are described by data ([plan](../notes/m6-plan.md), phase L5), these are the places to change:
+
+1. **Schemas:** a new `schemas/protocols/<name>.json` for the representation, the name in `schemas/protocols/protocol.json`, and a branch in `schemas/core/interaction.json`. Then `npm run generate`.
+2. **`@wasms/core`:** the `Protocol` union and a representation type (`types.ts`), the signature (`signature.ts`), the method a request counts as (`graph.ts`, `effectiveMethod`), the one-line description (`describe.ts`), where parameters are found (`lint.ts`, `analysis.ts`, `inputs.ts`), and how a captured exchange is recognised (`capture.ts`).
+3. **`@wasms/materialize`:** a renderer in `index.ts`, and the mapping from a request back to parameters in `mapping.ts`.
+4. **`@wasms/import`:** recognition of operations (`operations.ts`) and the plan that creates Interactions (`plan.ts`).
+5. **`@wasms/mcp`:** the protocol list in `server.ts`, and `render_request` in `tools.ts`.
+6. **Explorer:** the form (`editors/ObjectForm.tsx`), the dialogs for a new Interface and Interaction (`dialogs/dialogs.tsx`), the Composer (`views/composer/compose.ts`), the parameter action (`actions/actions.ts`) and the capture matcher (`capture/match.ts`).
+7. **Documents:** the tables on this page (protocols and signatures), an example under `examples/`, test vectors if the signature or the rendering has rules of its own, and a decision record.
+
+A protocol that only needs a different body format is often better modelled with an existing protocol and a `discriminator`, as JSON-RPC is under `rest`.
+
+---
+
 **Next:** [Observations](observations.md) — recording how an Interaction behaves for different States and inputs.

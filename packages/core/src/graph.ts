@@ -272,7 +272,7 @@ export class Graph {
 
   /** Findings that target an object. */
   findingsFor(id: string): Finding[] {
-    return this.findings.filter((f) => f.targetRefs.includes(id));
+    return this.findings.filter((f) => (f.targetRefs ?? []).includes(id));
   }
 
   /** Authorization matrix: for each Interaction, the dispositions observed per State. */

@@ -72,7 +72,7 @@ const counts = (findings: LintFinding[] | undefined) => ({
 
 export function interactionRows(graph: Graph, validation: Map<string, LintFinding[]>, engagement?: Engagement): InteractionRow[] {
   const findingCounts = new Map<string, number>();
-  for (const f of graph.findings) for (const t of f.targetRefs) findingCounts.set(t, (findingCounts.get(t) ?? 0) + 1);
+  for (const f of graph.findings) for (const t of f.targetRefs ?? []) findingCounts.set(t, (findingCounts.get(t) ?? 0) + 1);
   return authzMatrix(graph, engagement).map(({ interaction, cells }) => {
     const { verb, target } = operationOf(interaction);
     const iface = graph.interfaceOf(interaction);

@@ -2,7 +2,7 @@
 
 Non-normative planning notes. The specification itself is in [docs/](../docs/README.md); the open work is listed in [TODO.md](../TODO.md).
 
-Last updated: 2026-12-31.
+Last updated: 2027-01-01.
 
 ## Where things stand
 
@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L3, step 2: `ingest_capture`, `map_traffic`, review status ([design](l3-design.md#build-order)) | `claude/m6-l3-mapping` | Claude | In review |
+| Importer: leave out guesses, read ids from answers, take WebSocket messages ([PR 21](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/21)) | see the PR | Claude | In review |
 
 ## Files
 
@@ -42,4 +42,4 @@ Add a row before starting a piece of work, and remove it once the work is merged
 - **Reviews by other models** (Gemini) are written to `gemini/` at the repository root, which `.git/info/exclude` keeps out of git. Assess each finding on its merits. Record what was adopted or declined in the plan or the commit message.
 - **Record finished work** in [worklog.md](worklog.md) in one or two lines. The details belong in the commit message.
 - **Move finished plans to [archive/](archive/)** and point any links at the new path.
-- **Related repositories:** `~/projects/http-engine` (the scanning engine) and [The-Orchestrator](https://github.com/ryarmst/The-Orchestrator) (the orchestrator, with its [issues board](https://github.com/ryarmst/The-Orchestrator/issues)). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).
+- **Related repositories:** [http-scan-engine](https://github.com/ryarmst/http-scan-engine) (the scanning engine, `http-engine` in older notes) and [The-Orchestrator](https://github.com/ryarmst/The-Orchestrator) (the orchestrator, with its [issues board](https://github.com/ryarmst/The-Orchestrator/issues), where the issues of every repository are kept, WASMS included). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).
