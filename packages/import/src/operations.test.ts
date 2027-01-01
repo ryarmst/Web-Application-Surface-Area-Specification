@@ -135,12 +135,23 @@ describe("a GraphQL capture", () => {
 
   it("reports what cannot be modelled: a batch, unknown members, and documents that differ", async () => {
     const batch = await importHar([gql([{ query: "{ a }" }, { query: "{ b }" }], [{ data: {} }, { data: {} }])]);
-    expect(problems(batch.report.mapping)).toEqual(["WASMS-M003 Not modelled: 2 GraphQL operations sent as one batch, which cannot be modelled yet ×1"]);
+    expect(problems(batch.report.mapping)).toEqual(["WASMS-M002 POST /graphql sends 2 GraphQL operations as one batch, which cannot be modelled yet ×1"]);
     const member = await importHar([gql({ query: "query A { a }", tenant: "t1" }, { data: { a: 1 } })]);
     expect(problems(member.report.mapping)).toEqual(["WASMS-M003 Not modelled: member tenant ×1"]);
     const fields = await importHar([gql({ query: "query A { a }" }, { data: { a: 1 } }), gql({ query: "query A { a b }" }, { data: { a: 1, b: 2 } })]);
     expect(fields.report.mapping.passed).toBe(2);
     expect(problems(fields.report.mapping)).toEqual(["WASMS-M006 Requests with this operation name ask for different fields. The model holds one document. ×1"]);
+  });
+
+  it("keeps a batch out of the way of the operations sent alone", async () => {
+    const batch = gql([{ query: "{ a }" }, { query: "{ b }" }], [{ data: { a: 1 } }, { data: { b: 1 } }]);
+    const alone = gql({ query: "{ a }" }, { data: { a: 1 } });
+    for (const sent of [[batch, alone], [alone, batch]]) {
+      const plan = await importHar(sent);
+      expect(interactions(plan.documents).map((i) => i.name)).toEqual(["query { a }"]);
+      expect(plan.exchanges).toHaveLength(2);
+      expect(plan.report.mapping).toMatchObject({ exchanges: 2, passed: 1 });
+    }
   });
 
   it("leaves a search parameter called query alone", async () => {
