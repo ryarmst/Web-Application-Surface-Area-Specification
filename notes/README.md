@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Importer: leave out guesses, read ids from answers, take WebSocket messages ([PR 21](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/21)) | see the PR | Claude | In review |
+| Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
 
 ## Files
 

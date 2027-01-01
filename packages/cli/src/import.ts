@@ -14,16 +14,20 @@ import {
   type ImportReport,
   type OpenApiReport,
 } from "@wasms/import";
+import type { HarEntry } from "@wasms/core";
 import { describeMapping } from "@wasms/materialize";
 import { SqliteStore, StoreError } from "@wasms/store";
 import { defaultActor } from "./actor.js";
 
-export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [options]
-                                          Import a HAR 1.2 file or a Burp Suite XML export as one changeset
+export const IMPORT_USAGE = `  wasms import har|burp <file>... --app <slug> [options]
+                                          Import HAR 1.2 files or Burp Suite XML exports as one changeset. Give the
+                                          files of all States together, so that a path that only one of them finds
+                                          keeps the answers of the others
       --store <dir>                       The store (default: $WASMS_STORE, then .wasms/store)
       --out <folder>                      Write to an application folder instead of a store
       --pending                           Queue the changeset for review instead of applying it
       --keep-static                       Also import images, fonts, stylesheets, scripts and media
+      --keep-not-found                    Also make Interactions of requests that got only 404 or 410
       --state <name>                      The State that sent every request. Without it, a file beside a HAR named
                                           <file without .har>.context.jsonl gives the State of each entry, and
                                           otherwise the session values do.
@@ -36,7 +40,7 @@ export const IMPORT_USAGE = `  wasms import har|burp <file> --app <slug> [option
       --base-url <url>                    the base URL to use when the spec's servers are relative or missing`;
 
 const VALUED = new Set(["--app", "--store", "--out", "--name", "--actor", "--message", "--base-url", "--state"]);
-const FLAGS = new Set(["--pending", "--keep-static"]);
+const FLAGS = new Set(["--pending", "--keep-static", "--keep-not-found"]);
 
 const plural = (n: number, noun: string) => `${n} ${n === 1 ? noun : noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`}`;
 const list = (record: Record<string, number>) =>
@@ -80,7 +84,7 @@ export async function importCommand(args: string[], log: (s: string) => void = c
   const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
   const file = positional[0];
   const slug = text("--app");
-  if ((format !== "har" && format !== "burp" && format !== "openapi") || !file || positional.length > 1 || (!slug && !text("--out"))) {
+  if ((format !== "har" && format !== "burp" && format !== "openapi") || !file || (format === "openapi" && positional.length > 1) || (!slug && !text("--out"))) {
     log(`Usage:\n${IMPORT_USAGE}`);
     return 2;
   }
@@ -101,21 +105,33 @@ export async function importCommand(args: string[], log: (s: string) => void = c
   const common = {
     format: format as ImportFormat,
     keepStatic: flags.has("--keep-static"),
-    sourceRef: basename(file),
+    keepNotFound: flags.has("--keep-not-found"),
+    sourceRef: positional.map((f) => basename(f)).join(", "),
     ...(text("--name") && { name: text("--name") }),
     ...(actor && { actor }),
     ...(text("--message") && { message: text("--message") }),
   };
   try {
-    const entries = await readCapture(file, common.format);
+    const entries: HarEntry[] = [];
     const state = text("--state");
-    const states = state ? entries.map(() => state) : common.format === "har" ? await readContext(file) : undefined;
-    if (states && !state) log("States: from the context file beside the capture");
+    let states: Array<string | undefined> | undefined;
+    let withContext = 0;
+    for (const f of positional) {
+      const read = await readCapture(f, common.format);
+      const context = state ? read.map(() => state) : common.format === "har" ? await readContext(f) : undefined;
+      if (context) {
+        if (!state) withContext++;
+        states ??= [];
+        for (const [i, name] of read.map((_, n) => context[n]).entries()) states[entries.length + i] = name;
+      }
+      for (const e of read) entries.push(e);
+    }
+    if (withContext) log(positional.length === 1 ? "States: from the context file beside the capture" : `States: from the context files beside ${withContext} of ${positional.length} captures`);
     const out = text("--out");
     if (out) {
       const result = await importIntoFolder(resolve(out), entries, { ...common, ...(states && { states }), ...(slug && { slug }) });
       printReport(result.report, log);
-      log(result.written.length ? `wrote ${plural(result.written.length, "file")} to ${out}` : `${out} already holds everything in ${file}`);
+      log(result.written.length ? `wrote ${plural(result.written.length, "file")} to ${out}` : `${out} already holds everything in ${common.sourceRef}`);
       return 0;
     }
     const dir = resolve(text("--store") ?? process.env.WASMS_STORE ?? ".wasms/store");
@@ -124,7 +140,7 @@ export async function importCommand(args: string[], log: (s: string) => void = c
       const result = await importIntoStore(store, slug!, entries, { ...common, ...(states && { states }), pending: flags.has("--pending") });
       printReport(result.report, log);
       const c = result.changeset;
-      if (!c) log(`${slug} already holds everything in ${file}`);
+      if (!c) log(`${slug} already holds everything in ${common.sourceRef}`);
       else log(`${result.createdApp ? "created" : "changed"} ${slug}: changeset ${c.id} ${c.status}, ${c.counts.put} written`);
       return 0;
     } finally {
@@ -138,7 +154,7 @@ export async function importCommand(args: string[], log: (s: string) => void = c
       return 1;
     }
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      log(`No such file: ${file}`);
+      log(`No such file: ${(err as NodeJS.ErrnoException).path ?? file}`);
       return 1;
     }
     throw err;
@@ -154,8 +170,8 @@ function printOpenApiReport(report: OpenApiReport, log: (s: string) => void): vo
 
 async function importOpenApi(file: string, flags: Map<string, string | true>, log: (s: string) => void): Promise<number> {
   const text = (name: string) => (typeof flags.get(name) === "string" ? (flags.get(name) as string) : undefined);
-  if (flags.has("--keep-static") || text("--state")) {
-    log("--keep-static and --state apply to traffic imports only.");
+  if (flags.has("--keep-static") || flags.has("--keep-not-found") || text("--state")) {
+    log("--keep-static, --keep-not-found and --state apply to traffic imports only.");
     return 2;
   }
   const slug = text("--app");

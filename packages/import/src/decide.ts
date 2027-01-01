@@ -32,6 +32,7 @@ import {
 } from "@wasms/core";
 import { addressOf } from "@wasms/materialize";
 import { ImportError } from "./har.js";
+import { isSocket } from "./socket.js";
 import { carriedValues, planImport, sessionLabel, type ImportReport, type Reading } from "./plan.js";
 
 /** `path` is a path template from the root of the host, or a URL. */
@@ -201,8 +202,8 @@ async function apply(graph: Graph, d: Decision, exchanges: Exchange[], readings:
 
 const pathOf = (graph: Graph, e: Exchange) => addressOf(graph, e.entry.request.url)?.path ?? "";
 
-/** Finds the one Target Scope whose stored exchanges a path is about, and the path below its base URL. */
-function locate(graph: Graph, d: { path: string; method?: string }, exchanges: Exchange[], fits: (path: string) => (e: Exchange) => boolean): { scope: TargetScope; path: string; matching: Exchange[] } {
+/** Finds the one Target Scope whose stored exchanges a path is about, and the path below its base URL. Templates and operations are for HTTP requests only. */
+function locate(graph: Graph, d: { kind: string; path: string; method?: string }, exchanges: Exchange[], fits: (path: string) => (e: Exchange) => boolean): { scope: TargetScope; path: string; matching: Exchange[] } {
   const url = /^(https?:\/\/[^/]+)(\/.*)?$/i.exec(d.path);
   const full = (url ? (url[2] ?? "/") : d.path).split("?")[0]!;
   if (!full.startsWith("/")) throw new ImportError("path starts with / or is a URL.");
@@ -213,7 +214,7 @@ function locate(graph: Graph, d: { path: string; method?: string }, exchanges: E
     const prefix = base.pathname.replace(/\/$/, "");
     if ((url && new URL(url[1]!).origin !== base.origin) || (prefix && full !== prefix && !full.startsWith(`${prefix}/`))) continue;
     const path = full.slice(prefix.length) || "/";
-    const matching = exchanges.filter((e) => addressOf(graph, e.entry.request.url)?.scope === scope).filter(fits(path));
+    const matching = exchanges.filter((e) => (d.kind === "skip" || d.kind === "no-fit" || !isSocket(e.entry)) && addressOf(graph, e.entry.request.url)?.scope === scope).filter(fits(path));
     if (matching.length) found.push({ scope, path, matching });
   }
   if (!found.length) throw new ImportError(`no stored exchange is a request for ${d.method ? `${d.method.toUpperCase()} ` : ""}${d.path}. Give the whole path, as in the request.`);
