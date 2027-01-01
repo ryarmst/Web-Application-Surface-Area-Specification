@@ -85,11 +85,13 @@ Not found: words with fewer pages in common (wiki pages, say), words directly be
 - the cookie's attributes (`SameSite`, `Secure`, `HttpOnly`, `Domain`, `Path`);
 - `companionTokens` for CSRF cookies whose value a request echoes in a header (`XSRF-TOKEN` in `X-XSRF-TOKEN`), and for values that a page held in a hidden field or a `meta` element and an accepted request sent back in a field or header. A scheme that an earlier import inferred and nobody has verified gets them from a later capture as well;
 - `bearer-token` and `basic` schemes for those `Authorization` headers;
+- a `ws-security` scheme when a SOAP header has a `wsse:Username`. It is also added to a model that has other Auth Schemes;
 - `unauthenticatedSignature: $statusCode == 401` when any response is a 401.
 
 **States.** Requests are taken in time order and attributed through the session values they carry, which are hashed (sha256) and never written to documents:
 
-- a request with no session value is **Anonymous**;
+- a request with no session value is **Anonymous**. When such requests send something that may say who they are from, such as a header `X-Api-Key`, the report names it. Add an Auth Scheme for it, or decide with `session` in `map_traffic`;
+- a SOAP request belongs to the user that its WS-Security header names, whatever cookie it sends;
 - a successful sign-in (a body with a user field such as `email` or `username` and a password field, or HTTP Basic) makes the session values its response issues belong to that user, who gets a Principal and a State named after them;
 - a sign-in is refused when the answer, or the page that it redirects to, asks for the password again, or when the redirect ends at a sign-in page. It makes nobody a user. A refusal in another form, such as a JSON body with an error and a new session cookie, is not recognised;
 - a value a response issues on any other request (session rotation) belongs to whoever sent that request, except on a sign-out. That is a request to an address such as `/logout` or `/users/sign_out` that clears the session cookie or replaces its value. A page that only asks whether to sign out does not count;
@@ -147,7 +149,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 - Several GraphQL operations in one request (a batch) are stored but not modelled, and the mapping checks report them.
 - GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions.
 - When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
-- Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
+- WS-Security tells users apart by `wsse:Username` only, not by a certificate or a SAML assertion. Observations that an earlier version gave to Anonymous stay there; import the capture into a new application to correct them.
 - A status from 400 up that says neither who was refused nor what was wrong with the request, such as 409, is `other`.
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.

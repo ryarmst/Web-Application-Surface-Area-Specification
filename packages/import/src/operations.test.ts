@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Graph, lintGraph, newId, schemaUrl, validateDocument, type Exchange, type GraphqlRepresentation, type HarEntry, type Interaction, type Observation, type SoapRepresentation, type WasmsDocument } from "@wasms/core";
+import { Graph, lintGraph, newId, schemaUrl, validateDocument, type AuthScheme, type Exchange, type GraphqlRepresentation, type HarEntry, type Interaction, type Observation, type SoapRepresentation, type State, type WasmsDocument } from "@wasms/core";
 import { checkMapping, describeMapping, type MappingReport } from "@wasms/materialize";
 import { SqliteStore } from "@wasms/store";
 import { importIntoStore, planImport, type ImportPlan } from "./index.js";
@@ -67,6 +67,7 @@ const after = (existing: WasmsDocument[], plan: ImportPlan) => {
   return [...existing.filter((d) => !changed.has(d.id)), ...plan.documents];
 };
 const interactions = (docs: WasmsDocument[]) => docs.filter((d) => d.id.startsWith("int_")) as Interaction[];
+const states = (docs: WasmsDocument[]) => docs.filter((d) => d.id.startsWith("st_")) as State[];
 const named = (docs: WasmsDocument[], name: string) => interactions(docs).find((i) => i.name === name)!;
 const results = (i: Interaction) => (i.observations ?? []).map((o) => `${o.name} ${o.disposition}`);
 const problems = (r: MappingReport) => r.problems.map((p) => `${p.rule} ${p.message} ×${p.exchanges.length}`);
@@ -205,9 +206,51 @@ describe("a SOAP capture", () => {
     expect(problems(plan.report.mapping)).toEqual([]);
   });
 
+  it("attributes a request to the user that its WS-Security header names", async () => {
+    const as = (user: string, id: number) => soap("GetEntry", `<id>${id}</id>`, { header: security.replace("clerk", user) });
+    const first = await importHar([as("clerk", 1), as("auditor", 2), soap("GetEntry", "<id>3</id>")]);
+    expect(broken(first.documents)).toEqual([]);
+    expect(first.report.byState).toEqual({ clerk: 1, auditor: 1, Anonymous: 1 });
+    const schemes = first.documents.filter((d) => d.id.startsWith("auth_"));
+    expect(schemes).toMatchObject([{ type: "ws-security", sessionIdentifiers: [{ location: "body", name: "wsse:Username" }] }]);
+    expect(states(first.documents).find((s) => s.name === "clerk")).toMatchObject({ authSchemeRef: schemes[0]!.id, principalRef: expect.stringMatching(/^prn_/) });
+    const later = await importHar([as("auditor", 4), as("guard", 5)], first.documents);
+    expect(later.report.byState).toEqual({ auditor: 1, guard: 1 });
+    expect(later.report.created).toMatchObject({ state: 1, principal: 1 });
+    expect(later.report.created.authScheme).toBeUndefined();
+    // A cookie that one client sends for both users does not make them one.
+    const withCookie = (user: string, id: number) => {
+      const e = as(user, id);
+      e.request.headers.push({ name: "Cookie", value: "JSESSIONID=0123456789abcdef" });
+      e.response!.headers = [...e.response!.headers, { name: "Set-Cookie", value: "JSESSIONID=0123456789abcdef; HttpOnly" }];
+      return e;
+    };
+    expect((await importHar([withCookie("clerk", 1), withCookie("auditor", 2), withCookie("clerk", 3)])).report.byState).toEqual({ clerk: 2, auditor: 1 });
+  });
+
+  it("finds the States of WS-Security users that somebody else modelled, beside those for another way to sign in", async () => {
+    const as = (user: string, id: number) => soap("GetEntry", `<id>${id}</id>`, { header: security.replace("clerk", user) });
+    const { documents } = await importHar([as("clerk", 1)]);
+    const mine = states(documents).find((s) => s.name === "clerk")!;
+    for (const identifiers of [[{ location: "body", name: "Username" }], undefined]) {
+      const docs = structuredClone(documents) as WasmsDocument[];
+      const scheme = docs.find((d) => d.id.startsWith("auth_")) as AuthScheme;
+      if (identifiers) scheme.sessionIdentifiers = identifiers as AuthScheme["sessionIdentifiers"];
+      else delete scheme.sessionIdentifiers;
+      const key = { ...scheme, id: newId("authScheme"), name: "Key", type: "api-key", sessionIdentifiers: [{ location: "header", name: "X-Key" }] } as AuthScheme;
+      const byKey = { ...mine, extensions: undefined, id: newId("state"), name: "clerk, key", authSchemeRef: key.id } as State;
+      const own = docs.find((d) => d.id === mine.id) as State;
+      own.name = "clerk, SOAP";
+      delete own.extensions;
+      const again = await importHar([as("clerk", 2)], [key, byKey, ...docs]);
+      expect(again.report.byState).toEqual({ "clerk, SOAP": 1 });
+      expect(again.report.created).toEqual({});
+    }
+  });
+
   it("sees a Fault that comes with status 200, and is explained in full", async () => {
     const plan = await importHar(ledger());
-    expect(results(named(plan.documents, "GetEntry"))).toEqual(["Anonymous, 200 allowed", "Anonymous, 200 error error"]);
+    expect(results(named(plan.documents, "GetEntry"))).toEqual(["clerk, 200 allowed", "Anonymous, 200 error error"]);
     expect(plan.report.mapping).toMatchObject({ exchanges: 6, passed: 6, problems: [] });
     expect((await importHar(ledger(), plan.documents)).documents).toEqual([]);
   });
@@ -446,7 +489,7 @@ describe("the mapping checks", () => {
     expect((await changed(ledger(), "GetEntry", (i) => delete rep<SoapRepresentation>(i).elementForm)).filter((p) => p.startsWith("WASMS-M004"))).toEqual(["WASMS-M004 Rebuilt from the model, the request has other elements in the envelope ×3"]);
     const wrong = (name: string, literal: unknown) => (i: Interaction) => void ((i.observations![0] as Observation).inputs!.find((x) => x.parameter === name)!.literal = literal as string);
     expect(await changed(books(), "query Book", wrong("first", 50))).toEqual(["WASMS-M004 bob@books.test, 200 gives first another value than its exchange sends ×1"]);
-    expect(await changed(ledger(), "GetEntry", wrong("id", "70"))).toEqual(["WASMS-M004 Anonymous, 200 gives id another value than its exchange sends ×1"]);
+    expect(await changed(ledger(), "GetEntry", wrong("id", "70"))).toEqual(["WASMS-M004 clerk, 200 gives id another value than its exchange sends ×1"]);
     expect(await changed(orders(), "GET /api/orders/{orderId}", wrong("tag", ["a"]))).toEqual(["WASMS-M004 Anonymous, 200 gives tag another value than its exchange sends ×1"]);
   });
 

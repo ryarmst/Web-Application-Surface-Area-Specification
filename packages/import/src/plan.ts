@@ -28,6 +28,7 @@ import {
   proposeResponseSignature,
   readGraphql,
   readInputs,
+  readSoap,
   requestParameters,
   safetyForMethod,
   schemaUrl,
@@ -113,6 +114,17 @@ export interface UnknownSession {
   exchange: string;
 }
 
+/** A header or query parameter that no Auth Scheme names, and that looks like it says who sends the request. */
+export interface Credential {
+  in: "header" | "query";
+  name: string;
+  requests: number;
+  /** How many different values it has. */
+  values: number;
+  /** An exchange that carries it. */
+  exchange: string;
+}
+
 export interface ImportReport {
   /** Entries in the file. */
   entries: number;
@@ -131,6 +143,8 @@ export interface ImportReport {
   /** Imported entries whose session matched no State. */
   unattributed: number;
   sessions: UnknownSession[];
+  /** What may say who sends requests that count as Anonymous, the most frequent first. */
+  credentials: Credential[];
   /** Entries stored but left out of the model, because they were decided not to be part of it or to fit no protocol. */
   leftOut: number;
   /** Notes for the person running the import, such as inferred Auth Schemes. */
@@ -182,6 +196,10 @@ const SIGN_IN_ANSWER = /^(code|ticket|token|id_token|SAMLResponse)$/i;
 const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
 const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
 const CSRF_NAME = /csrf|xsrf/i;
+/** Headers and query parameters that may say who sends a request. */
+const CREDENTIAL_HEADER = /^authorization$|(^|[-_])(api[-_]?key|key|token|secret|session([-_]?id)?)$/i;
+const CREDENTIAL_QUERY = /^(x[-_])?(api[-_]?key|access[-_]?(key|token)|auth[-_]?(key|token)|session[-_]?id)$/i;
+const NO_CREDENTIAL = /csrf|xsrf|idempot|^sec-/i;
 
 interface Item {
   index: number;
@@ -283,6 +301,15 @@ function loginUser(entry: HarEntry): string | undefined {
   return basicUser(entry);
 }
 
+/** The user that a WS-Security header names, as an Auth Scheme says where it is. */
+const WSS_USER = { location: "body" as const, name: "wsse:Username" };
+
+/** The values of the elements of a SOAP header that have a name, which may leave out the prefix or begin with the elements around it. */
+function soapHeaderValues(entry: HarEntry, name: string): string[] {
+  const parts = readSoap(capturedRequest(entry))?.parts.filter((p) => p.in === "soap-header") ?? [];
+  return parts.flatMap(({ elementPath: path, value }) => (typeof value === "string" && (path === name || path.endsWith(`/${name}`) || (!/[:/]/.test(name) && /[^/:]+$/.exec(path)?.[0] === name)) ? [value.trim()] : []));
+}
+
 function basicUser(entry: HarEntry): string | undefined {
   const auth = headerValue(entry.request.headers, "authorization");
   if (!auth || !/^basic\s+/i.test(auth)) return undefined;
@@ -341,7 +368,7 @@ export function carriedValues(entry: HarEntry, url: URL, id: Identifier): string
   else if (id.location === "query") values = url.searchParams.getAll(id.name);
   else if (id.location === "body") {
     const v = bodyFields(entry)?.[id.name];
-    if (typeof v === "string") values = [v];
+    values = typeof v === "string" ? [v] : soapHeaderValues(entry, id.name);
   }
   return values
     .map((v) => {
@@ -443,6 +470,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     byState: {},
     unattributed: 0,
     sessions: [],
+    credentials: [],
     leftOut: 0,
     notes: [],
     mapping: { exchanges: 0, passed: 0, notChecked: 0, skipped: [], leftOut: [], problems: [] },
@@ -520,7 +548,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const appId = app.id;
 
   // ----- 3. Auth Schemes: the model's, or ones inferred from the traffic -----
-  let schemes = graph.authSchemes.filter((s) => s.sessionIdentifiers?.length);
+  // WS-Security names the user in a place of its own, so a scheme need not say where.
+  let schemes = graph.authSchemes.map((s) => (s.type === "ws-security" && !s.sessionIdentifiers?.length ? { ...s, sessionIdentifiers: [WSS_USER] } : s)).filter((s) => s.sessionIdentifiers?.length);
   if (!schemes.length) schemes = inferAuthSchemes(items, appId, source, sourceRef, report).map((s) => add(s));
   else {
     // A first capture may hold no write. What a later one shows is added to a scheme that the importer made and nobody has reviewed.
@@ -530,6 +559,22 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       if (tokens.length) s.companionTokens = tokens;
     }
   }
+  const signed = graph.authSchemes.some((s) => s.type === "ws-security") ? undefined : items.find((i) => soapHeaderValues(i.raw, WSS_USER.name).length);
+  if (signed) {
+    schemes.push(
+      add<AuthScheme>({
+        $schema: schemaUrl("core/auth-scheme.json"),
+        id: newId("authScheme"),
+        applicationRef: appId,
+        name: "WS-Security UsernameToken",
+        description: "Inferred from imported traffic: the SOAP header names the user of each request.",
+        type: "ws-security",
+        sessionIdentifiers: [WSS_USER],
+        provenance: provenance(source, sourceRef, [signed.exchange.hash], 0.6),
+      }),
+    );
+    report.notes.push('Inferred Auth Scheme "WS-Security UsernameToken" (ws-security); review it.');
+  } else if (!schemes.length) report.notes.push("No session cookie or Authorization header found: every request is attributed to Anonymous.");
 
   // ----- 4. attribute each request to an actor through the session values it carries -----
   const accountless = graph.states.filter((s) => !s.principalRef && (ANONYMOUS_NAME.test(s.name) || !(s.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes?.length));
@@ -613,8 +658,16 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       // The recording says that nobody was signed in. Only a sign-in that was seen says otherwise.
       item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? ANONYMOUS;
     } else {
-      const basic = basicUser(item.raw);
-      item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? (basic ? `principal:${basic}` : UNATTRIBUTED);
+      // A user that the request names itself comes before its cookie, which a client may have got for another user.
+      const signer = soapHeaderValues(item.raw, WSS_USER.name)[0];
+      if (signer) {
+        const principal = knownPrincipal(signer)?.id;
+        const own = principal && graph.states.find((s) => s.principalRef === principal && s.authSchemeRef && item.schemes.has(s.authSchemeRef));
+        item.actor = known.get(await hashText(signer)) ?? (own ? `state:${own.id}` : `principal:${signer}`);
+      } else {
+        const basic = basicUser(item.raw);
+        item.actor = item.sessionHashes.map((h) => known.get(h)).find(Boolean) ?? (basic ? `principal:${basic}` : UNATTRIBUTED);
+      }
       for (const h of item.sessionHashes) remember(item.actor, h, false);
     }
     const status = item.raw.response?.status ?? 0;
@@ -781,6 +834,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const user = actor.slice("principal:".length);
       const evidence = loginEvidence.get(actor);
       const principal = principalFor(user, evidence);
+      const scheme = [...(items.find((i) => i.actor === actor && i.schemes.size)?.schemes ?? [])][0] ?? defaultScheme?.id;
       state =
         graph.states.find((s) => s.principalRef === principal.id) ??
         add<State>({
@@ -791,7 +845,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
           description: `Signed in as ${user}.`,
           principalRef: principal.id,
           ...(principal.roleRefs?.length ? { roleRefs: principal.roleRefs } : {}),
-          ...(defaultScheme ? { authSchemeRef: defaultScheme.id } : {}),
+          ...(scheme ? { authSchemeRef: scheme } : {}),
           provenance: provenance(source, sourceRef, evidence ? [evidence] : [], 0.9),
         });
     }
@@ -813,6 +867,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       report.sessions.push({ session, carriedBy: by.map((id) => `${id.location} ${id.name}`).join(", "), requests: 1, exchange: item.exchange.hash });
     }
   }
+  report.credentials = credentialsOf(items.filter((i) => i.actor === ANONYMOUS), schemes);
   // Keep the hashes of attributed session values on each State, so a later import of traffic without the sign-in still attributes it.
   // Each hash is kept on one State: a session another user signed in with leaves the State that had it.
   const owned = new Map<string, string[]>();
@@ -1454,6 +1509,33 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
 }
 
 /** The start of the hash of a session value, by which a person or a model names the session. */
+/** Headers and query parameters that look like they say who sends a request, in requests that count as Anonymous. */
+function credentialsOf(items: Item[], schemes: AuthScheme[]): Credential[] {
+  const known = new Set(schemes.flatMap((s) => [...(s.sessionIdentifiers ?? []), ...(s.companionTokens ?? []).flatMap((t) => [t.sendAs, ...(t.alsoAcceptedAs ?? [])])]).map((p) => `${p.location} ${p.name.toLowerCase()}`));
+  const found = new Map<string, Credential & { seen: Set<string> }>();
+  for (const { raw, url, exchange } of items) {
+    const sent = [
+      ...raw.request.headers.filter((h) => CREDENTIAL_HEADER.test(h.name)).map((h) => ({ in: "header" as const, ...h })),
+      ...[...url.searchParams].filter(([name]) => CREDENTIAL_QUERY.test(name)).map(([name, value]) => ({ in: "query" as const, name, value })),
+    ];
+    const counted = new Set<string>();
+    for (const p of sent) {
+      const key = `${p.in} ${p.name.toLowerCase()}`;
+      // Bearer and Basic have Auth Schemes of their own.
+      if (!p.value || NO_CREDENTIAL.test(p.name) || (known.has(key) && p.name.toLowerCase() !== "authorization")) continue;
+      const c = found.get(key) ?? found.set(key, { in: p.in, name: p.name, requests: 0, values: 0, exchange: exchange.hash, seen: new Set() }).get(key)!;
+      if (!counted.has(key)) c.requests++;
+      counted.add(key);
+      c.values = c.seen.add(p.value).size;
+    }
+  }
+  return [...found.values()].map(({ seen: _, ...c }) => c).sort((a, b) => b.requests - a.requests);
+}
+
+/** What a report says of a Credential. `exchange` is how to name the one that shows it. */
+export const describeCredential = (c: Credential, exchange: string): string =>
+  `${c.requests} request${c.requests === 1 ? "" : "s"} that count${c.requests === 1 ? "s" : ""} as Anonymous send${c.requests === 1 ? "s" : ""} the ${c.in === "header" ? "header" : "query parameter"} ${c.name} (${c.values} value${c.values === 1 ? "" : "s"}, such as ${exchange}).`;
+
 export const sessionLabel = (hash: string) => hash.slice(7, 15);
 
 /** The first and the last exchange of a group. */
@@ -1663,6 +1745,5 @@ function inferAuthSchemes(items: Item[], appId: string, source: string, sourceRe
     });
   }
   for (const s of schemes) report.notes.push(`Inferred Auth Scheme "${s.name}" (${s.type}); review it.`);
-  if (!schemes.length) report.notes.push("No session cookie or Authorization header found: every request is attributed to Anonymous.");
   return schemes;
 }
