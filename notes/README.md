@@ -12,7 +12,7 @@ Last updated: 2026-12-31.
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
 | Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
-| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [two decisions](m6-plan.md#decisions-for-ryan) are open. Phase L3 (mapping traffic): design accepted, steps 1 and 2 of 4 built, and step 3 waits for the captures ([issue 17](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/17)) ([l3-design.md](l3-design.md)). L4 and L5 not started. |
+| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [one decision](m6-plan.md#decisions-for-ryan) is open. Phase L3 (mapping traffic): design accepted, steps 1 and 2 of 4 built, and step 3, the [trial](m6-plan.md#trial-of-l3-mapping), done 2027-01-01 ([l3-design.md](l3-design.md)). L4 and L5 not started. |
 | Burp extension (M8) | Not started. |
 
 ## Active work
@@ -21,10 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Importer: requests that found nothing, ids that look like words, order of the files, WebSocket messages | `claude/rehearsal-fixes` | Claude Code (wasms-constructor session) | In review. |
-| GraphQL batches no longer become an Interaction that fits every operation | `claude/graphql-batches` | Claude | In review |
-| `wasms store revert` counts as a person's edit ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18)) | `claude/revert-counts-as-person` | Claude | In review |
-| `wasms verify`: imports that follow a language model's word about who asked, or what an answer means, confirm nothing ([ADR 0031](../docs/decisions/0031-mapping-decisions.md)) | `claude/model-named-users` | Claude | In review |
+| M6 phase L3, step 3: results of the trial | `claude/l3-trial` | Claude | In review |
 
 ## Files
 
