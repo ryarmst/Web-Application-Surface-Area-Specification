@@ -32,6 +32,8 @@ npx wasms evidence purge --dry-run                   # what the retention policy
 npx wasms evidence purge --app simple-spa            # remove it
 ```
 
+A revert counts as a person's edit: a language model's next change to what it restored waits for review ([ADR 0030](../../docs/decisions/0030-review-rule.md)).
+
 `accept` and `reject` act on pending changesets, which `wasms import --pending` and code make.
 
 `npx wasms serve` (or `wasms serve --store <dir> [--app <slug>]`) opens the store in the explorer: saves become changesets with source `explorer`, the Inspector shows each document's history, and the **Changes** view is the review queue for pending changesets ([apps/explorer/README.md](../../apps/explorer/README.md#editing-a-store-with-wasms-serve---store)).

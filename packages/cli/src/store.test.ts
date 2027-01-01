@@ -2,6 +2,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SqliteStore } from "@wasms/store";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { storeCommand } from "./store.js";
 
@@ -50,7 +51,7 @@ it("imports, lists, exports, logs and reverts", async () => {
   const id = JSON.parse(original).id as string;
   expect(await run("log", "acme", "--doc", id)).toBe(0);
   expect(out).toHaveLength(3);
-  expect(out[0]).toMatch(/^r3 .* cli tester /);
+  expect(out[0]).toMatch(/^r3 .* manual tester /);
 
   const exported = join(dir, "exported");
   expect(await run("export", "acme", exported)).toBe(0);
@@ -72,4 +73,25 @@ it("reports schema errors and unknown applications", async () => {
   expect(await run("import", src, "--updates")).toBe(2);
   expect(out[0]).toMatch(/^Unknown option --updates/);
   expect(await run("log", "missing", "--limit", "ten")).toBe(2);
+});
+
+it("protects what a person reverted from a language model's next change", async () => {
+  expect(await run("import", join(EXAMPLES, "simple-spa"))).toBe(0);
+  const open = () => SqliteStore.open(join(dir, "store"));
+  let store = await open();
+  // A State that nobody verified or wrote.
+  const state = (await store.listDocuments("simple-spa")).map((d) => d.document).find((d) => d.id.startsWith("st_"))!;
+  await store.apply("simple-spa", { put: [{ ...state, provenance: { origin: "observed", verified: false, confidence: 0.9 } } as typeof state] }, { source: "import" });
+  const rename = async () => {
+    const now = (await store.getDocument("simple-spa", state.id))!.document;
+    return store.apply("simple-spa", { put: [{ ...now, name: "Renamed" } as typeof state] }, { source: "llm" });
+  };
+  const { changeset } = await rename();
+  expect(changeset!.status).toBe("applied");
+  await store.close();
+
+  expect(await run("revert", changeset!.id)).toBe(0);
+  store = await open();
+  expect((await rename()).changeset!.status).toBe("pending");
+  await store.close();
 });

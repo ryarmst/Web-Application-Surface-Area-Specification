@@ -277,10 +277,10 @@ Cases in which a model gets past what the review rule or `wasms verify` is for. 
 - **2. After an acceptance.** A verified fact that a person let a model change was open to the model's next change. It now counts as that person's.
 - **5. Corroboration.** An endpoint a model invented with two source names was marked verified. A model can no longer add to `corroboratedBy`, and sources it names do not count.
 - **6. Real sources, changed fact.** Traffic and a specification both recorded `GET /orders`, and a model changed the method before anyone ran `wasms verify`, which then marked the model's version verified. Only sources that recorded the fact after such a change count now.
+- **3. `wasms store revert`** ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18), decided and built 2027-01-01). A person undid a model's change on the command line, and the model could make it again. It now counts as the person's edit, as a revert in the explorer does.
 
 **Open:**
 
-- **3. `wasms store revert`** ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18)). A person undoes a model's change on the command line, and the model can make it again. A revert in the explorer is protected. *Recommended:* protect both.
 - **4. Folder edits** ([issue 19](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/19)). A file edited by hand and brought in with `wasms store import --update` does not count as written by a person, because an import does not say who wrote what. *Recommended:* leave it, as documented.
 - **7. Evidence a model maps.** Settled in the L3 design and built ([ADR 0031](../docs/decisions/0031-mapping-decisions.md)). An Observation with origin `observed` is not verified by the exchange it was recorded from. A model that calls the same Observation `inferred` gets it verified by that exchange.
 
