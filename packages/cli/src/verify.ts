@@ -23,7 +23,7 @@ function printReport(report: VerifyReport, dryRun: boolean, log: (s: string) => 
   for (const f of report.verified) log(`  verified ${f.id}${f.id === f.doc ? "" : ` in ${f.doc}`} by ${f.rule}: ${f.detail}`);
   for (const f of report.unverified) log(`  ${f.status} ${f.id} in ${f.doc}${f.verified ? " (marked verified; left as it is)" : ""}: ${f.detail}`);
   const mapped = report.selfRecorded.filter((f) => !f.verified && f.linkedByModel).length;
-  if (mapped) log(`${mapped} Observation${mapped === 1 ? " is" : "s are"} linked to ${mapped === 1 ? "its" : "their"} exchanges only by a language model, which cannot verify ${mapped === 1 ? "it" : "them"}; nothing contradicts ${mapped === 1 ? "it" : "them"}.`);
+  if (mapped) log(`${mapped} Observation${mapped === 1 ? " is" : "s are"} linked to ${mapped === 1 ? "its" : "their"} exchanges on the word of a language model alone, which cannot verify ${mapped === 1 ? "it" : "them"}; nothing contradicts ${mapped === 1 ? "it" : "them"}.`);
   const open = report.selfRecorded.filter((f) => !f.verified && !f.linkedByModel).length;
   if (open) log(`${open} Observation${open === 1 ? " was" : "s were"} recorded from ${open === 1 ? "its" : "their"} own exchanges, which cannot verify ${open === 1 ? "it" : "them"}; nothing contradicts ${open === 1 ? "it" : "them"}. A scan's replay, a second source or a person can verify ${open === 1 ? "it" : "them"}.`);
 }
