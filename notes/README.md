@@ -22,7 +22,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032), and the model changes towards 1.0 (ADRs 0033 to 0038, [roadmap](../docs/roadmap-1.0.md)) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
-| M6 phase L3, step 3: results of the trial | `claude/l3-trial` | Claude | In review |
+| Mapping, after the [trial](m6-plan.md#trial-of-l3-mapping): what refusals and partial answers mean, SOAP users and API keys, and a list of exchanges for agents | `claude/result-defaults`, `claude/soap-users`, `claude/list-exchanges` | Claude | In review |
 
 ## Files
 

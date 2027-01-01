@@ -287,11 +287,14 @@ export function requestInputs(parameters: HttpParameter[], template: string, req
 export function dispositionForStatus(status: number): Disposition {
   if (status === 401) return "unauthenticated";
   if (status === 403) return "denied";
-  if (status === 404) return "not-found";
+  if (status === 404 || status === 410) return "not-found";
   if (status === 429) return "rate-limited";
-  if (status === 400 || status === 422) return "invalid";
+  // The request itself is at fault: its form, method, type or size.
+  if ([400, 405, 406, 411, 413, 414, 415, 416, 417, 422, 431].includes(status)) return "invalid";
   if (status >= 300 && status < 400) return "redirected";
   if (status >= 500) return "error";
+  // A refusal for a reason that the status leaves open, such as 409 for the state that something is in.
+  if (status >= 400) return "other";
   return "allowed";
 }
 
@@ -356,7 +359,18 @@ export function graphqlError(entry: HarEntry): { code?: string; data: boolean } 
 /** Whether a SOAP answer is a Fault. */
 export const isSoapFault = (entry: HarEntry): boolean => /<(?:[\w.-]+:)?Body\b[^>]*>\s*<(?:[\w.-]+:)?Fault\b/.test(responseText(entry));
 
-/** GraphQL and SOAP can answer with an error under a status that says all went well. */
+/** The fault codes that WS-Security defines for a token that is missing, wrong, expired or used before. */
+const WSS_FAULTS = /^(FailedAuthentication|FailedCheck|InvalidSecurity|InvalidSecurityToken|MessageExpired|SecurityTokenUnavailable|UnsupportedSecurityToken)$/;
+
+/** The code of a SOAP Fault without its prefix, the most specific one in SOAP 1.2. */
+export function soapFaultCode(entry: HarEntry): string | undefined {
+  if (!isSoapFault(entry)) return undefined;
+  const fault = responseText(entry).replace(/^[\s\S]*?<(?:[\w.-]+:)?Fault\b/, "");
+  const code = (within: string, element: string) => [...within.matchAll(new RegExp(`<(?:[\\w.-]+:)?${element}\\b[^>]*>\\s*(?:[\\w.-]+:)?([\\w.-]+)\\s*<`, "g"))].at(-1)?.[1];
+  return code(fault, "faultcode") ?? code(/<(?:[\w.-]+:)?Code\b[\s\S]*?<\/(?:[\w.-]+:)?Code\s*>/.exec(fault)?.[0] ?? "", "Value");
+}
+
+/** GraphQL and SOAP can answer with an error under a status that says something else, or says less. */
 function operationError(protocol: string, entry: HarEntry): { disposition: Disposition; reason: string } | undefined {
   const error = protocol === "graphql" ? graphqlError(entry) : undefined;
   if (error && !error.data) {
@@ -364,6 +378,10 @@ function operationError(protocol: string, entry: HarEntry): { disposition: Dispo
     // A status such as 401 says more than an error without a known code.
     if (known || (entry.response?.status ?? 0) < 400) return { disposition: known ?? "error", reason: `from the GraphQL error ${error.code ?? "without a code"}` };
   }
+  // The rest came back, so this is no refusal, and not all that was asked for either.
+  if (error?.data && (entry.response?.status ?? 0) < 400) return { disposition: "partial", reason: `from the GraphQL error ${error.code ?? "without a code"} beside data` };
+  const fault = protocol === "soap" ? soapFaultCode(entry) : undefined;
+  if (fault && WSS_FAULTS.test(fault)) return { disposition: "unauthenticated", reason: `from the SOAP Fault ${fault}` };
   if (protocol === "soap" && (entry.response?.status ?? 0) < 400 && isSoapFault(entry)) return { disposition: "error", reason: "from the SOAP Fault" };
   return undefined;
 }

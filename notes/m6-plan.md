@@ -304,6 +304,17 @@ This is how the importer reads each exchange with the decisions in the model. Ex
 | One error refuses the whole changeset: about 40 changes were sent again twice | In the calls |
 | One signature per disposition on an Interface | In the calls |
 
+**Fixed since (2027-01-01).** WS-Security users are told apart, a header that looks like an API key is an open point, refusals such as 409 and GraphQL answers with errors beside data are no longer `allowed`, and `list_exchanges` shows every exchange with its full hash. The same captures and the agents' models, scored again with the same key:
+
+| | bookhive: importer | with the agent's model | ledgerline: importer | with the agent's model |
+| --- | --- | --- | --- | --- |
+| Right sender | 62 of 70 | 70 of 70 | 68 of 94 | **94 of 94** |
+| Right result | 77 of 82 | 76 of 82 | 92 of 101 | 101 of 101 |
+| Held back: right sender | 38 of 44 | 44 of 44 | 35 of 54 | **54 of 54** |
+| Held back: right result | 49 of 49 | 46 of 49 | 48 of 54 | 54 of 54 |
+
+The senders that the importer alone still gets wrong are behind an API key, which it now asks about. No agent has mapped the captures again with the new tools.
+
 **Limits of the trial.** One run per application, with one language model, through a script instead of Claude Code's own MCP connection. The recordings are small, and leave out bookhive's WebSocket. Each agent once wrote a scratch file against its instructions, one of them empty and the other with tool output. Neither read the source or the captures.
 
 **For step 4:** a card on the review board has to show who sent a request and what the answer was taken to mean, because these are what the checks cannot judge.

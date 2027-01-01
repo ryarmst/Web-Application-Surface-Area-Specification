@@ -1,7 +1,7 @@
 // ingest_capture and map_traffic (notes/l3-design.md; ADR 0031): a model decides what captured requests mean, and code
 // applies each decision to every stored exchange and checks the result.
 import { Graph, classifyResult, criteriaMatch, graphqlError, isSoapFault, lintGraph, nameOf, scopeFromExchange, typeOfId, type Exchange, type HarEntry, type Interaction, type Interface, type LintFinding, type WasmsDocument } from "@wasms/core";
-import { ImportError, planDecisions, type Decision, type ImportReport, type MappingPlan, type Reading } from "@wasms/import";
+import { ImportError, describeCredential, planDecisions, type Decision, type ImportReport, type MappingPlan, type Reading } from "@wasms/import";
 import { describeMapping } from "@wasms/materialize";
 import { MODEL_NAMED_STATE, StoreError, type ApplyOptions, type ApplyResult, type HeldFact } from "@wasms/store";
 import { readFrom } from "./captures.js";
@@ -18,6 +18,7 @@ function openPoints(graph: Graph, exchanges: Iterable<Exchange>, placed: Readonl
   const out: string[] = [];
   for (const s of report.sessions.slice(0, 20)) out.push(`Session ${s.session} (${oneLine(s.carriedBy, 80)}, ${count(s.requests, "request")}, such as ${short(s.exchange)}) belongs to no State. Decide with session.`);
   if (report.sessions.length > 20) out.push(`${report.sessions.length - 20} more sessions belong to no State.`);
+  for (const c of report.credentials.slice(0, 10)) out.push(`${describeCredential({ ...c, name: oneLine(c.name, 80) }, short(c.exchange))} If each user has a value of their own, it carries the session: Decide with session. Leave it when it names the client application.`);
   const unclear = new Map<string, string[]>();
   for (const e of exchanges) {
     const at = placed.get(e.hash);
@@ -80,7 +81,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
   const app = await source.load(args.app);
   if (!app) return out.join("\n");
   const stored = await readExchanges(source, args.app, [...placed.keys()]);
-  if (placed.size) out.push("Exchanges by Interaction, with samples for get_evidence:", ...groups(app.graph, stored, placed, 60));
+  if (placed.size) out.push("Exchanges by Interaction, with samples for get_evidence (list_exchanges has them all):", ...groups(app.graph, stored, placed, 60));
   const open = openPoints(app.graph, stored.values(), placed, report);
   if (open.length) out.push("Open points:", ...open.map((o) => `- ${o}`));
   if (report.notes.length) out.push("Notes:", ...report.notes.slice(0, 15).map((n) => `- ${oneLine(n, 400)}`));
@@ -88,7 +89,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
   return capped(out.join("\n"), "");
 }
 
-async function readExchanges(source: ModelSource, slug: string, hashes: string[]): Promise<Map<string, Exchange>> {
+export async function readExchanges(source: ModelSource, slug: string, hashes: string[]): Promise<Map<string, Exchange>> {
   const out = new Map<string, Exchange>();
   for (let i = 0; i < hashes.length; i += 64) for (const e of await Promise.all(hashes.slice(i, i + 64).map((h) => source.exchange(slug, h)))) if (e) out.set(e.hash, e);
   return out;
@@ -97,7 +98,7 @@ async function readExchanges(source: ModelSource, slug: string, hashes: string[]
 /** What a client sends: as Decision, but `on` can also be a name. */
 export type DecisionRequest = Decision;
 
-const merged = (documents: WasmsDocument[], plan: MappingPlan): WasmsDocument[] => {
+export const merged = (documents: WasmsDocument[], plan: Pick<MappingPlan, "documents" | "deleted">): WasmsDocument[] => {
   const changed = new Set([...plan.documents.map((d) => d.id), ...plan.deleted]);
   return [...documents.filter((d) => !changed.has(d.id)), ...plan.documents];
 };

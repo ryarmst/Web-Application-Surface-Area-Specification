@@ -3,6 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { CUSTOM_PROTOCOL, PROTOCOLS, SCHEMA_BASE, WASMS_VERSION, schemas, type Disposition, type JsonValue } from "@wasms/core";
 import * as z from "zod/v4";
+import { listExchanges } from "./exchanges.js";
 import { ingestCapture, mapTraffic, type DecisionRequest } from "./mapping.js";
 import { CREATABLE, proposeChanges } from "./propose.js";
 import type { ModelSource } from "./source.js";
@@ -158,6 +159,26 @@ export function createServer(source: ModelSource): McpServer {
       annotations,
     },
     async ({ app: slug, ...args }) => answer(await getEvidence(source, await openApp(source, slug, [args.observation]), args)),
+  );
+
+  server.registerTool(
+    "list_exchanges",
+    {
+      title: "List exchanges",
+      description: "Every stored request and response, one line each: its full hash, the result, the State that sent it, its Interaction and the values it sent. An Observation links only the first and the latest of its exchanges, so look here for the others, such as a user's request for what belongs to somebody else. All filters given must match.",
+      inputSchema: z.object({
+        app,
+        interaction: z.string().optional().describe("Only of this Interaction (id, slug or name)."),
+        state: z.string().optional().describe("Only sent by this State."),
+        disposition: z.enum(DISPOSITIONS).optional().describe("Only with this result."),
+        status: z.number().int().min(0).max(999).optional().describe("Only with this HTTP status; 0 for no response."),
+        text: z.string().min(1).max(500).optional().describe("Only with this text in the URL or a body, such as the id of somebody's record."),
+        limit: limit(50),
+        offset,
+      }),
+      annotations,
+    },
+    async ({ app: slug, ...args }) => answer(await listExchanges(source, await openApp(source, slug, [args.interaction, args.state]), args)),
   );
 
   server.registerTool(

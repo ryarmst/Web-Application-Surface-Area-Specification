@@ -156,7 +156,7 @@ Every Observation summarizes the authorization/behavioral outcome with one `disp
 | `unauthenticated` | Refused because no valid session was presented: none was sent, or it expired or was revoked. Typically `401`, or a redirect to login. |
 | `denied` | Refused for authorization reasons although the session was valid, regardless of HTTP status (e.g., a `404` hiding another user's record is `denied`). |
 | `not-found` | Target genuinely does not exist. |
-| `invalid` | Rejected as malformed or invalid input (e.g., `400` / `422`). |
+| `invalid` | Rejected as malformed or invalid input (e.g., `400`, `415` or `422`). |
 | `error` | Server error (`5xx` or unhandled fault). |
 | `rate-limited` | Throttled by a Control; set `controlRef`. |
 | `redirected` | Redirected elsewhere (e.g., `302` to login or OAuth callback). |

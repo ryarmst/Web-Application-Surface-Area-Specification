@@ -113,7 +113,7 @@ function line(graph: Graph, id: string): string {
   return `${id}  ${type}  ${oneLine(nameOf(graph, id))}${about ? `  | ${about}` : ""}${review ? `  | ${review.state}${review.note ? `: ${oneLine(review.note, 300)}` : ""}` : ""}`;
 }
 
-const pageNote = (shown: number, offset: number, total: number) =>
+export const pageNote = (shown: number, offset: number, total: number) =>
   offset + shown < total ? `\n${total - offset - shown} more; continue with offset ${offset + shown}.` : "";
 
 // ----- list_apps, overview -----
@@ -796,6 +796,7 @@ export async function getEvidence(source: ModelSource, app: LoadedApp, args: { e
   }
   const ex = await source.exchange(app.slug, hash!);
   if (!ex) throw new QueryError(`${hash} is not stored for ${app.slug}. An observation or a finding names the evidence it has.`);
+  out.push(`Exchange ${ex.hash}`);
   // Cut before it is wrapped, so that the closing marker is always there.
   const text = exchangeText(ex, Math.min(args.maxBody ?? 4000, MAX_BODY));
   const room = MAX_ANSWER - 4000;

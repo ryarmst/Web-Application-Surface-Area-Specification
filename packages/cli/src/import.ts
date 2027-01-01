@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 import {
   ImportError,
+  describeCredential,
   importIntoFolder,
   importIntoStore,
   importOpenApiIntoFolder,
@@ -57,6 +58,7 @@ function printReport(report: ImportReport, log: (s: string) => void): void {
   log(`observations: ${report.observations.created} created, ${report.observations.updated} given new evidence, ${report.observations.unchanged} unchanged`);
   log(`requests by state: ${list(report.byState)}`);
   if (report.unattributed) log(`${plural(report.unattributed, "request")} carried a session no State is known for; see the Unattributed State`);
+  for (const c of report.credentials) log(`${describeCredential(c, c.exchange.slice(7, 19))} If it says who sends them, add an Auth Scheme with it as the session identifier and import again`);
   for (const note of report.notes) log(`note: ${note}`);
   if (report.mapping.exchanges) for (const line of describeMapping(report.mapping, 10)) log(line);
 }

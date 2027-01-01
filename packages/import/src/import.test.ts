@@ -233,6 +233,30 @@ describe("planImport edge cases", () => {
     expect(plan.report.byState).toEqual({ carol: 1, Anonymous: 1 });
     expect(plan.documents.find((d) => d.id.startsWith("auth_"))).toMatchObject({ type: "basic" });
   });
+
+  it("names what may say who sends the requests that it counts as Anonymous", async () => {
+    const entry = (path: string, headers: Record<string, string> = {}): HarEntry => ({
+      startedDateTime: "2026-12-20T10:00:00.000Z",
+      request: { method: "GET", url: `https://key.test${path}`, headers: Object.entries(headers).map(([name, value]) => ({ name, value })) },
+      response: { status: 200, headers: [{ name: "Content-Type", value: "application/json" }], content: { mimeType: "application/json", text: "{}" } },
+    });
+    const plan = await planImport([], [
+      entry("/a", { "X-LL-Key": "K-1", "Idempotency-Key": "1" }),
+      entry("/b", { "x-ll-key": "K-2", "X-CSRF-Token": "t" }),
+      entry("/c", { "X-LL-Key": "K-1", "Sec-WebSocket-Key": "s" }),
+      entry("/d?api_key=q"),
+      entry("/e", { Authorization: "Token abc" }),
+      entry("/f?key=name"),
+    ], { format: "har" });
+    expect(plan.report.byState).toEqual({ Anonymous: 6 });
+    expect(plan.report.credentials).toEqual([
+      { in: "header", name: "X-LL-Key", requests: 3, values: 2, exchange: expect.stringMatching(/^sha256:/) },
+      { in: "query", name: "api_key", requests: 1, values: 1, exchange: expect.stringMatching(/^sha256:/) },
+      { in: "header", name: "Authorization", requests: 1, values: 1, exchange: expect.stringMatching(/^sha256:/) },
+    ]);
+    // The recording says whose they are.
+    expect((await planImport([], [entry("/a", { "X-LL-Key": "K-1" })], { format: "har", states: ["Bob"] })).report.credentials).toEqual([]);
+  });
 });
 
 describe("applying an import", () => {

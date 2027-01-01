@@ -7,7 +7,7 @@ An **Auth Scheme** describes *how* an application authenticates callers and *whe
 | Property | Purpose |
 | --- | --- |
 | `type` | Required. Term from [`registry/auth-scheme-types.json`](../registry/auth-scheme-types.json): `session-cookie`, `bearer-token`, `oauth2`, `oidc`, `api-key`, `basic`, `digest`, `saml`, `ntlm`, `mtls`, `ws-security`. |
-| `sessionIdentifiers` | Where the actor-identifying token or cookie appears on the wire: `{ location: header \| cookie \| query \| body, name, valuePrefix?, valuePattern?, rotation?, cookie? }`. `cookie` holds the attributes that decide when browsers send a cookie: `sameSite`, `secure`, `httpOnly`, `domain`, `path`. |
+| `sessionIdentifiers` | Where the actor-identifying token or cookie appears on the wire: `{ location: header \| cookie \| query \| body, name, valuePrefix?, valuePattern?, rotation?, cookie? }`. A `body` location includes SOAP headers, where `name` is an element such as `wsse:Username`. `cookie` holds the attributes that decide when browsers send a cookie: `sameSite`, `secure`, `httpOnly`, `domain`, `path`. |
 | `companionTokens` | Values that travel with the session and must be copied from a response into later requests, such as anti-CSRF tokens (below). |
 | `csrf` | How the application tells its own requests from forged ones: what it relies on, what a request without it gets, and which Interactions are exempt ([below](#csrf-defences-csrf)). |
 | `loginWorkflowRef` | Optional link to the standard login Workflow for this scheme. |
