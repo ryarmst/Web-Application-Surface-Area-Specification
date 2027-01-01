@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | M6 phase L3, step 3: two language models mapped bookhive and ledgerline from captures alone. All but four exchanges pass, and the results and limits are in [m6-plan.md](m6-plan.md#trial-of-l3-mapping). | (this commit) |
 | 2027-01-01 | The importer stores GraphQL batches without modelling them. One batch became an Interaction that fitted every operation, so the mapping checks failed for all of them. | (this commit) |
 | 2027-01-01 | `wasms store revert` counts as a person's edit, so a language model's next change to what it restored waits (ADR 0030 amended). | (this commit) |
 | 2027-01-01 | `wasms verify` no longer accepts an imported exchange as proof when only a language model said who sent it or what its answer means (ADR 0031 amended). | (this commit) |

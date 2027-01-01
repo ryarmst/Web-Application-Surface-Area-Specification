@@ -1,6 +1,6 @@
 # L3 design: mapping traffic
 
-Status: accepted by Ryan (2026-12-31). Steps 1 and 2 of the [build order](#build-order) are built. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
+Status: accepted by Ryan (2026-12-31). Steps 1 and 2 of the [build order](#build-order) are built, and step 3, the [trial](m6-plan.md#trial-of-l3-mapping), is done. It fills in the L3 phase of [m6-plan.md](m6-plan.md#mapping-traffic-the-model-decides-code-applies-and-checks), which holds the reasons for the approach.
 
 **Goal.** Given only the bookhive (GraphQL) and ledgerline (SOAP) captures, an agent maps both with no generator script, and every exchange passes the four error checks.
 
@@ -188,4 +188,4 @@ Building step 2 changed these details:
 
 ## Needed from Ryan
 
-For step 3: the bookhive and ledgerline captures (`~/projects/wasms-experiments/`), as HAR or Burp XML ([issue 17](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/17)).
+Nothing for step 3: its captures were recorded from the two applications ([issue 17](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/17)).
