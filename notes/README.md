@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| M6 phase L3, step 3: results of the trial | `claude/l3-trial` | Claude | In review |
+| Mapping, after the [trial](m6-plan.md#trial-of-l3-mapping): what refusals and partial answers mean, SOAP users and API keys, and a list of exchanges for agents | `claude/result-defaults`, `claude/soap-users`, `claude/list-exchanges` | Claude | In progress |
 
 ## Files
 

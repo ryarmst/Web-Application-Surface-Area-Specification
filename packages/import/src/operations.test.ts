@@ -154,6 +154,15 @@ describe("a GraphQL capture", () => {
     }
   });
 
+  it("reads an answer that withholds a field as partial, and tells it from one that does not", async () => {
+    const query = { operationName: "Book", query: "query Book($id: ID!) { book(id: $id) { title notes } }" };
+    const full = gql({ ...query, variables: { id: "7" } }, { data: { book: { title: "Dune", notes: "Signed" } } });
+    const withheld = gql({ ...query, variables: { id: "8" } }, { data: { book: { title: "Emma", notes: null } }, errors: [{ message: "no", path: ["book", "notes"], extensions: { code: "FORBIDDEN" } }] });
+    const plan = await importHar([full, withheld]);
+    expect(results(named(plan.documents, "query Book"))).toEqual(["Anonymous, 200 allowed", "Anonymous, 200 partial partial"]);
+    expect(problems(plan.report.mapping)).toEqual([]);
+  });
+
   it("leaves a search parameter called query alone", async () => {
     const plan = await importHar([entry("GET", "https://books.test/api/search?query=dune", undefined, undefined, { body: "[]" }), entry("POST", "https://books.test/api/search", '{"query":"dune"}', "application/json", { body: "[]" })]);
     expect(interactions(plan.documents).map((i) => i.protocol)).toEqual(["rest", "rest"]);
@@ -183,6 +192,17 @@ describe("a SOAP capture", () => {
     ]);
     expect(post.observations![0]!.inputs).toContainEqual({ parameter: "line", literal: [{ "@currency": "EUR", account: "100", amount: "5" }] });
     expect(JSON.stringify(plan.documents)).not.toContain("secret1");
+  });
+
+  it("tells a refused token from other Faults", async () => {
+    const answer = (code: string) => {
+      const e = soap("GetEntry", "<id>7</id>", { fault: true, status: 500, header: security });
+      e.response!.content!.text = e.response!.content!.text!.replace("S:Client", code);
+      return e;
+    };
+    const plan = await importHar([answer("wsse:FailedAuthentication"), answer("wsse:MessageExpired"), answer("S:Client")]);
+    expect(named(plan.documents, "GetEntry").observations!.map((o) => o.disposition)).toEqual(["unauthenticated", "error"]);
+    expect(problems(plan.report.mapping)).toEqual([]);
   });
 
   it("sees a Fault that comes with status 200, and is explained in full", async () => {

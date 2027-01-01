@@ -38,7 +38,9 @@ The command prints what it read and changed, including how many requests went to
 - A GraphQL request (POST with JSON, or GET) goes to a `graphql` Interface, with one Interaction per operation. Its variables and the values written into its document become parameters. A request with only a persisted hash belongs to the operation whose document came with that hash, in this capture or an earlier one, and counts as a query when there is none.
 - A SOAP 1.1 or 1.2 request goes to a `soap` Interface, with one Interaction per operation. Its body and header elements and their attributes become parameters. An element that occurs more than once becomes one repeatable parameter.
 - A JSON-RPC 2.0 call is a `rest` Interaction with a `discriminator` on `/method`.
-- A GraphQL error with the code `FORBIDDEN` is `denied`, `UNAUTHENTICATED` is `unauthenticated`, and errors about the input are `invalid`. Other GraphQL errors without data, and SOAP Faults, are `error`. The proposed signature includes what tells the result apart.
+- A GraphQL error with the code `FORBIDDEN` is `denied`, `UNAUTHENTICATED` is `unauthenticated`, and errors about the input are `invalid`. Other GraphQL errors without data are `error`, and an answer with both errors and data is `partial`.
+- A SOAP Fault with a code that WS-Security defines, such as `wsse:FailedAuthentication`, is `unauthenticated`. Other Faults are `error`, unless the status says more.
+- The proposed signature includes what tells the result apart.
 
 Earlier versions put all operations at one address into one `rest` Interaction. An import that has all the requests it was made from replaces it, unless somebody has worked on it or something refers to it. Then it stays, and the report says so.
 
@@ -146,6 +148,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 - GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions.
 - When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
 - Users who sign in with WS-Security in the SOAP header are not told apart. Their requests count as Anonymous.
+- A status from 400 up that says neither who was refused nor what was wrong with the request, such as 409, is `other`.
 - A disposition from a status code cannot tell an authorization denial from a missing record: a 404 for another user's object is recorded as `not-found`. Correct it, or add `defaultSignatures` to the Interface before importing.
 - No Roles, Workflows or Entities are created. A sign-in is recognised but not turned into a login Workflow, so States with a Principal are reported by `WASMS-L203` at the `scan-ready` level.
 - Interactions get no description, so each new one is reported by `WASMS-L101` at the `mapped` level until a person describes it.
