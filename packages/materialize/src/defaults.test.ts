@@ -1,7 +1,7 @@
 // Requests built from parameter defaults, without an Observation (ADR 0033).
 import { Graph, type WasmsDocument } from "@wasms/core";
 import { describe, expect, it } from "vitest";
-import { materialize, materializeInteraction, toRawRequest } from "./index.js";
+import { materialize, materializeInteraction, NOT_MATERIALISED, toRawRequest } from "./index.js";
 
 const ref = (type: string, n = 1) => `${type}_01KC000000000000000000000${n}`;
 const schema = (name: string) => `https://wasms.dev/schemas/0.6/core/${name}.json`;
@@ -89,7 +89,9 @@ describe("what is never built (ADR 0036)", () => {
     const t = materializeInteraction(g, interaction, { stateId: ref("st") });
     expect(t.diagnostics.map((d) => d.code)).toEqual(["outbound"]);
     expect(t.slots).toEqual([]);
-    expect(t.request).toEqual({ method: "GET", url: "https://p.test", headers: [] });
+    // The stand-in doesn't carry the Application's address, so a caller that ignores the diagnostic sends nothing to it.
+    expect(t.sendable).toBe(false);
+    expect(t.request).toEqual({ method: "GET", url: NOT_MATERIALISED, headers: [] });
   });
 
   it("is GraphQL over WebSocket, by the Interface or by the operation", () => {

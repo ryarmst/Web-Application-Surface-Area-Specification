@@ -155,6 +155,9 @@ export interface Diagnostic {
   target?: string;
 }
 
+/** The address of a request that couldn't be built. It isn't an HTTP address, so sending it fails. */
+export const NOT_MATERIALISED = "about:invalid#not-materialised";
+
 export interface RequestTemplate {
   format: typeof TEMPLATE_FORMAT;
   source: {
@@ -170,6 +173,11 @@ export interface RequestTemplate {
     protocol: string;
     safety?: string;
   };
+  /**
+   * False when there is no request to send: the Interaction is outbound, or its protocol or transport isn't materialised.
+   * `request` is then a stand-in with the address NOT_MATERIALISED, which no client can send. A diagnostic says why.
+   */
+  sendable: boolean;
   request: {
     method: string;
     url: string;
@@ -846,7 +854,8 @@ export function materializeInteraction(graph: Graph, interaction: Interaction, o
   let request: RequestTemplate["request"];
   const rep = interaction.representation;
   const transport = transportOf(interaction, iface);
-  const none = (): RequestTemplate["request"] => ({ method: "GET", url: targetScope?.baseUrl ?? "${baseUrl}", headers: [] });
+  // A stand-in must never reach the Application, so it doesn't carry the Target Scope's address.
+  const none = (): RequestTemplate["request"] => ({ method: "GET", url: NOT_MATERIALISED, headers: [] });
   // The Application sends an outbound request. No tool does, so there is nothing to build.
   if (isOutbound(interaction)) {
     diagnostics.push({ code: "outbound", message: `${interaction.name} is a request that the Application sends (direction: outbound). It is not materialised.`, target: interaction.id });
@@ -911,6 +920,7 @@ export function materializeInteraction(graph: Graph, interaction: Interaction, o
       protocol: interaction.protocol,
       ...(interaction.safety ? { safety: interaction.safety } : {}),
     },
+    sendable: request.url !== NOT_MATERIALISED,
     request,
     slots: ctx.slots,
     ...(session ? { session } : {}),

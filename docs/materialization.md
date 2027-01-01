@@ -199,6 +199,8 @@ With an `observationId` the defaults are not used. A parameter that the Observat
 | `no-default` | No Observation was given, and a required parameter has no `default`. |
 | `discriminator-not-applied`, `graphql-argument-not-applied`, `persisted-query-without-hash`, `unknown-xml-prefix`, `depth-limit` | The request was built, with the limit the message describes. |
 
+For `unsupported-protocol`, `unsupported-transport` and `outbound` there is no request. The template then has `sendable: false`, and its `request.url` is `about:invalid#not-materialised`, which no client can send. A tool must not send a template whose `sendable` is false.
+
 ---
 
 ## What Is Not Here

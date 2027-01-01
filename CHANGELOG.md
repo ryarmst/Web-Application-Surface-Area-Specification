@@ -7,6 +7,7 @@ WASMS stays at 0.x, and may break compatibility, until 1.0, which marks the firs
 A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5.md](docs/migration-0.5.md)). The reasons for each change are recorded in [docs/decisions/](docs/decisions/).
 
 ### Structure
+- `@wasms/materialize`: a template has `sendable`. When no request can be built (an outbound Interaction, a protocol or transport without a renderer), it is false and the stand-in request has the address `about:invalid#not-materialised` in place of the Target Scope's base address, so a tool that ignores the diagnostic sends nothing to the application.
 - Identifiers are type-prefixed ULIDs (`int_01J…`, `shp_01J…`). Hierarchical `acme:store:…` ids and slugs are no longer accepted as references.
 - References point from child to parent only (`applicationRef`, `interfaceRef`). Applications no longer list their contents, and Data Model documents are gone.
 - Every document carries a versioned `$schema` URL (`https://wasms.dev/schemas/0.6/<path>`).
