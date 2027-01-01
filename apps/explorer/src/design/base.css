@@ -925,6 +925,16 @@ kbd {
   justify-content: flex-end;
 }
 
+.head-label {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.head-label .truncate-text {
+  white-space: pre;
+}
+
 .truncate-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1133,6 +1143,10 @@ kbd {
 
 .matrix button.cell:hover {
   border-color: var(--line-strong);
+}
+
+.matrix button.cell[aria-pressed="true"] {
+  border-color: var(--accent);
 }
 
 /* segmented control */
@@ -4258,4 +4272,19 @@ strong.fail {
 /* A value source stacks its fields, so the Entity search keeps its own height there. */
 .value-source > .ref-search {
   flex: none;
+}
+
+/* A view or pane that raised an error */
+
+.crash {
+  padding: var(--sp-4);
+}
+
+.crash pre {
+  overflow: auto;
+  max-height: 40vh;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
 }

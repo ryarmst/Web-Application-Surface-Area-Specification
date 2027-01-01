@@ -217,7 +217,7 @@ describe("wasms serve --store", () => {
   });
 
   it("keeps explorer settings in the store", async () => {
-    expect((await call("/api/settings/explorer-layout")).status).toBe(404);
+    expect((await call("/api/settings/explorer-layout")).status).toBe(204);
     expect((await call("/api/settings/explorer-layout", { method: "PUT", body: { theme: "dark" } })).status).toBe(204);
     expect((await call("/api/settings/explorer-layout")).json()).toEqual({ theme: "dark" });
     const other = await SqliteStore.open(storeDir);

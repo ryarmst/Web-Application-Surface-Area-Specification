@@ -555,7 +555,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
     }
     if (!signedIn) throw new HttpError(401, "This browser is not signed in to wasms serve (was it restarted?). Open the address it printed.");
 
-    // /api/settings/<name>: explorer layouts and pane settings (plan D8), outside the model.
+    // /api/settings/<name>: explorer layouts and pane settings (plan D8), outside the model. One that is not set is no error: 204.
     if (parts[0] === "settings" && parts.length === 2) {
       const name = parts[1]!;
       if (!SETTING.test(name)) throw new HttpError(400, "Invalid setting name.");
@@ -563,7 +563,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       if (!folders && stored) {
         if (method === "GET") {
           const value = await stored.getSetting(name);
-          return value === undefined ? send(res, 404, { error: "Not set." }) : send(res, 200, value);
+          return value === undefined ? send(res, 204) : send(res, 200, value);
         }
         if (method === "PUT") {
           const body = await readBody(req);
@@ -577,7 +577,7 @@ export async function startServer(options: ServeOptions): Promise<RunningServer>
       const file = join(folder, `${name}.json`);
       if (method === "GET") {
         const text = await readFile(file, "utf8").catch(() => undefined);
-        if (text === undefined) return send(res, 404, { error: "Not set." });
+        if (text === undefined) return send(res, 204);
         try {
           return send(res, 200, JSON.parse(text) as unknown);
         } catch {

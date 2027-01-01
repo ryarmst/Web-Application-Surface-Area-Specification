@@ -94,6 +94,27 @@ test("the Applications page manages the workspace folders", async () => {
   await expect.poll(() => readFile(edited, "utf8").catch(() => "")).toBe(join(root, "simple-spa"));
 });
 
+test("Ctrl+S in a table cell saves what is typed there, and loading logs no error", async () => {
+  const errors: string[] = [];
+  const watch = (m: { type(): string; text(): string }) => void (m.type() === "error" && errors.push(m.text()));
+  page.on("console", watch);
+  await page.goto(`http://127.0.0.1:${server.port}/#/app/simple-spa/surface`);
+  await page.reload();
+  const original = await readFile(loginFile(), "utf8");
+  const cell = page.getByRole("row", { name: /auth\/login/ }).getByText("Log in", { exact: true });
+  await cell.dblclick();
+  await page.getByLabel("Edit Name").fill("Sign in");
+  await page.keyboard.press("Control+s");
+  await expect(page.locator(".statusbar")).toContainText("Saved 1 document");
+  expect(JSON.parse(await readFile(loginFile(), "utf8"))).toMatchObject({ name: "Sign in" });
+  await page.keyboard.press("Control+s");
+  await expect(page.locator(".statusbar")).toContainText("Everything is saved");
+  page.off("console", watch);
+  expect(errors).toEqual([]);
+  await writeFile(loginFile(), original);
+  await expect(page.getByRole("row", { name: /auth\/login/ })).toContainText("Log in");
+});
+
 test("an edit saves to the file on disk", async () => {
   await page.goto(`http://127.0.0.1:${server.port}/#/app/simple-spa/surface`);
   await page.getByRole("row", { name: /auth\/login/ }).click();

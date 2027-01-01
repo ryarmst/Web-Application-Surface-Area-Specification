@@ -188,7 +188,7 @@ export function DataGrid<R extends Row>(props: DataGridProps<R>) {
                 title={c.title ?? c.label}
               >
                 <button className="sort" onClick={() => onQuery({ ...query, sort: nextSort(query.sort, c.id) })}>
-                  <span className="truncate-text">{c.label}</span>
+                  <HeadLabel text={c.label} />
                   {sorted && (sorted.descending ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" />)}
                 </button>
                 <span className="col-resize" role="separator" aria-label={`Resize ${c.label}`} onPointerDown={(e) => startResize(c, e)} />
@@ -264,6 +264,17 @@ interface GridRowProps<R extends Row> {
   handlers: RowHandlers;
 }
 
+/** A column's label. One too long for its column is cut in the middle, so that "Customer A" and "Customer B" stay apart. */
+function HeadLabel({ text }: { text: string }) {
+  const cut = Math.max(Math.ceil(text.length / 2), text.length - 5);
+  return (
+    <span className="head-label">
+      <span className="truncate-text">{text.slice(0, cut)}</span>
+      <span>{text.slice(cut)}</span>
+    </span>
+  );
+}
+
 /** One table row; re-renders only when its row, position, columns, selection or editing change. */
 const GridRow = memo(function GridRow<R extends Row>({ row, index, start, columns, selected, checked, editing, editable, handlers }: GridRowProps<R>) {
   return (
@@ -279,7 +290,7 @@ const GridRow = memo(function GridRow<R extends Row>({ row, index, start, column
     >
       {checked !== undefined && (
         <div role="cell" className="grid-cell check" onClick={(e) => e.stopPropagation()}>
-          <input type="checkbox" aria-label={`Select ${String(columns[0]?.value(row) ?? row.id)}`} checked={checked} onChange={(e) => handlers.check(row.id, e.target.checked)} />
+          <input type="checkbox" aria-label={`Select ${(row.doc as { name?: string }).name ?? row.id}`} checked={checked} onChange={(e) => handlers.check(row.id, e.target.checked)} />
         </div>
       )}
       {columns.map((c) =>

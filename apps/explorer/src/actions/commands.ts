@@ -22,7 +22,7 @@ export { openCapture };
 export async function save(): Promise<void> {
   flushEdits();
   const state = explorerStore().getState();
-  if (!state.unsaved.size) return notify("Nothing to save");
+  if (!state.unsaved.size) return notify("Everything is saved");
   if (await state.save()) return;
   notify(explorerStore().getState().saveError ?? "Could not save");
   if (explorerStore().getState().conflicts.size) openSaveConflicts();
@@ -132,6 +132,7 @@ export function onAuthoringKey(event: KeyboardEvent): void {
   const remote = remoteCommand();
   if (mod && key === "s") {
     event.preventDefault();
+    if (event.repeat) return;
     if (remote) {
       flushEdits();
       remote("save");

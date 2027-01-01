@@ -1,10 +1,11 @@
 // CodeMirror 6 (plan D4), loaded only when a JSON editor opens.
 import { json, jsonParseLinter } from "@codemirror/lang-json";
-import { syntaxTree } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { linter, lintGutter, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec, type Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { tags } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
 
 export interface JsonEditorOptions {
@@ -67,6 +68,14 @@ function rangeOf(doc: Text, node: SyntaxNode): { from: number; to: number } {
   return { from: node.from, to: Math.min(node.to, doc.lineAt(node.from).to) };
 }
 
+// DESIGN.md: colour carries meaning only, so JSON is told apart by shade and weight, which also works in both themes.
+const jsonStyle = HighlightStyle.define([
+  { tag: tags.propertyName, color: "var(--fg-1)", fontWeight: "600" },
+  { tag: tags.string, color: "var(--fg-2)" },
+  { tag: [tags.number, tags.bool, tags.null], color: "var(--fg-1)", fontStyle: "italic" },
+  { tag: [tags.separator, tags.squareBracket, tags.brace], color: "var(--fg-3)" },
+]);
+
 export function createJsonEditor(parent: HTMLElement, options: JsonEditorOptions): { view: EditorView; setText(text: string): void } {
   const schemaLinter = linter(
     (view) => {
@@ -89,6 +98,7 @@ export function createJsonEditor(parent: HTMLElement, options: JsonEditorOptions
     extensions: [
       basicSetup,
       json(),
+      syntaxHighlighting(jsonStyle),
       linter(jsonParseLinter()),
       schemaLinter,
       lintGutter(),

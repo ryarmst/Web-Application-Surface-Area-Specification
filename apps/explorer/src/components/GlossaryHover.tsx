@@ -30,7 +30,8 @@ export function GlossaryHover() {
       if (!el?.dataset.term) return;
       const term = el.dataset.term;
       if (!definitionOf(term)) return;
-      schedule(() => setShown({ term, rect: el.getBoundingClientRect() }), event.type === "focusin" ? 0 : SHOW_AFTER);
+      // The element can be gone by then, when the view changed.
+      schedule(() => el.isConnected && setShown({ term, rect: el.getBoundingClientRect() }), event.type === "focusin" ? 0 : SHOW_AFTER);
     };
     const leave = (event: Event) => {
       // Moving focus into the popover (its link) keeps it open; leaving the popover closes it.

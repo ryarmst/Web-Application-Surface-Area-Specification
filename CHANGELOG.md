@@ -127,6 +127,8 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 - `@wasms/materialize` writes values into the inline arguments of a GraphQL document. The diagnostic `graphql-argument-not-applied` now means that the document has no such argument.
 - `wasms import`: a query or form parameter sent more than once is `repeatable`, `null` values of JSON fields are kept, and the Shape of a list covers all its items, not only the first.
 - Explorer: the **Review** board lists facts that no person has looked at, one card per document with the traffic behind it. Questions from agents, failed mapping checks and uncertain facts come first. A person accepts a card, edits it or sends it back with a comment.
+- Explorer fixes ([The-Orchestrator issue 78](https://github.com/ryarmst/The-Orchestrator/issues/78)): each mark in a matrix cell selects its own Observation; an error in a view or pane stays there; `Ctrl+S` works while typing in a table cell; a second save waits for the first; the graph fits with a margin; State columns with similar names can be told apart; the JSON editor is legible in the dark theme; the Inspector starts as a rail in a narrow window.
+- `wasms serve`: `GET /api/settings/<name>` answers 204, not 404, for a setting that is not set.
 - `@wasms/core` exports `readGraphql`, `readSoap`, `readInputs` and `graphqlDocumentHash`. It now depends on `graphql`.
 
 ## Earlier versions

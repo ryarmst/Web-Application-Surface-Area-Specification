@@ -213,6 +213,72 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
       return { upsert, remove };
     };
 
+    /** The save under way, if any. */
+    let saving: Promise<unknown> | undefined;
+    const save = async (overwrite: boolean): Promise<boolean> => {
+      const { app, baseline, schemaErrors, conflicts } = get();
+      if (!app || !baseline.size) return true;
+      const backend = app.backend;
+      if (backend.readOnly || !backend.saveDocuments || !backend.deleteDocuments) {
+        set({ saveStatus: "error", saveError: `${backend.label} are read-only.` });
+        return false;
+      }
+      // The server backend rejects schema-invalid documents (plan F4); the browser backend keeps to the same rule.
+      const invalid = [...baseline.keys()].filter((id) => schemaErrors.get(id)?.length);
+      if (invalid.length) {
+        set({ saveStatus: "error", saveError: `${invalid.length} changed ${invalid.length === 1 ? "document does" : "documents do"} not match the schema. Fix ${invalid.length === 1 ? "it" : "them"} before saving.` });
+        return false;
+      }
+      const stale = () => {
+        const n = get().conflicts.size;
+        set({ saveStatus: "error", saveError: `${n === 1 ? "A document you edited was" : `${n || "Some"} documents you edited were`} changed by another program. Nothing was saved.` });
+        return false;
+      };
+      if (conflicts.size && !overwrite) return stale();
+      const upsert: WasmsDocument[] = [];
+      const remove: string[] = [];
+      for (const id of baseline.keys()) {
+        const doc = app.graph.get(id) as WasmsDocument | undefined;
+        if (doc) upsert.push(doc);
+        else remove.push(id);
+      }
+      set({ saveStatus: "saving", saveError: undefined });
+      try {
+        if (backend.saveChanges) {
+          // One changeset, described by the edits it holds (newest last).
+          const touched = new Set(baseline.keys());
+          const labels = [...new Set(get().history.undo.filter((e) => [...e.after.keys()].some((id) => touched.has(id))).map((e) => e.label))];
+          const message = labels.length > 4 ? `${labels.slice(-4).join("; ")} and ${labels.length - 4} more` : labels.join("; ");
+          await backend.saveChanges(app.summary.slug, { put: upsert, delete: remove, base: Object.fromEntries(baseline) }, message || undefined);
+        } else {
+          if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
+          if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
+        }
+      } catch (err) {
+        if (err instanceof StaleSaveError) {
+          // Written elsewhere a moment ago, before the server could report it. Reading it finds the conflicts.
+          await get().reloadFromDisk();
+          return stale();
+        }
+        set({ saveStatus: "error", saveError: err instanceof Error ? err.message : String(err) });
+        return false;
+      }
+      // Edits made while saving stay unsaved.
+      const current = get().app!.graph;
+      const next = new Map(get().baseline);
+      for (const d of upsert) if (same(current.get(d.id) as WasmsDocument | undefined, d)) next.delete(d.id);
+      else next.set(d.id, d);
+      for (const id of remove) if (!current.get(id)) next.delete(id);
+      else next.set(id, null);
+      // What was in conflict is now overwritten; a conflict found while saving is not.
+      set({ ...unsavedState(next, [...get().conflicts].filter((id) => !conflicts.has(id))), saveStatus: "idle" });
+      if (backend.history) get().bumpChanges();
+      emit({ kind: "saved", label: "Save", upsert, remove });
+      notify(`Saved ${upsert.length + remove.length} ${upsert.length + remove.length === 1 ? "document" : "documents"}`);
+      void get().refreshApps();
+      return true;
+    };
+
     /** Replaces documents in the graph, tracks what differs from the last save, and re-validates. */
     const apply = (upsert: WasmsDocument[], remove: string[], label = "Change"): EditEntry => {
       const app = get().app!;
@@ -403,68 +469,14 @@ export function createExplorerStore(workspace: Workspace = defaultWorkspace()): 
         notify(`Redid ${entry.label}`);
       },
 
-      async save({ overwrite = false } = {}) {
-        const { app, baseline, schemaErrors, conflicts } = get();
-        if (!app || !baseline.size) return true;
-        const backend = app.backend;
-        if (backend.readOnly || !backend.saveDocuments || !backend.deleteDocuments) {
-          set({ saveStatus: "error", saveError: `${backend.label} are read-only.` });
-          return false;
-        }
-        // The server backend rejects schema-invalid documents (plan F4); the browser backend keeps to the same rule.
-        const invalid = [...baseline.keys()].filter((id) => schemaErrors.get(id)?.length);
-        if (invalid.length) {
-          set({ saveStatus: "error", saveError: `${invalid.length} changed ${invalid.length === 1 ? "document does" : "documents do"} not match the schema. Fix ${invalid.length === 1 ? "it" : "them"} before saving.` });
-          return false;
-        }
-        const stale = () => {
-          const n = get().conflicts.size;
-          set({ saveStatus: "error", saveError: `${n === 1 ? "A document you edited was" : `${n || "Some"} documents you edited were`} changed by another program. Nothing was saved.` });
-          return false;
-        };
-        if (conflicts.size && !overwrite) return stale();
-        const upsert: WasmsDocument[] = [];
-        const remove: string[] = [];
-        for (const id of baseline.keys()) {
-          const doc = app.graph.get(id) as WasmsDocument | undefined;
-          if (doc) upsert.push(doc);
-          else remove.push(id);
-        }
-        set({ saveStatus: "saving", saveError: undefined });
-        try {
-          if (backend.saveChanges) {
-            // One changeset, described by the edits it holds (newest last).
-            const touched = new Set(baseline.keys());
-            const labels = [...new Set(get().history.undo.filter((e) => [...e.after.keys()].some((id) => touched.has(id))).map((e) => e.label))];
-            const message = labels.length > 4 ? `${labels.slice(-4).join("; ")} and ${labels.length - 4} more` : labels.join("; ");
-            await backend.saveChanges(app.summary.slug, { put: upsert, delete: remove, base: Object.fromEntries(baseline) }, message || undefined);
-          } else {
-            if (remove.length) await backend.deleteDocuments(app.summary.slug, remove);
-            if (upsert.length) await backend.saveDocuments(app.summary.slug, upsert);
-          }
-        } catch (err) {
-          if (err instanceof StaleSaveError) {
-            // Written elsewhere a moment ago, before the server could report it. Reading it finds the conflicts.
-            await get().reloadFromDisk();
-            return stale();
-          }
-          set({ saveStatus: "error", saveError: err instanceof Error ? err.message : String(err) });
-          return false;
-        }
-        // Edits made while saving stay unsaved.
-        const current = get().app!.graph;
-        const next = new Map(get().baseline);
-        for (const d of upsert) if (same(current.get(d.id) as WasmsDocument | undefined, d)) next.delete(d.id);
-        else next.set(d.id, d);
-        for (const id of remove) if (!current.get(id)) next.delete(id);
-        else next.set(id, null);
-        // What was in conflict is now overwritten; a conflict found while saving is not.
-        set({ ...unsavedState(next, [...get().conflicts].filter((id) => !conflicts.has(id))), saveStatus: "idle" });
-        if (backend.history) get().bumpChanges();
-        emit({ kind: "saved", label: "Save", upsert, remove });
-        notify(`Saved ${upsert.length + remove.length} ${upsert.length + remove.length === 1 ? "document" : "documents"}`);
-        void get().refreshApps();
-        return true;
+      save({ overwrite = false } = {}) {
+        // One at a time: a second save would send what the first is still writing, and look like another program's change.
+        const next = saving ? saving.then(() => save(overwrite)) : save(overwrite);
+        const done = next.catch(() => {}).finally(() => {
+          if (saving === done) saving = undefined;
+        });
+        saving = done;
+        return next;
       },
 
       keepTheirs() {
