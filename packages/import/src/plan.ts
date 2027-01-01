@@ -23,7 +23,9 @@ import {
   jsonRpcMethod,
   matchesPattern,
   methodOverride,
+  matchPathTemplate,
   newId,
+  normalizePathTemplate,
   normalizeContentType,
   proposeResponseSignature,
   readGraphql,
@@ -209,8 +211,10 @@ interface Item {
   part?: number;
   url: URL;
   exchange: Exchange;
-  /** The request opened a WebSocket, and `url` has http or https in place of ws or wss. */
+  /** The request opened a WebSocket that carried messages, and `url` has http or https in place of ws or wss. */
   socket: boolean;
+  /** The request that opened a WebSocket, or was to open one, counts by itself. */
+  handshake: boolean;
   /** Hashes of the session values the request carried. */
   sessionHashes: string[];
   /** Hashes of the session values the response issued. */
@@ -446,6 +450,18 @@ function placement(entry: HarEntry, url: URL): { baseUrl: string; protocol: Prot
   return { baseUrl, protocol: (method === "GET" || method === "POST") && !dataLike ? "document" : "rest" };
 }
 
+/** Whether the server answered the request for a WebSocket with something else. */
+const refusedSocket = (entry: HarEntry): boolean => (entry.response?.status ?? 0) >= 200;
+/** Where a WebSocket is, whatever ids the path holds. */
+const socketAddress = (url: URL): string => `${url.host} ${normalizePathTemplate(inferPathTemplate(url.pathname).template)}`;
+/** What tells the request for a WebSocket from an ordinary GET at its address. */
+const UPGRADE: Discriminator = { in: "header", nameOrPath: "Upgrade", value: "websocket" };
+/** The request for a WebSocket as the GET that it is, without what a browser writes by itself and the query, which often holds a ticket. */
+const asRequest = (raw: HarEntry, url: URL): HarEntry => ({
+  ...raw,
+  request: { ...raw.request, url: url.origin + url.pathname, queryString: [], headers: [...raw.request.headers.filter((h) => !/^(upgrade|sec-websocket-.*|pragma|cache-control)$/i.test(h.name)), { name: UPGRADE.nameOrPath, value: UPGRADE.value }] },
+});
+
 /** The path of a URL relative to a Target Scope's base URL. */
 function relativePath(url: URL, baseUrl: string): string {
   const basePath = new URL(baseUrl).pathname.replace(/\/$/, "");
@@ -495,9 +511,20 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   const places = new Map<string, Reading>();
   const names = options.states ?? options.stored?.map((e) => e.state);
   const emptySockets = new Set<string>();
+  // Addresses at which a server refused a WebSocket to somebody. Who got one there is of interest too.
+  const refusals = new Set(entries.filter((e) => isSocket(e) && refusedSocket(e) && URL.canParse(e.request.url)).map((e) => socketAddress(new URL(e.request.url))));
+  const refusedAt = (url: URL) => {
+    if (refusals.has(socketAddress(url))) return true;
+    const at = addressOf(graph, url.href);
+    return !!at && graph.interfacesOn(at.scope.id).filter((i) => i.protocol === "rest").flatMap((i) => graph.interactionsOf(i.id)).some((i) => {
+      const rep = i.representation as { path?: string; discriminator?: Discriminator };
+      return canonicalJson(rep.discriminator ?? null) === canonicalJson(UPGRADE) && !!rep.path && !!matchPathTemplate(rep.path, at.path);
+    });
+  };
   for (const { raw, index } of ordered) {
     let url: URL;
-    const socket = isSocket(raw);
+    let socket = isSocket(raw);
+    let handshake = false;
     try {
       url = new URL(socket ? raw.request.url.replace(/^ws/i, "http") : raw.request.url);
     } catch {
@@ -509,8 +536,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       continue;
     }
     if (socket) {
-      // Without a message there is no Interaction to make, whether the server refused the connection or the tool left them out.
-      if (raw.response?.status !== 101 || !hasMessages(raw)) {
+      // The request that opens a WebSocket is a GET. It counts by itself where somebody was refused.
+      handshake = refusedSocket(raw) || (raw.response?.status === 101 && refusedAt(url));
+      socket = raw.response?.status === 101 && hasMessages(raw);
+      if (!socket && !handshake) {
         emptySockets.add(url.pathname);
         report.skipped.other++;
         continue;
@@ -520,7 +549,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       continue;
     }
     const state = names?.[index]?.trim();
-    items.push({ index, raw, url, socket, exchange: options.stored?.[index] ?? (await toExchange(socket ? boundMessages(raw) : raw, { source, ...(state && { state }) })), sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
+    const exchange = options.stored?.[index] ?? (await toExchange(isSocket(raw) ? boundMessages(raw) : raw, { source, ...(state && { state }) }));
+    items.push({ index, raw, url, socket, handshake, exchange, sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
   if (emptySockets.size) report.notes.push(`Skipped the WebSocket at ${[...emptySockets].slice(0, 5).join(", ")}: the capture has no messages of it.`);
@@ -533,8 +563,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const { skip, noFit } = scopeDecisions(scope);
     return [...skip, ...noFit].some((d) => matchesPattern(d, method, path));
   };
-  for (const { exchange, raw, url, socket } of items) {
-    const at = addressOf(graph, socket ? url.href : raw.request.url);
+  for (const { exchange, raw, url } of items) {
+    const at = addressOf(graph, isSocket(raw) ? url.href : raw.request.url);
     if (at && isSetAside(at.scope, raw.request.method, at.path)) setAside.add(exchange.hash);
   }
   items = items.filter((i) => !setAside.has(i.exchange.hash));
@@ -904,7 +934,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
   /** The operations of a batch are placed one by one. Those that cannot be read are left to the mapping checks. */
   const partsOf = (item: Item): Item[] => (item.socket ? undefined : graphqlBatch(item.raw))?.map((raw, part) => ({ ...item, raw, part })).filter((i) => readGraphql(capturedRequest(i.raw))) ?? [item];
-  const placed = items.flatMap(partsOf).map((item) => ({ item, operation: undefined as Operation | undefined, ...placement(item.raw, item.url), ...(item.socket ? { protocol: "websocket" as Protocol } : {}) }));
+  const opening = (item: Item): Item[] => (item.handshake ? [...(item.socket ? [item] : []), { ...item, raw: asRequest(item.raw, item.url), socket: false }] : [item]);
+  const placed = items.flatMap(partsOf).flatMap(opening).map((item) => ({ item, operation: undefined as Operation | undefined, ...placement(item.raw, item.url), ...(item.socket ? { protocol: "websocket" as Protocol } : item.handshake ? { protocol: "rest" as Protocol } : {}) }));
   const existingScopes = graph.targetScopes;
   for (const p of placed) {
     if (existingScopes.some((s) => scopeCovers(s, p.item.url.toString())) || graph.targetScopes.some((s) => s.baseUrl === p.baseUrl)) continue;
@@ -966,9 +997,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   };
   const replaced = new Map<string, string>(); // Interactions that are now part of another
   const folded = new Map<string, string>(); // and Observations
-  // What the answers call by an id is a value wherever it stands in a path. A path is that of one Target Scope, but pages
-  // and the API that names their things are often on different ones, so the ids count for the whole Application.
-  const ids = new Set<string>();
+  // What the answers call the id of a member is a value after /members. A path is that of one Target Scope, but pages and
+  // the API that names their things are often on different ones, so the ids count for the whole Application.
+  const ids: NamedThings["ids"] = new Map();
   const ownPaths = new Map<TargetScope, Set<string>>();
   for (const { item } of placed) {
     const status = item.raw.response?.status ?? 0;
@@ -1066,7 +1097,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     // A form that edits and one that deletes are both sent with POST to one address.
     // So are all calls of a JSON-RPC API.
     const chosen = decidedOperation(scopeDecisions(scope).operations, request, path);
-    const override = chosen ?? methodOverride(request) ?? jsonRpcMethod(request);
+    const override = item.handshake ? UPGRADE : chosen ?? methodOverride(request) ?? jsonRpcMethod(request);
     const representationFor = (template: string, discriminator = override) => ({
       method: request.method,
       path: template,
@@ -1110,14 +1141,14 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         $schema: schemaUrl("core/interaction.json"),
         id: newId("interaction"),
         interfaceRef: iface.id,
-        name: `${request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override ? ` (${override.nameOrPath.replace(/^\//, "")}=${override.value})` : ""}`,
+        name: `${item.handshake ? "Connect to" : request.method} ${(new URL(scope.baseUrl ?? item.url.origin).pathname.replace(/\/$/, "") + scaffold.template).replace(/(.)\/$/, "$1")}${override && !item.handshake ? ` (${override.nameOrPath.replace(/^\//, "")}=${override.value})` : ""}`,
         protocol,
         representation: {
           ...representationFor(scaffold.template),
           ...(scaffold.parameters.length ? { parameters: scaffold.parameters } : {}),
           ...(ok && mime ? { responseContentType: mime } : {}),
         } as Interaction["representation"],
-        safety: safetyForMethod(override?.value ?? request.method),
+        safety: safetyForMethod((!item.handshake && override?.value) || request.method),
         provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8),
       });
       createdInteractions.add(interaction.id);
@@ -1262,8 +1293,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const kept = new Map<Group, Observation>();
     const leaving: Array<{ from: Interaction; o: Observation; hashes: string[] }> = [];
     for (const from of graph.interactions) {
+      // The exchange that opened a WebSocket can be in a group too, but not because of its messages (moveSocketObservations).
+      const grouped = (h: string) => from.protocol !== "websocket" && groupOf.has(h);
       for (const o of from.observations ?? []) {
-        const refs = [...new Set((o.evidence ?? []).map((e) => keyIn(from, o, e.ref)))].filter((h) => groupOf.has(h) || setAside.has(h));
+        const refs = [...new Set((o.evidence ?? []).map((e) => keyIn(from, o, e.ref)))].filter((h) => grouped(h) || setAside.has(h));
         const go = refs.filter((h) => !sameAsBefore(h));
         for (const h of refs) if (!go.includes(h) && groupOf.get(h)!.interaction === from && !kept.has(groupOf.get(h)!)) kept.set(groupOf.get(h)!, o);
         if (!go.length) continue;
@@ -1456,11 +1489,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   if (!options.keepNotFound) {
     const missing = (status: number | undefined) => status === 404 || status === 410;
     // Beginnings of paths that worked, by State. /orders/42/export that is missing says something about the route only when the State can read order 42.
+    // A redirect, mostly to a login page, does not show that.
     const worked = new Set<string>();
     const start = (item: Item, path: string, length: number) => JSON.stringify([item.stateId, item.url.origin, path.replace(/(.)\/$/, "$1").split("/").slice(0, length)]);
     for (const { item } of placed) {
       const status = item.raw.response?.status ?? 0;
-      if (status < 100 || status >= 400) continue;
+      if (status < 100 || (status >= 300 && status !== 304)) continue;
       for (let n = item.url.pathname.split("/").length; n > 1; n--) worked.add(start(item, item.url.pathname, n));
     }
     const aboutRoute = (g: Group) => {
@@ -1468,7 +1502,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       return g.items.every(({ item, path }) => last < 0 || worked.has(start(item, item.url.pathname, item.url.pathname.split("/").length - path.split("/").length + last + 1)));
     };
     const doubtful = new Set([...groups.values()].filter((g) => missing(g.status) && !aboutRoute(g)).map((g) => g.interaction.id));
-    const nothing = [...createdInteractions].map((id) => graph.get(id) as Interaction).filter((i) => i.observations?.length && !doubtful.has(i.id) && i.observations.every((o) => missing(o.response?.status)));
+    // An address is there when any method got another answer. Then a 404 says that the server does not offer this one.
+    // Many servers answer OPTIONS alike for every path, so it does not count.
+    const addressFor = (i: Interaction) => `${(graph.get(i.interfaceRef) as Interface).targetScopeRef} ${normalizePathTemplate((i.representation as { path?: string }).path ?? "")}`;
+    const onlyMissing = (i: Interaction) => !!i.observations?.length && i.observations.every((o) => missing(o.response?.status));
+    const there = new Set(graph.interactions.filter((i) => (i.representation as { method?: string }).method !== "OPTIONS" && !onlyMissing(i)).map(addressFor));
+    const nothing = [...createdInteractions].map((id) => graph.get(id) as Interaction).filter((i) => onlyMissing(i) && !doubtful.has(i.id) && !there.has(addressFor(i)));
     if (nothing.length) {
       const gone = new Set(nothing.map((i) => i.id));
       const kept = new Set([...groups.values()].filter((g) => !gone.has(g.interaction.id)).flatMap((g) => g.items.map((m) => m.item.exchange.hash)));

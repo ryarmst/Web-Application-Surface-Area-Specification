@@ -64,15 +64,15 @@ A `POST` that asks for another method, in a field or query parameter `_method` o
 
 <a id="requests-that-found-nothing"></a>**Requests that found nothing.** Whoever explores an application tries addresses that do not exist. An address whose every request got 404 or 410 makes no Interaction, its exchanges are not stored, and the report lists it. It does count:
 
-- when any State got another answer there, in the same import or in the model. Import the recordings of all States together, or else a 404 is lost that comes before the file in which another State finds the page;
-- when the 404 may be about an id in the path and not about the address, because the same State got no other answer for that id. `/orders/42/invoice` stays when Bob gets 404 for order 42 as well, and is left out when he can read the order.
+- when any State got another answer there, in the same import or in the model, also for another method (`OPTIONS` aside, which many servers answer for every path). `POST /orders` with 404 stays where `GET /orders` works, because it says that the server does not offer it. Import the recordings of all States together, or else a 404 is lost that comes before the file in which another State finds the page;
+- when the 404 may be about an id in the path and not about the address, because the same State got no other answer for that id. `/orders/42/invoice` stays when Bob gets 404 for order 42 as well, and is left out when he can read the order. A redirect, mostly to a login page, does not show that he can.
 
 **Words that name a thing.** `/projects/shop/issues` and `/projects/vault/issues` are one Interaction with the parameter `projectId`, but neither path shows that `shop` is a value. The importer finds out from the pages below:
 
 | | |
 | --- | --- |
 | Two words are values when | They follow the same segment and share at least three names below them, such as `issues` and `wiki`, and at least half of the names of the word that has fewer. If the segment before them is no plural (`admin`, `settings`), five. |
-| A word is a value also when | The answer to its own path has it as an id, as `/t/acme` that answers `{"id": "acme"}`, or it follows a plural and any answer has it as an id, as in `/members/u_marco`. Ids are members such as `id`, `uuid`, `slug`, `sku` or `orderId`, on their own or in `data`. An answer counts for its own path on its Target Scope only, and its ids count for paths on every one. |
+| A word is a value also when | The answer to its own path has it as an id, as `/t/acme` that answers `{"id": "acme"}`, or it follows a plural and some answer has it as the id of such a thing, as in `/members/u_marco`. Ids are members such as `id`, `uuid`, `slug`, `sku` or `orderId`. What an id belongs to is read from its own name (`memberId`), from the member that it is in (`{"members": [{"id": …}]}`) or from the address that answered (`/members`), so a menu that lists `{"id": "billing"}` says nothing about `/accounts/billing`. An answer counts for its own path on its Target Scope only, and its ids count for paths on every one. |
 | Another word joins them when | Half of the names below it are below them too. |
 | Never values | Names that any collection has (`new`, `edit`, `search`), stand-ins (`me`, `current`) and versions (`v2`). They do not count as shared names either. |
 | Each value has | Its own Observation per State, disposition and status, with the word as an Input and in the name. So the model shows that Rita reads one project and is refused another. |
@@ -87,11 +87,12 @@ Not found: words with fewer pages in common (wiki pages, say), words directly be
 
 - There is one Interaction for each kind of message and direction. The kind is the value of a member such as `type`, `event` or `action`, which becomes the `discriminator`. JSON without one is `message`, and other messages are `text` or `binary`. The other members become parameters.
 - An Interaction in the model is the same one when its path, direction and discriminator agree, whatever its `messageName`. One that somebody wrote without a discriminator is the same when its `messageName` is the kind.
-- A message from the client gets an Observation for each State and result. The result is read from the next message of the server: an error (its type says so, or it has `error`, `ok: false` or `success: false`) is `denied`, `not-found`, `invalid` or `error` by its words, and anything else is `allowed`. That is a guess, since nothing ties an answer to a message. Without an answer it is `other`.
+- A message from the client gets an Observation for each State and result. The result is read from the next message of the server: an error (its type says so, or it has `error`, `ok: false` or `success: false`) is `denied`, `not-found`, `invalid` or `error` by its words and codes, and anything else is `allowed`. That is a guess, since nothing ties an answer to a message. Without an answer it is `other`.
 - A message from the server is `allowed` for each State that received it.
 - The evidence is the request that opened the connection, with up to 256 KB of its messages. Its query, which often holds a ticket, is in the evidence only.
 - Of the mapping decisions, `skip`, `no-fit` and `session` apply to WebSockets too.
-- The mapping checks leave WebSockets out. A connection without messages in the capture, or one that the server refused, is skipped, and the report says so.
+- Where a server refused the connection to somebody, the request that opens it is an Interaction of its own, such as `Connect to /ws/admin`: a `GET` on the `rest` Interface, told from an ordinary one by its `Upgrade: websocket` header, with an Observation for each State that was refused or got a connection. Its query and the `Sec-WebSocket-*` headers are in the evidence only. A connection that only got 404 is [left out](#requests-that-found-nothing) like any other request.
+- The mapping checks leave WebSockets out. Another connection without messages in the capture is skipped, and the report says so.
 
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
 

@@ -71,6 +71,32 @@ describe("requests that found nothing", () => {
     const other = await run([["amy", [call("/api/orders/42", 200, {})]], ["bob", [call("/api/orders/42/invoice", 404)]]]);
     expect(names(other.docs)).toEqual(["GET /api/orders/{orderId}", "GET /api/orders/{orderId}/invoice"]);
   });
+
+  it("stay when the thing itself only redirected, which does not show that the State can read it", async () => {
+    const login = call("/orders/42", 302);
+    login.response!.headers.push({ name: "Location", value: "/login" });
+    const { docs } = await run([["nobody", [login, call("/orders/42/invoice", 404)]]]);
+    expect(names(docs)).toEqual(["GET /orders/{orderId}", "GET /orders/{orderId}/invoice"]);
+    // A browser that asks again for what it has gets 304.
+    const cached = await run([["bob", [call("/orders/42", 304), call("/orders/42/invoice", 404)]]]);
+    expect(names(cached.docs)).toEqual(["GET /orders/{orderId}"]);
+  });
+
+  it("stay when another method works at the address, in the same import or an earlier one", async () => {
+    const post = () => call("/api/orders", 404, {}, { method: "POST", body: { a: 1 } });
+    const { plan, docs } = await run([["ada", [call("/api/orders", 200, []), post(), call("/api/orders/42", 200, {}), call("/api/orders/42", 404, {}, { method: "DELETE" })]]]);
+    expect(names(docs)).toEqual(["DELETE /api/orders/{orderId}", "GET /api/orders", "GET /api/orders/{orderId}", "POST /api/orders"]);
+    expect(seen(docs, "POST /api/orders")).toEqual(["ada not-found [1]"]);
+    expect(plan.report.notes.join()).not.toContain("Left out");
+    const first = await run([["ada", [call("/api/orders", 200, [])]]]);
+    expect(names((await run([["ada", [post()]]], first.docs)).docs)).toEqual(["GET /api/orders", "POST /api/orders"]);
+  });
+
+  it("do not stay because of OPTIONS, which many servers answer for any path, nor because of another 404", async () => {
+    const options = call("/api/guess", 204, "", { method: "OPTIONS" });
+    const { docs } = await run([["ada", [options, call("/api/guess", 404), call("/api/other", 404), call("/api/other", 404, {}, { method: "POST" })]]]);
+    expect(names(docs)).toEqual(["OPTIONS /api/guess"]);
+  });
 });
 
 describe("somebody who found nothing", () => {
@@ -106,6 +132,31 @@ describe("ids that look like words", () => {
   it("are no ids because an answer names something alike elsewhere", async () => {
     const { docs } = await run([["olivia", [call("/api/tabs", 200, [{ id: "billing" }, { id: "me" }]), call("/api/account/billing", 200, {}), call("/api/users/me", 200, { id: "me" })]]]);
     expect(names(docs)).toEqual(["GET /api/account/billing", "GET /api/tabs", "GET /api/users/me"]);
+  });
+
+  it("count only for the kind of thing that the answer names", async () => {
+    const paths = () => [call("/api/accounts/overview", 200, {}), call("/api/accounts/billing", 200, {}), call("/api/accounts/billing", 200, {}, { method: "POST", body: {} }), call("/api/accounts/17", 200, { id: 17, tabs: [{ id: "billing" }], plan: { id: "overview" } })];
+    const { docs } = await run([["olivia", [call("/api/nav", 200, { items: [{ id: "overview" }, { id: "billing" }] }), ...paths()]]]);
+    expect(names(docs)).toEqual(["GET /api/accounts/billing", "GET /api/accounts/overview", "GET /api/accounts/{accountId}", "GET /api/nav", "POST /api/accounts/billing"]);
+    // The id of the request is not that of the report.
+    const report = await run([["olivia", [call("/api/reports/summary", 200, { requestId: "summary" }), call("/api/reports", 200, { requestId: "summary", items: [] })]]]);
+    expect(names(report.docs)).toEqual(["GET /api/reports", "GET /api/reports/summary"]);
+  });
+
+  it.each([
+    ["a list of them", "/api/members", [{ id: "marco" }]],
+    ["a list under another name", "/api/members", { total: 1, users: [{ id: "marco" }] }],
+    ["a search", "/api/members/search", { data: { edges: [{ node: { slug: "marco" } }] } }],
+    ["a file", "/api/members.json", [{ handle: "marco" }]],
+    ["the list in an answer about something else", "/api/dashboard", { members: [{ id: "marco", tasks: [{ id: "t" }] }] }],
+    ["one of them in an answer about something else", "/api/tasks", [{ id: 1, member: { id: "marco" } }]],
+    ["a reference to it", "/api/tasks", [{ id: 1, memberId: "marco" }]],
+    ["the thing by another id", "/api/members/42", { id: 42, slug: "marco" }],
+    ["the thing itself, on another Target Scope", "/api/members/marco", { id: "marco" }],
+    ["a stand-in for it", "/api/members/me", { data: { id: "marco" } }],
+  ])("are known from %s", async (_, path, answer) => {
+    const { docs } = await run([["olivia", [call(path, 200, answer), call("/members/marco", 200, "<p>", { type: "text/html" })]]]);
+    expect(names(docs)).toContain("GET /members/{memberId}");
   });
 
   it("count for a path only on the Target Scope that answered", async () => {
@@ -285,8 +336,97 @@ describe("WebSocket messages", () => {
     expect(seen(docs, "Send move at /live")).toEqual(["amy other [1]"]);
   });
 
+  it("are read for what they say went wrong, by whole words and codes", async () => {
+    const replies: Array<[object, string]> = [
+      [{ type: "error", message: "no such message 1403" }, "error"],
+      [{ type: "error", orderId: "404", amount: 400 }, "error"],
+      [{ type: "error", message: "could not invalidate the cache" }, "error"],
+      [{ type: "error", code: 403 }, "denied"],
+      [{ type: "error", error: { status: "404" } }, "not-found"],
+      [{ type: "authError", reason: "403: not yours" }, "denied"],
+      [{ type: "login_failed" }, "error"],
+      [{ type: "LOGIN.FAILURE", code: 422 }, "invalid"],
+      [{ type: "invalidate", keys: ["a"] }, "allowed"],
+      [{ type: "failover" }, "allowed"],
+      [{ type: "fail-over", to: "b" }, "allowed"],
+    ];
+    const { docs } = await run([["amy", [socket("/ws", replies.flatMap(([reply], n) => [send({ type: `m${n}` }), got(reply)]))]]]);
+    expect(replies.map((_, n) => named(docs, `Send m${n} at /ws`).observations![0]!.disposition)).toEqual(replies.map(([, disposition]) => disposition));
+  });
+
+  describe("that a State is refused", () => {
+    const list = () => [send({ type: "list" }), got({ type: "ok" })];
+    const upgrade = (s: string) => `${s} ["websocket"]`;
+    const asBrowser = (e: HarEntry) => { e.request.headers.push({ name: "Sec-WebSocket-Key", value: "a2V5" }, { name: "Sec-WebSocket-Version", value: "13" }, { name: "Cache-Control", value: "no-cache" }); return e; };
+    it("are an Observation of the request that opens the connection, beside those of the States that got one", async () => {
+      const { plan, docs } = await run([["bob", [asBrowser(socket("/ws/admin?ticket=s3cr3t", undefined, 403))]], ["nobody", [socket("/ws/admin", undefined, 401)]], ["root", [socket("/ws/admin", list()), socket("/ws/open", list())]], ["amy", [socket("/ws/admin", undefined)]]]);
+      expect(names(docs)).toEqual(["Connect to /ws/admin", "Receive ok at /ws/admin", "Receive ok at /ws/open", "Send list at /ws/admin", "Send list at /ws/open"]);
+      expect(seen(docs, "Connect to /ws/admin")).toEqual(["bob denied", "nobody unauthenticated", "root allowed", "amy allowed"].map(upgrade));
+      expect(named(docs, "Connect to /ws/admin")).toMatchObject({ protocol: "rest", safety: "safe", representation: { method: "GET", path: "/ws/admin", discriminator: { in: "header", nameOrPath: "Upgrade", value: "websocket" } } });
+      expect(plan.report.notes.join()).not.toContain("Skipped the WebSocket");
+      expect((named(docs, "Connect to /ws/admin").representation as { parameters: Array<{ name: string }> }).parameters.map((p) => p.name)).toEqual(["Upgrade"]);
+      expect(JSON.stringify(docs)).not.toContain("s3cr3t");
+      // The evidence is as captured.
+      expect(plan.exchanges.map((e) => e.entry.request.url.slice(17))).toEqual(["/admin?ticket=s3cr3t", "/admin", "/admin", "/open", "/admin"]);
+      expect(plan.exchanges[0]!.entry.request.headers).toHaveLength(4);
+    });
+
+    it("are found by a later import, and one twice brings nothing new", async () => {
+      const root: Capture = ["root", [socket("/rooms/7", list())]];
+      const first = await run([["bob", [socket("/rooms/42", undefined, 403)]]]);
+      const { docs } = await run([root], first.docs);
+      expect(seen(docs, "Connect to /rooms/{roomId}")).toEqual(['bob denied ["42","websocket"]', 'root allowed ["7","websocket"]']);
+      expect((await run([root], docs)).plan.documents).toEqual([]);
+    });
+
+    it("are apart from an ordinary GET at the same address, in either order", async () => {
+      const page: Capture = ["bob", [call("/rooms/42", 200, { id: 42 }, { type: "application/vnd.api+json" }), call("/api/rooms/42", 200, { id: 42 })]];
+      const refused: Capture = ["bob", [socket("/api/rooms/42", undefined, 403)]];
+      const root: Capture = ["root", [socket("/api/rooms/42", list())]];
+      for (const order of [[page, refused, root], [refused, page, root], [root, refused, page]]) {
+        let docs: WasmsDocument[] = [];
+        for (const one of order) ({ docs } = await run([one], docs));
+        expect(seen(docs, "GET /api/rooms/{roomId}")).toEqual(['bob allowed ["42"]']);
+        expect(seen(docs, "Connect to /api/rooms/{roomId}")).toContain('bob denied ["42","websocket"]');
+      }
+      // Without a refusal, somebody who got a connection adds nothing to the GET.
+      const { docs } = await run([root], (await run([page])).docs);
+      expect(names(docs)).not.toContain("Connect to /api/rooms/{roomId}");
+      expect(seen(docs, "GET /api/rooms/{roomId}")).toHaveLength(1);
+    });
+
+    it("make no Interaction when nobody finds one there", async () => {
+      const { plan, docs } = await run([["bob", [call("/x", 200, {}), socket("/ws/guess", undefined, 404), socket("/ws/b", undefined, 0)]]]);
+      expect(names(docs)).toEqual(["GET /x"]);
+      expect(plan.exchanges).toHaveLength(1);
+      const found = await run([["bob", [socket("/ws/real", undefined, 404)]], ["root", [socket("/ws/real", list())]]]);
+      expect(seen(found.docs, "Connect to /ws/real")).toEqual(["bob not-found", "root allowed"].map(upgrade));
+    });
+
+    it("stay with decisions about other things, follow a session, and go when they are skipped", async () => {
+      const sid = (c: string) => ({ name: "cookie", value: `sid=${c.repeat(20)}` });
+      const login = call("/api/login", 200, {}, { method: "POST" });
+      login.response!.headers.push({ name: "Set-Cookie", value: `${sid("a").value}; HttpOnly` });
+      const [open, refused] = [socket("/ws/admin", list()), socket("/ws/admin", undefined, 403)];
+      open.request.headers.push(sid("a"));
+      const { documents: docs, exchanges } = await planImport([], [login, open, refused], { format: "har" });
+      const none = await planDecisions(docs, exchanges, []);
+      expect([none.documents, none.deleted]).toEqual([[], []]);
+      const after = async (decision: Decision) => {
+        const plan = await planDecisions(docs, exchanges, [decision]);
+        const changed = new Set([...plan.documents.map((d) => d.id), ...plan.deleted]);
+        return [...docs.filter((d) => !changed.has(d.id)), ...plan.documents];
+      };
+      const session = (await import("./plan.js")).sessionLabel(await (await import("@wasms/core")).hashText("a".repeat(20)));
+      const moved = await after({ kind: "session", session, state: "Root" });
+      expect(seen(moved, "Connect to /ws/admin").sort()).toEqual(["Anonymous denied", "Root allowed"].map(upgrade));
+      expect(seen(moved, "Send list at /ws/admin")).toEqual(["Root allowed"]);
+      expect(names(await after({ kind: "skip", path: "/ws/*", reason: "not ours" }))).toEqual(["POST /api/login"]);
+    });
+  });
+
   it("are missing from some captures, which the report says", async () => {
-    const { plan, docs } = await run([["amy", [call("/x", 200, {}), socket("/ws/a", undefined), socket("/ws/b", [], 403)]]]);
+    const { plan, docs } = await run([["amy", [call("/x", 200, {}), socket("/ws/a", undefined), socket("/ws/b", [])]]]);
     expect(names(docs)).toEqual(["GET /x"]);
     expect(plan.report.skipped.other).toBe(2);
     expect(plan.report.notes.join()).toContain("Skipped the WebSocket at /ws/a, /ws/b");

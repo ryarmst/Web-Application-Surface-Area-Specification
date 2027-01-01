@@ -29,32 +29,59 @@ export const isWord = (segment: string) => !!segment && !PARAMETER.test(segment)
 
 /** Members whose value names the thing that they are in. */
 const ID_MEMBER = /^(_?id|uuid|guid|slug|sku|handle|identifier|.*(_id|Id|ID))$/;
+/** What the thing is that such a member names, when it says so: `order` in `orderId`. */
+const kindOf = (member: string) => /^(.+?)_?(?:_id|Id|ID)$/.exec(member)?.[1];
+/** Members that hold the things an answer is about without saying what they are. */
+const WRAPPER = /^(data|items?|results?|rows|records|entries|list|hits|docs|values|content|edges|nodes?|payload|response|attributes|_embedded|_source)$/i;
+/** A word for a kind of thing, the same for one and for many: `order-items.json`, `orderItem`. */
+const kind = (word: string) => word.replace(/\.\w+$/, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase().replace(/ies$/, "y").replace(/(?<![su])s$/, "").replace(/e$/, "");
 
 /** What the answers of an application call by an id. */
 export interface NamedThings {
-  /** Every such value. */
-  ids: Set<string>;
+  /** Such values, by the kind of thing that they name. */
+  ids: Map<string, Set<string>>;
   /** Paths whose own answer is a thing with the last segment as its id. */
   own: Set<string>;
 }
 
-/** Collects the ids in a JSON answer. `path` is that of the request. */
+/** Collects the ids in a JSON answer, each with what it is the id of. `path` is that of the request. */
 export function collectIds(value: unknown, path: string, into: NamedThings): void {
-  const visit = (v: unknown, depth: number) => {
+  const segments = segmentsOf(path);
+  const [before = "", last = ""] = segments.slice(-2);
+  const data = (value as { data?: unknown } | null)?.data;
+  const own = [value, data].some((thing) => {
+    if (!last || !thing || typeof thing !== "object" || Array.isArray(thing)) return false;
+    // `requestId` is not the id of a report. `tenantId` is that of /t/acme.
+    return Object.entries(thing).some(([key, x]) => x === last && ID_MEMBER.test(key) && (!kindOf(key) || kind(kindOf(key)!).startsWith(kind(before))));
+  });
+  if (own) into.own.add(path);
+
+  // The collection that the answer is about, and whether it is about one thing in it.
+  let at = segments.length - 1;
+  let one = own;
+  if (own) at--;
+  for (; at > 0 && (segments[at] === "{}" || GENERIC.has(segments[at]!.toLowerCase()) || ALIAS.has(segments[at]!.toLowerCase())); at--) one ||= !GENERIC.has(segments[at]!.toLowerCase());
+  const collection = segments[at] ?? "";
+  const add = (name: string, id: string) => name && kind(name) && (into.ids.get(kind(name)) ?? into.ids.set(kind(name), new Set()).get(kind(name))!).add(id);
+  /** `names` are the members around the value. `direct` says that it is one of the things that the path names, not something within one. */
+  const visit = (v: unknown, depth: number, names: string[], direct: boolean, inList: boolean): void => {
     if (depth > 8 || !v || typeof v !== "object") return;
-    if (Array.isArray(v)) return v.slice(0, 200).forEach((x) => visit(x, depth + 1));
+    if (Array.isArray(v)) return v.slice(0, 200).forEach((x) => visit(x, depth + 1, names, direct && !one, true));
+    const named = Object.keys(v).some((key) => ID_MEMBER.test(key) && !kindOf(key));
     for (const [key, x] of Object.entries(v)) {
-      if (typeof x === "string" && x && x.length <= 100 && ID_MEMBER.test(key)) into.ids.add(x);
-      else visit(x, depth + 1);
+      if (typeof x === "string" && x && x.length <= 100 && ID_MEMBER.test(key)) {
+        const of = kindOf(key);
+        if (of) add(of, x);
+        if (of && (named || !inList)) continue;
+        for (const name of names) add(name, x);
+        if (direct) add(collection, x);
+      } else {
+        const wrapper = WRAPPER.test(key);
+        visit(x, depth + 1, wrapper ? [...names, key] : [key], direct && !named && (wrapper || (!inList && !one)), inList);
+      }
     }
   };
-  visit(value, 0);
-  const last = safeDecode(path.replace(/(.)\/$/, "$1").split("/").at(-1) ?? "");
-  const data = (value as { data?: unknown } | null)?.data;
-  for (const thing of [value, data]) {
-    if (!thing || typeof thing !== "object" || Array.isArray(thing)) continue;
-    if (last && Object.entries(thing).some(([key, x]) => x === last && ID_MEMBER.test(key))) into.own.add(path);
-  }
+  visit(value, 0, [], true, false);
 }
 
 /** The words of a path that are values, as [index of the segment, word]. */
@@ -81,11 +108,11 @@ export function prefixOf(path: string, index: number, words: PathWords): string 
  * The words that are values, from every path of a Target Scope. Two words after the same segment are alike when they
  * have at least three specific names below them in common (five when that segment is no plural), and at least half of
  * those of the word that has fewer. Once there are such words, another joins them when half of the names below it are
- * below them too. A word is a value as well when the answer to its own path has it as its id, or when some answer
- * does and it follows a plural: `/t/acme` that answers `{"id": "acme"}`, or `/members/u_marco`. `known` are the words
- * that an earlier import found.
+ * below them too. A word is a value as well when the answer to its own path has it as its id, as `/t/acme` that answers
+ * `{"id": "acme"}`, or when it follows a plural and some answer has it as the id of such a thing, as `/members/u_marco`
+ * when `/members` lists `{"id": "u_marco"}`. `known` are the words that an earlier import found.
  */
-export function findPathWords(paths: Iterable<string>, known: PathWords = new Map(), named: NamedThings = { ids: new Set(), own: new Set() }): PathWords {
+export function findPathWords(paths: Iterable<string>, known: PathWords = new Map(), named: NamedThings = { ids: new Map(), own: new Set() }): PathWords {
   const unique = [...new Set(paths)];
   const all = unique.map(segmentsOf);
   const own = unique.map((p) => named.own.has(p));
@@ -100,7 +127,7 @@ export function findPathWords(paths: Iterable<string>, known: PathWords = new Ma
       if (GENERIC.has(word.toLowerCase()) || ALIAS.has(word.toLowerCase()) || VERSION.test(word)) continue;
       const prefix = s.slice(0, i).join("/");
       const group = siblings.get(prefix) ?? siblings.set(prefix, new Map()).get(prefix)!;
-      if ((own[n] && i === s.length - 1) || (isPlural(before) && named.ids.has(word))) (ids.get(prefix) ?? ids.set(prefix, new Set()).get(prefix)!).add(word);
+      if ((own[n] && i === s.length - 1) || (isPlural(before) && named.ids.get(kind(before))?.has(word))) (ids.get(prefix) ?? ids.set(prefix, new Set()).get(prefix)!).add(word);
       const below = group.get(word) ?? group.set(word, new Set()).get(word)!;
       const name = next && next !== "{}" ? next.replace(/\.\w+$/, "").toLowerCase() : "";
       if (name && !GENERIC.has(name)) below.add(name);

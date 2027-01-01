@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| The explorer's bugs from the review ([The-Orchestrator issue 78](https://github.com/ryarmst/The-Orchestrator/issues/78)) | `claude/explorer-bugs` | Claude | In review |
+| Importer: five cases that the heuristics get wrong ([The-Orchestrator issue 98](https://github.com/ryarmst/The-Orchestrator/issues/98)) | `claude/importer-cases` | Claude | In review |
 
 ## Files
 
