@@ -178,7 +178,7 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
                         {cell.observationIds.map((id, i) => {
                           const why = wrong.filter((m) => m.observation.id === id).map((m) => MISMATCH[m.kind]);
                           return (
-                            <button key={id} className="cell" aria-pressed={id === sel} title={why.join(" ") || (graph.observation(id)?.observation.name ?? "Select the Observation")} onClick={() => select(id)}>
+                            <button key={id} className="cell" aria-pressed={id === sel} onContextMenu={onObjectContextMenu(id)} title={why.join(" ") || (graph.observation(id)?.observation.name ?? "Select the Observation")} onClick={() => select(id)}>
                               <DispositionMark value={cell.dispositions[i]} />
                               {why.length > 0 && <Contradiction />}
                             </button>

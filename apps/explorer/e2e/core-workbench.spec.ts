@@ -245,6 +245,12 @@ test.describe("bugs found in the review of 2027-01-01 (The-Orchestrator issue 78
       await cell.getByRole("button", { name: disposition }).click();
       await expect(cell.getByRole("button", { name: disposition })).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator('[data-pane="inspector"] .disp').first()).toContainText(disposition);
+      // Its menu acts on the same Observation, whichever one is selected.
+      for (const [other, name] of [["denied", "Another customer's order"], ["allowed", "Owner"]] as const) {
+        await cell.getByRole("button", { name: other }).click({ button: "right" });
+        await expect(page.getByRole("menu", { name: `Actions for ${name}` })).toBeVisible();
+        await page.keyboard.press("Escape");
+      }
     }
   });
 
