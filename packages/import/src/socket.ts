@@ -73,11 +73,13 @@ function resultOf(reply: JsonValue): { disposition: Disposition; signature?: Cri
   if (!object(reply)) return { disposition: "allowed" };
   const key = typeMember(reply);
   const type = key ? (reply[key] as string) : "";
-  const named = /error|denied|forbidden|unauthori[sz]ed|reject|invalid|fail/i.test(type);
+  // `authError`, `auth_error` and `login.failed`, and not `invalidate` or `failover`.
+  const named = /(errors?|errored|denied|forbidden|unauthori[sz]ed|reject(s|ed|ion)?|invalid|fail(s|ed|ure)?(?![\W_]*over))(?![a-z])/i.test(type.replace(/([a-z])(?=[A-Z])/g, "$1 "));
   const flagged = !!reply.error || !!reply.errors || reply.ok === false || reply.success === false;
   if (!named && !flagged) return { disposition: "allowed" };
-  const text = JSON.stringify(reply);
-  const disposition: Disposition = /forbidden|denied|not.?allowed|unauthori[sz]ed|permission|"?403\b/i.test(text) ? "denied" : /not.?found|"?404\b/i.test(text) ? "not-found" : /invalid|required|malformed|"?4(00|22)\b/i.test(text) ? "invalid" : "error";
+  // A number is a code only where the member says so, and never within an id or a longer number.
+  const text = JSON.stringify(reply, (key, v: unknown) => (/(^|_)id$|Id$|ID$/.test(key) || (typeof v === "number" && !/code|status|error/i.test(key)) ? undefined : v));
+  const disposition: Disposition = /forbidden|denied|not.?allowed|unauthori[sz]ed|permission|\b403\b/i.test(text) ? "denied" : /not.?found|\b404\b/i.test(text) ? "not-found" : /invalid(?!at)|required|malformed|\b4(00|22)\b/i.test(text) ? "invalid" : "error";
   const condition = named ? `$.${key} == ${JSON.stringify(type)}` : reply.error ? "$.error" : reply.errors ? "$.errors" : `$.${reply.ok === false ? "ok" : "success"} == false`;
   return { disposition, signature: [{ context: "$response.body", type: "jsonpath", condition }] };
 }
