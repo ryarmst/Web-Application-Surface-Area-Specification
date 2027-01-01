@@ -4,9 +4,9 @@
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseSuppressions, typeOfId, type Exchange, type WasmsDocument, type WireRecord } from "@wasms/core";
-import { SqliteStore, StoreError, exportFolder, mergeChange, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
+import { SqliteStore, StoreError, exportFolder, factsOfChange, mergeChange, slugify, type Change, type ChangeMeta, type ChangesetStatus, type Store, type StoredApp } from "@wasms/store";
 import { defaultActor } from "./actor.js";
-import { HttpError, openEvents, readBody, readChange, send } from "./serve-http.js";
+import { HttpError, openEvents, readBody, readChange, readDecisions, send } from "./serve-http.js";
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const HASH = /^sha256:[0-9a-f]{64}$/;
@@ -185,7 +185,7 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
         const history = current ? current.revision : ((await store.history(slug, c.id))[0]?.revision ?? 0);
         // Only a waiting change to the same facts as a later one is a conflict.
         const conflict = c.revision === undefined && history !== c.baseRevision && mergeChange(before, c.document ?? null, current?.document ?? null) === undefined;
-        return { ...c, before, currentRevision: history, ...(conflict && { conflict }) };
+        return { ...c, facts: [...factsOfChange(before, c.document ?? null)], before, currentRevision: history, ...(conflict && { conflict }) };
       }),
     );
     return { changeset: found.changeset, changes };
@@ -281,11 +281,15 @@ export async function openStoreApi(options: StoreApiOptions): Promise<StoreApi> 
       if (arg && !action && method === "GET") return send(res, 200, await changesetDetail(slug, arg));
       if (arg && action && rest.length === 3 && method === "POST") {
         await requireChangeset(slug, arg);
-        const body = ((await readBody(req)) ?? {}) as { force?: unknown; message?: unknown };
+        const body = ((await readBody(req)) ?? {}) as { force?: unknown; message?: unknown; decisions?: unknown; edits?: unknown };
         const force = body.force === true;
         const result = await writing<unknown>(slug, async () => {
           if (action === "accept") return store.acceptChangeset(arg, { force });
           if (action === "reject") return { changeset: await store.rejectChangeset(arg), conflicts: [] };
+          if (action === "decide") {
+            const { decisions, edits } = readDecisions(body);
+            return store.decideChangeset(arg, decisions, meta(), { edits, force });
+          }
           if (action === "revert") return store.revertChangeset(arg, meta(typeof body.message === "string" ? body.message : undefined), { force });
           throw new HttpError(404, "Not found.");
         });

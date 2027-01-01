@@ -30,7 +30,7 @@ import {
   type WireRecord,
 } from "@wasms/core";
 import { dispositionChanges, duplicateKey, findEvidenceRefs, selectSamples, unlinkSamples, type Sample } from "./retention.js";
-import { checkWriteRules, factsByPerson, mergeChange, reviewOf, settleReview, type HeldFact } from "./rules.js";
+import { checkWriteRules, factsByPerson, factsOfChange, mergeChange, reviewOf, settleReview, takeFacts, type HeldFact } from "./rules.js";
 import {
   StoreError,
   type ChangeSource,
@@ -44,6 +44,8 @@ import {
   type Changeset,
   type ChangesetStatus,
   type Conflict,
+  type DecideResult,
+  type Decisions,
   type DocumentInput,
   type EvidenceLink,
   type ObservationRetention,
@@ -53,6 +55,7 @@ import {
   type Store,
   type StoredApp,
   type StoredDocument,
+  type Verdict,
 } from "./types.js";
 
 const SCHEMA_VERSION = 4;
@@ -642,21 +645,27 @@ export class SqliteStore implements Store {
     return planned;
   }
 
-  /** Records a changeset and, unless it is pending, makes it the current state. Inside a transaction. */
-  private record(slug: string, planned: Planned[], meta: ChangeMeta, at: string, status: "applied" | "pending", revertOf?: string): Changeset | undefined {
+  /** Records a changeset and, if it is applied, makes it the current state. Inside a transaction. */
+  private record(slug: string, planned: Planned[], meta: ChangeMeta, at: string, status: ChangesetStatus, revertOf?: string): Changeset | undefined {
     if (!planned.length) return undefined;
     const id = `chg_${ulid(this.now().getTime())}`;
-    const puts = planned.filter((p) => p.body !== null).length;
     this.sql(
-      "INSERT INTO changesets (id, app, at, source, actor, tool, message, status, revert_of, put_count, delete_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, slug, at, meta.source, meta.actor ?? null, meta.tool ?? null, meta.message ?? null, status, revertOf ?? null, puts, planned.length - puts);
+      "INSERT INTO changesets (id, app, at, source, actor, tool, message, status, revert_of, put_count, delete_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)",
+    ).run(id, slug, at, meta.source, meta.actor ?? null, meta.tool ?? null, meta.message ?? null, status, revertOf ?? null);
+    this.fill(slug, id, planned, at, status);
+    return toChangeset(this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as unknown as ChangesetRow);
+  }
+
+  /** Gives a changeset its changes and its status. Inside a transaction. */
+  private fill(slug: string, id: string, planned: Planned[], at: string, status: ChangesetStatus): void {
+    const puts = planned.filter((p) => p.body !== null).length;
+    this.sql("UPDATE changesets SET status = ?, put_count = ?, delete_count = ? WHERE id = ?").run(status, puts, planned.length - puts, id);
     for (const p of planned) {
       this.sql("INSERT INTO changes (changeset, app, doc_id, revision, base_revision, body, path) VALUES (?, ?, ?, NULL, ?, ?, ?)").run(id, slug, p.id, p.base, p.body, p.path);
       // A pending changeset's references hold their exchanges until it is accepted or rejected.
       if (status === "pending") this.linkDocument(slug, id, p.id, p.body);
     }
     if (status === "applied") this.makeCurrent(slug, id, planned, at);
-    return toChangeset(this.sql("SELECT * FROM changesets WHERE id = ?").get(id) as unknown as ChangesetRow);
   }
 
   /** Writes planned changes as the next revision of each document. Inside a transaction. */
@@ -710,45 +719,99 @@ export class SqliteStore implements Store {
   }
 
   async acceptChangeset(id: string, options: { force?: boolean } = {}): Promise<{ changeset?: Changeset; conflicts: Conflict[] }> {
+    return this.decide(id, () => "accept", options);
+  }
+
+  async rejectChangeset(id: string): Promise<Changeset> {
+    return this.decide(id, () => "reject").rejected!;
+  }
+
+  async decideChangeset(id: string, decisions: Decisions, meta: ChangeMeta, options: { edits?: WasmsDocument[]; force?: boolean } = {}): Promise<DecideResult> {
+    return this.decide(id, (doc) => (Object.hasOwn(decisions, doc) ? decisions[doc] : undefined), { ...options, meta, named: Object.keys(decisions) });
+  }
+
+  /** Splits a pending changeset into what a person accepts, what they reject and what waits. */
+  private decide(
+    id: string,
+    verdictOn: (doc: string) => Verdict | Record<string, Verdict> | undefined,
+    { force, edits = [], meta, named = [] }: { force?: boolean; edits?: WasmsDocument[]; meta?: ChangeMeta; named?: string[] } = {},
+  ): DecideResult {
     const at = this.now().toISOString();
     return this.transaction(() => {
       const row = this.changesetRow(id);
       if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
       const rows = this.changeRows(id);
-      const conflicts: Conflict[] = [];
+      const invalid = (doc: string, message: string) => new StoreError("invalid", `${doc}: ${message}`, [{ id: doc, errors: [{ path: "", message }] }]);
+      for (const doc of [...named, ...edits.map((e) => e.id)]) if (!rows.some((c) => c.doc_id === doc)) throw invalid(doc, `is not in changeset ${id}`);
+
       const parse = (body: string | null | undefined) => (body ? (JSON.parse(body) as WasmsDocument) : null);
+      const parts: Record<"accept" | "reject" | "wait", Planned[]> = { accept: [], reject: [], wait: [] };
+      const proposals = new Map<string, WasmsDocument | null>();
+      const conflicts: Conflict[] = [];
       for (const c of rows) {
+        const verdict = verdictOn(c.doc_id);
+        const proposed = parse(c.body);
         const current = this.sql("SELECT revision, body FROM documents WHERE app = ? AND id = ?").get(row.app, c.doc_id) as { revision: number; body: string | null } | undefined;
-        if ((current?.revision ?? 0) === c.base_revision) continue;
-        // Changed since, but not in the same facts: both changes are kept, forced or not.
-        const base = this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision = ?").get(row.app, c.doc_id, c.base_revision) as { body: string | null } | undefined;
-        const merged = mergeChange(parse(base?.body), parse(c.body), parse(current?.body));
-        if (merged === undefined) {
-          conflicts.push({ id: c.doc_id, expected: c.base_revision, current: current?.revision ?? 0 });
-          continue;
+        const base = parse((this.sql("SELECT body FROM changes WHERE app = ? AND doc_id = ? AND revision = ?").get(row.app, c.doc_id, c.base_revision) as { body: string | null } | undefined)?.body);
+        const facts = factsOfChange(base, proposed);
+        if (typeof verdict === "object") for (const fact of Object.keys(verdict)) if (!facts.has(fact)) throw invalid(c.doc_id, `changeset ${id} does not change ${fact} in it`);
+        const chosen = { accept: new Set<string>(), reject: new Set<string>(), wait: new Set<string>() };
+        for (const fact of facts) chosen[(typeof verdict === "object" ? verdict[fact] : verdict) ?? "wait"].add(fact);
+        const isNew = !base && !!proposed;
+        if (isNew && !chosen.accept.has(c.doc_id) && chosen.accept.size) throw invalid(c.doc_id, "is new, so its Observations cannot be accepted without it");
+        if (isNew && chosen.reject.has(c.doc_id) && chosen.wait.size) throw invalid(c.doc_id, "is new, so its Observations cannot wait once it is rejected");
+
+        const part = (body: WasmsDocument | null, from = c.base_revision): Planned => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: body && documentText(body), path: c.path!, base: from });
+        const revision = current?.revision ?? 0;
+        let accepted: WasmsDocument | null = null;
+        if (chosen.accept.size) {
+          const mine = takeFacts(base, proposed, chosen.accept);
+          // Changed since, but not in the same facts: both changes are kept, forced or not.
+          const merged = revision === c.base_revision ? mine : mergeChange(base, mine, parse(current?.body));
+          if (merged === undefined) conflicts.push({ id: c.doc_id, expected: c.base_revision, current: revision });
+          accepted = merged !== undefined ? merged : mine && takeFacts(parse(current?.body), mine, chosen.accept);
+          parts.accept.push(part(accepted, revision));
+          proposals.set(c.doc_id, proposed);
         }
-        c.body = merged && documentText(merged);
-        c.base_revision = current?.revision ?? 0;
+        // The rest of a new document is a change to what was accepted of it. Any other rest stays a change to what its author saw.
+        const [under, from] = isNew && accepted ? [accepted, revision + 1] : [base, c.base_revision];
+        // While a new Interaction waits, what was rejected of it is recorded with it.
+        if (isNew && !accepted && chosen.reject.size) chosen.reject.add(c.doc_id);
+        for (const fate of ["reject", "wait"] as const) if (chosen[fate].size) parts[fate].push(part(takeFacts(under, proposed, chosen[fate]), from));
       }
-      if (conflicts.length && !options.force) return { conflicts };
-      // The history shows what was written.
-      for (const c of rows) this.sql("UPDATE changes SET body = ?, base_revision = ? WHERE changeset = ? AND doc_id = ?").run(c.body, c.base_revision, id, c.doc_id);
-      const planned = rows.map((c) => ({ id: c.doc_id, type: typeOfId(c.doc_id)!, body: c.body, path: c.path!, base: c.base_revision }));
-      this.makeCurrent(row.app, id, planned, at);
-      this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
-      this.sql("UPDATE changesets SET status = 'applied' WHERE id = ?").run(id);
-      return { changeset: toChangeset(this.changesetRow(id)), conflicts };
+      const blocked = edits.find((e) => !proposals.get(e.id));
+      if (blocked) throw invalid(blocked.id, "was edited but not accepted");
+      if (conflicts.length && !force) return { conflicts };
+
+      // The id stays with what waits, then with what was accepted, so that its author can follow it.
+      const keeps = (["wait", "accept", "reject"] as const).find((fate) => parts[fate].length)!;
+      const author: ChangeMeta = { source: row.source as ChangeSource, ...(row.actor && { actor: row.actor }), ...(row.tool && { tool: row.tool }), ...(row.message && { message: row.message }) };
+      const settle = (fate: keyof typeof parts, status: ChangesetStatus): Changeset | undefined => {
+        if (!parts[fate].length) return undefined;
+        if (keeps !== fate) return this.record(row.app, parts[fate], author, at, status);
+        this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
+        this.sql("DELETE FROM changes WHERE changeset = ?").run(id);
+        this.fill(row.app, id, parts[fate], at, status);
+        return toChangeset(this.changesetRow(id));
+      };
+      const waiting = settle("wait", "pending");
+      const rejected = settle("reject", "rejected");
+      const changeset = settle("accept", "applied");
+      const edited = edits.length ? this.applyEdits(row, edits, proposals, meta!, at) : undefined;
+      return { ...(changeset && { changeset }), ...(edited && { edited }), ...(rejected && { rejected }), ...(waiting && { waiting }), conflicts };
     });
   }
 
-  async rejectChangeset(id: string): Promise<Changeset> {
-    return this.transaction(() => {
-      const row = this.changesetRow(id);
-      if (row.status !== "pending") throw new StoreError("state", `Changeset ${id} is ${row.status}, not pending.`);
-      this.sql("DELETE FROM evidence_links WHERE app = ? AND pending = ?").run(row.app, id);
-      this.sql("UPDATE changesets SET status = 'rejected' WHERE id = ?").run(id);
-      return toChangeset(this.changesetRow(id));
+  /** What a person changed in documents that were just accepted, on top of them. Inside a transaction. */
+  private applyEdits(row: ChangesetRow, edits: WasmsDocument[], proposals: Map<string, WasmsDocument | null>, meta: ChangeMeta, at: string): Changeset | undefined {
+    const put = edits.map((edit) => {
+      const { body } = this.sql("SELECT body FROM documents WHERE app = ? AND id = ?").get(row.app, edit.id) as { body: string };
+      const merged = mergeChange(proposals.get(edit.id)!, edit, JSON.parse(body) as WasmsDocument);
+      if (!merged) throw new StoreError("conflict", `The edit of ${edit.id} changes a part of it that was not accepted, or that somebody else changed since.`, [edit.id]);
+      return merged;
     });
+    const planned = this.plan(row.app, this.requireApp(row.app).application_id, put, [], meta.source);
+    return this.record(row.app, planned, { ...meta, message: meta.message ?? `Edited while accepting${row.message ? `: ${row.message}` : ""}` }, at, "applied");
   }
 
   async revertChangeset(id: string, meta: ChangeMeta, options: { force?: boolean } = {}): Promise<{ changeset?: Changeset; conflicts: Conflict[] }> {

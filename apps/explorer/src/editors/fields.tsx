@@ -2,11 +2,11 @@ import type { SchemaError } from "@wasms/core";
 import { X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Changeset } from "../model/edit";
-import { explorerStore, useExplorer } from "../store/explorer";
+import { explorerStore, useExplorer, useScope } from "../store/explorer";
 
 /** Applies a change to the open application as one undoable edit. */
-export function editWith(label: string, change: (set: Changeset) => void): boolean {
-  const state = explorerStore().getState();
+export function editWith(label: string, change: (set: Changeset) => void, store = explorerStore()): boolean {
+  const state = store.getState();
   if (!state.app) return false;
   const set = new Changeset(state.app.graph);
   try {
@@ -21,6 +21,12 @@ export function editWith(label: string, change: (set: Changeset) => void): boole
 /** Sets one field of an object (an empty value removes the field). */
 export function setField(id: string, path: Array<string | number>, value: unknown, label = `Edit ${path.join(".")}`): boolean {
   return editWith(label, (set) => set.set(id, path, value));
+}
+
+/** editWith for an editor that can also be used on a proposed version of the model (ExplorerScope). */
+export function useEdit(): (label: string, change: (set: Changeset) => void) => boolean {
+  const scope = useScope();
+  return (label, change) => editWith(label, change, scope);
 }
 
 /** True when the open application can be changed. */

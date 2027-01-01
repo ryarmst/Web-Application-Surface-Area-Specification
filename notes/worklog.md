@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Changes: a changeset is summarised in the model's terms, and a person can accept, reject or edit single documents and Observations in it (The-Orchestrator issue 80). | (this commit) |
 | 2027-01-01 | M6 phase L3, step 4: the review board in the explorer, with questions, failed mapping checks and uncertain facts first. The explorer fits a window 1024 pixels wide. | (this commit) |
 | 2027-01-01 | `wasms mcp`: `list_exchanges` lists every stored exchange with its full hash, by State, Interaction, result or text. | (this commit) |
 | 2027-01-01 | Importers: SOAP requests go to the user that WS-Security names, and headers that may say who sends an Anonymous request are open points. | (this commit) |

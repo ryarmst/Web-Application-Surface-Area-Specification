@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { ChangesetInfo, ConflictInfo } from "../backends/types";
+import type { ChangesetInfo, ConflictInfo, Decision } from "../backends/types";
 import { diffLines, diffStat, documentLines, hunks } from "../model/diff";
 import type { ChangesetAction } from "../store/changesets";
 import { resolveChangeset } from "../store/changesets";
@@ -53,8 +53,9 @@ export function JsonDiff({ before, after }: { before: unknown; after: unknown })
 /**
  * A button that accepts, rejects or reverts a changeset. When accepting or reverting would
  * overwrite later changes, it lists them and offers to go ahead anyway.
+ * With a `decision` it settles only the parts of the changeset that this names.
  */
-export function ChangesetButton({ action, id, label, primary, danger, onDone }: { action: ChangesetAction; id: string; label: string; primary?: boolean; danger?: boolean; onDone?: () => void }) {
+export function ChangesetButton({ action, id, label, primary, danger, decision, disabled, onDone }: { action: ChangesetAction; id: string; label: string; primary?: boolean; danger?: boolean; decision?: Decision; disabled?: string; onDone?: () => void }) {
   const graph = useExplorer((s) => s.app?.graph);
   const [busy, setBusy] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictInfo[]>();
@@ -63,7 +64,7 @@ export function ChangesetButton({ action, id, label, primary, danger, onDone }: 
     setBusy(true);
     setError(undefined);
     try {
-      const result = await resolveChangeset(action, id, force);
+      const result = await resolveChangeset(action, id, force, decision);
       if (result.conflicts.length && !result.changeset && !force) setConflicts(result.conflicts);
       else {
         setConflicts(undefined);
@@ -100,7 +101,7 @@ export function ChangesetButton({ action, id, label, primary, danger, onDone }: 
     );
   return (
     <>
-      <button className={`btn small${primary ? " primary" : ""}${danger ? " danger" : ""}`} disabled={busy} onClick={() => void run(false)}>
+      <button className={`btn small${primary ? " primary" : ""}${danger ? " danger" : ""}`} disabled={busy || !!disabled} title={disabled} onClick={() => void run(false)}>
         {label}
       </button>
       {note}

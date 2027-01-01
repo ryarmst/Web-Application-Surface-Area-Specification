@@ -3726,16 +3726,6 @@ strong.fail {
   margin: 0 0 var(--sp-2);
 }
 
-.changeset-actions {
-  margin: var(--sp-2) 0;
-}
-
-.change-list {
-  list-style: none;
-  margin: var(--sp-2) 0 0;
-  padding: 0;
-}
-
 .change-item {
   margin-bottom: var(--sp-2);
   border: 1px solid var(--line);

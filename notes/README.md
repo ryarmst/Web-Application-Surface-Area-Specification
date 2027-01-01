@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| The [review board](l3-design.md#review-by-a-person) in the explorer (M6 L3, step 4) | `claude/review-board` | Claude | In review |
+| The Changes queue: decide about single objects, edit before accepting ([The-Orchestrator issue 80](https://github.com/ryarmst/The-Orchestrator/issues/80)) | `claude/changes-queue` | Claude | In review |
 
 ## Files
 

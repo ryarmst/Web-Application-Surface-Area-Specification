@@ -1,5 +1,5 @@
-import type { Disposition, LintLevel } from "@wasms/core";
-import { DISPOSITION_GLYPH } from "../model/describe";
+import type { Disposition, Interaction, LintLevel } from "@wasms/core";
+import { DISPOSITION_GLYPH, operationOf } from "../model/describe";
 
 const METHOD_CLASS = new Set(["get", "post", "put", "patch", "delete"]);
 
@@ -7,6 +7,16 @@ const METHOD_CLASS = new Set(["get", "post", "put", "patch", "delete"]);
 export function Method({ verb }: { verb: string }) {
   const key = verb.toLowerCase();
   return <span className={`badge method ${METHOD_CLASS.has(key) ? `m-${key}` : ""}`}>{verb}</span>;
+}
+
+/** What an Interaction calls: its method and path, or its operation. */
+export function Operation({ interaction }: { interaction: Interaction }) {
+  const { verb, target } = operationOf(interaction);
+  return (
+    <span className="review-operation">
+      <Method verb={verb} /> {target !== interaction.name && <span className="mono">{target}</span>}
+    </span>
+  );
 }
 
 /**

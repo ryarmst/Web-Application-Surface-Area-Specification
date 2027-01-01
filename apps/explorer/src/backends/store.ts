@@ -1,6 +1,6 @@
 import type { Exchange, Sourced, Suppression, WasmsDocument } from "@wasms/core";
 import { call, postChange, ServerError, serverSession, watchEvents } from "./server";
-import type { AppDocuments, AppImport, AppSummary, ChangeDetail, ChangesetInfo, ChangesetResult, ChangesetStatus, RevisionInfo, SaveChange, WorkspaceBackend } from "./types";
+import type { AppDocuments, AppImport, AppSummary, ChangeDetail, ChangesetInfo, ChangesetResult, ChangesetStatus, Decision, RevisionInfo, SaveChange, WorkspaceBackend } from "./types";
 
 const path = (slug: string) => `store/apps/${encodeURIComponent(slug)}`;
 
@@ -112,6 +112,10 @@ export class StoreBackend implements WorkspaceBackend {
 
   rejectChangeset(slug: string, id: string): Promise<ChangesetResult> {
     return call("POST", `${path(slug)}/changesets/${encodeURIComponent(id)}/reject`, {});
+  }
+
+  decideChangeset(slug: string, id: string, decision: Decision, force = false): Promise<ChangesetResult> {
+    return call("POST", `${path(slug)}/changesets/${encodeURIComponent(id)}/decide`, { ...decision, force });
   }
 
   revertChangeset(slug: string, id: string, force = false): Promise<ChangesetResult> {

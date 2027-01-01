@@ -36,10 +36,11 @@ export const DEFAULT_LAYOUT: ViewLayout = {
   split: null,
 };
 
-/** Views whose default differs: the expanded editor and the Workflow editor have settings of their own, so the Inspector starts as a rail. The review board needs the width more than the Model pane. */
+/** Views whose default differs: the expanded editor and the Workflow editor have settings of their own, so the Inspector starts as a rail. The review board and Changes need the width more than the Model pane. */
 const VIEW_DEFAULTS: Partial<Record<AppView, ViewLayout>> = {
   object: { panes: { explorer: pane("open", "left", 260), inspector: pane("rail", "right", 380) }, split: null },
   review: { panes: { explorer: pane("rail", "left", 260), inspector: pane("open", "right", 380) }, split: null },
+  changes: { panes: { explorer: pane("rail", "left", 260), inspector: pane("open", "right", 380) }, split: null },
   workflows: { panes: { explorer: pane("open", "left", 260), inspector: pane("rail", "right", 380) }, split: null },
 };
 
