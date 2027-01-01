@@ -122,6 +122,8 @@ As you map each Interaction:
 - **Keep Shapes inline by default**; promote to a standalone `shapes/shp_….json` only when a value is shared across endpoints, tracked as `essential`/`secret`, or used on an Entity ([Shapes](shapes.md)).
 - **Set `safety`** on every non-GET/HEAD/OPTIONS Interaction (`WASMS-L204`) and `doNotFuzz: true` on risky endpoints.
 - **Add Observations** for each State you test, including `response.signature` (if different from the Interface default) and `disposition`.
+- **Name a Target Scope by its role** ("Shop API"), not by its host. The address in `baseUrl` is the one you mapped; tools rebind it by name for another deployment ([Engagements](engagements.md#addresses-and-scope-rules)).
+- **Use the real method and an `x-` name for what the lists lack**: `"method": "PROPFIND"` is valid, and a Shape Kind or an HTTP parameter location that WASMS does not have is written `x-…` ([ADR 0037](decisions/0037-open-lists.md)).
 - **Model what the application sends** (a webhook, a callback) as an Interaction with `"direction": "outbound"` on an Interface of the receiving side, and name what causes it in `triggeredBy` ([Protocols](protocols.md#direction-requests-the-application-sends)).
 - **Say what it does** with `operation`: `{ "action": "read", "entityRef": "ent_01J…", "scope": "instance" }`. Tests are chosen by it ([Protocols](protocols.md#operation)).
 - **State who should get in** with `intendedAccess` when you know it: `{ "who": { "roleRef": "rol_01J…" }, "access": "allowed", "objects": "own", "basis": "stated" }`. `wasms analyze` then reports Observations that contradict it ([Roles & Principals](roles-and-principals.md#intended-access)).

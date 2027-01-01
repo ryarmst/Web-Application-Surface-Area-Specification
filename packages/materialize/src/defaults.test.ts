@@ -1,7 +1,7 @@
 // Requests built from parameter defaults, without an Observation (ADR 0033).
 import { Graph, type WasmsDocument } from "@wasms/core";
 import { describe, expect, it } from "vitest";
-import { materialize, materializeInteraction } from "./index.js";
+import { materialize, materializeInteraction, toRawRequest } from "./index.js";
 
 const ref = (type: string, n = 1) => `${type}_01KC000000000000000000000${n}`;
 const schema = (name: string) => `https://wasms.dev/schemas/0.6/core/${name}.json`;
@@ -100,5 +100,22 @@ describe("what is never built (ADR 0036)", () => {
     expect(materialize(http, { interactionId: ref("int") }).diagnostics).toEqual([]);
     Object.assign(http.interfaces[0]!, { transport: "websocket" });
     expect(materialize(http, { interactionId: ref("int") }).diagnostics.map((d) => d.code)).toEqual(["unsupported-transport"]);
+  });
+});
+
+describe("open lists (ADR 0037)", () => {
+  it("sends a method it has no name for, and leaves out a parameter in a location it does not know", () => {
+    const parameters = [{ name: "depth", in: "header", shape: { kind: "string" }, default: { literal: "1" } }, { name: "trace", in: "x-trailer", presence: "required", shape: { kind: "string" }, default: { literal: "abc" } }];
+    const g = graph("rest", { method: "PROPFIND", path: "/files", parameters }, [{ id: ref("obs"), stateRef: ref("st"), inputs: [{ parameter: "trace", literal: "xyz" }, { parameter: "depth", literal: "0" }] }]);
+    const unknown = [{ code: "unknown-location", message: "Parameter trace is sent in x-trailer, which is not a location this renderer knows. It is left out of the request.", target: "trace" }];
+    const t = materialize(g, { interactionId: ref("int") });
+    expect(t.request.method).toBe("PROPFIND");
+    expect(t.request.headers).toContainEqual({ name: "depth", value: "1" });
+    expect(t.slots.map((s) => s.id)).toEqual(["depth"]);
+    expect(t.diagnostics).toEqual(unknown);
+    const seen = materialize(g, { interactionId: ref("int"), observationId: ref("obs") });
+    expect(seen.slots.map((s) => s.id)).toEqual(["X-User", "depth"]);
+    expect(seen.diagnostics).toEqual(unknown);
+    expect(toRawRequest(seen).split("\r\n")[0]).toBe("PROPFIND /files HTTP/1.1");
   });
 });

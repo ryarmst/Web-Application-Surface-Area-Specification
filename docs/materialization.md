@@ -195,6 +195,7 @@ With an `observationId` the defaults are not used. A parameter that the Observat
 | `outbound` | The Interaction is a request that the application sends ([Protocols](protocols.md#direction-requests-the-application-sends)). No request is built and there are no slots. |
 | `unsupported-content-type` | The body's content type has no encoder; the first body value is written as text. |
 | `unknown-parameter` | An input matches no parameter and has no location of its own. |
+| `unknown-location` | A parameter is sent `in` a location with an `x-` name. It is left out of the request and has no slot. |
 | `no-default` | No Observation was given, and a required parameter has no `default`. |
 | `discriminator-not-applied`, `graphql-argument-not-applied`, `persisted-query-without-hash`, `unknown-xml-prefix`, `depth-limit` | The request was built, with the limit the message describes. |
 

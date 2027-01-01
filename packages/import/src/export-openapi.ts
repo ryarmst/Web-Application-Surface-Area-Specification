@@ -212,7 +212,8 @@ export function exportOpenApi(graph: Graph): OpenApiExport {
     // Parameters, and path parameters the template names but the model does not list.
     const all = rep.parameters ?? [];
     const parameters: Json[] = [];
-    for (const p of all.filter((x) => x.in !== "body")) {
+    // An `x-` location has no OpenAPI form.
+    for (const p of all.filter((x) => x.in !== "body" && !x.in.startsWith("x-"))) {
       const required = p.in === "path" || p.presence === undefined || p.presence === "required";
       let schema = position(p);
       if (p.presence === "nullable") schema = nullable(schema);

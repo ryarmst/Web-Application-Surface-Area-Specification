@@ -309,3 +309,53 @@ describe("transport, style and direction (ADR 0036)", () => {
     expect(lint(docs, "WASMS-L211")).toEqual(["WASMS-L211 /steps/1/interactionRef"]);
   });
 });
+
+describe("open lists (ADR 0037)", () => {
+  const rest = (method: string, parameters: Doc[] = []) => ({ safety: "safe", representation: { method, path: "/files", parameters } });
+
+  it("takes any HTTP method that is a token in upper case", async () => {
+    const { interactionSignature } = await import("./signature.js");
+    const { isStateChanging } = await import("./analysis.js");
+    for (const method of ["GET", "PROPFIND", "QUERY", "PURGE", "M-SEARCH", "VERSION-CONTROL"]) expect(schemaErrors(model(rest(method))), method).toEqual([]);
+    for (const method of ["get", "Propfind", "PRO PFIND", "", "GET/1"]) expect(schemaErrors(model(rest(method))), method).not.toEqual([]);
+    expect(interactionSignature({ protocol: "rest", representation: { method: "PROPFIND", path: "/files/{id}" } })).toBe("rest PROPFIND /files/{}");
+    // A method nobody knows counts as state-changing until `safety` says otherwise.
+    const propfind = graphOf(model({ ...rest("PROPFIND"), safety: undefined })).interactions[0]!;
+    expect(isStateChanging(propfind)).toBe(true);
+    expect(isStateChanging({ ...propfind, safety: "safe" })).toBe(false);
+    expect(lint(model({ ...rest("PROPFIND"), safety: undefined }), "WASMS-L204")).toEqual(["WASMS-L204 /safety"]);
+    // A Control names methods from the same list.
+    const control = { $schema: schemaUrl("core/control.json"), id: id("ctl", 1), applicationRef: IDS.app, name: "WAF", provenance: prov, type: "waf", appliesTo: { methods: ["PROPFIND"] } };
+    expect(schemaErrors([control])).toEqual([]);
+  });
+
+  it("takes an x- Shape Kind, checked against what every Shape has", () => {
+    const shaped = (shape: Doc) => model(rest("GET", [{ name: "q", in: "query", shape }]));
+    expect(schemaErrors(shaped({ kind: "x-protobuf", description: "d", semantic: "identifier", messageType: "shop.Order", fields: [{ number: 1 }] }))).toEqual([]);
+    expect(schemaErrors(shaped({ kind: "protobuf" }))).not.toEqual([]);
+    expect(schemaErrors(shaped({ kind: "x-protobuf", tracking: "sometimes" }))).not.toEqual([]);
+    // A known Kind is as strict as before.
+    expect(schemaErrors(shaped({ kind: "string", messageType: "x" }))).not.toEqual([]);
+    expect(lint(shaped({ kind: "x-protobuf" }), "WASMS-L212")).toEqual(["WASMS-L212 /representation/parameters/0/shape/kind"]);
+    const standalone = { $schema: schemaUrl("core/shape.json"), id: id("shp", 1), applicationRef: IDS.app, name: "Order message", provenance: prov, kind: "x-protobuf", messageType: "shop.Order" };
+    expect(schemaErrors([standalone])).toEqual([]);
+  });
+
+  it("takes an x- parameter location", () => {
+    const docs = model(rest("GET", [{ name: "trace", in: "x-trailer", shape: { kind: "string" } }, { name: "q", in: "query", shape: { kind: "string" } }]));
+    expect(schemaErrors(docs)).toEqual([]);
+    expect(schemaErrors(model(rest("GET", [{ name: "trace", in: "trailer", shape: { kind: "string" } }])))).not.toEqual([]);
+    expect(lint(docs, "WASMS-L212")).toEqual(["WASMS-L212 /representation/parameters/0/in"]);
+    expect(lint(docs).filter((f) => f.startsWith("WASMS-L0"))).toEqual([]);
+  });
+});
+
+describe("addresses and scope rules (ADR 0038)", () => {
+  it("notes a Target Scope whose name is only its address (WASMS-L213)", () => {
+    const named = (name: string) => model({}, (docs) => Object.assign(docs[1]!, { name }));
+    const baseUrl = named("x")[1]!.baseUrl as string;
+    const host = new URL(baseUrl).host;
+    for (const name of [host, host.toUpperCase(), baseUrl, `${baseUrl}/`]) expect(lint(named(name), "WASMS-L213"), name).toEqual(["WASMS-L213 /name"]);
+    for (const name of ["Shop API", `API on ${host}`, "API"]) expect(lint(named(name), "WASMS-L213"), name).toEqual([]);
+  });
+});

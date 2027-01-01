@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Towards 1.0, 5 of 5: any HTTP method, `x-` Shape Kinds and `x-` HTTP parameter locations (`WASMS-L212`, `unknown-location`, ADR 0037, [Orchestrator issue 73](https://github.com/ryarmst/The-Orchestrator/issues/73)); the model describes the application at a reference address, Target Scopes are named by role (`WASMS-L213`, ADR 0038, docs only). | (this commit) |
 | 2027-01-01 | Towards 1.0, 4 of 5: `style`, `transport` and `transports` in the protocol registry, `Interface.transport`, and `direction: outbound` for requests that the application sends, with `triggeredBy` and `outcome.outboundRef` (`WASMS-L023`, `WASMS-L024`, `WASMS-L211`, ADR 0036, [Orchestrator issue 76](https://github.com/ryarmst/The-Orchestrator/issues/76)). | (this commit) |
 | 2027-01-01 | Towards 1.0, 3 of 5: `operation` on an Interaction says what it does, with the list of `Outcome.effect` as `primitives/effect.json` (`WASMS-L110`, `WASMS-L210`, ADR 0035). | (this commit) |
 | 2027-01-01 | Towards 1.0, 2 of 5: `intendedAccess` on an Interaction says who should get in, and the analysis compares it with the Observations (`WASMS-A017`, `WASMS-A018`, `WASMS-L109`, `!` in `wasms matrix`, ADR 0034). | (this commit) |

@@ -109,6 +109,8 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L209": { level: "scan-ready", title: "No working request: no Observation got through and a required parameter has no default" },
   "WASMS-L210": { level: "scan-ready", title: "No Observation shows the stated operation" },
   "WASMS-L211": { level: "scan-ready", title: "Outbound Interaction used where a request is sent" },
+  "WASMS-L212": { level: "scan-ready", title: "Extension value that this tool does not understand" },
+  "WASMS-L213": { level: "scan-ready", title: "Target Scope is named after its address" },
 };
 
 /** Actions that only read, and actions that change something: what `safety` can contradict (WASMS-L110). */
@@ -216,6 +218,18 @@ const CREDENTIAL_NAME = /authorization|cookie|token|session|sess|sid|api[-_]?key
 /** The parameters an Interaction declares, whatever its protocol (registry/protocols.json says where they are). */
 export const parametersOf = (interaction: Interaction): ParamInfo[] => declaredParameters<ParamInfo>(interaction);
 
+/** Whether a name is only the address: the base URL, its host, or its host and port. */
+function isAddressOf(name: string, baseUrl: string): boolean {
+  const plain = name.trim().toLowerCase().replace(/\/+$/, "");
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return false;
+  }
+  return [baseUrl.toLowerCase().replace(/\/+$/, ""), url.host, url.hostname, url.origin].includes(plain);
+}
+
 export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[] {
   const max = ORDER[options.level ?? "scan-ready"];
   const out: LintFinding[] = [];
@@ -303,6 +317,10 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
         }
       }
       if (key === "kind" && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
+      // Only a Shape has a `kind` that can be an extension.
+      if (key === "kind" && typeof value === "string" && value.startsWith("x-")) {
+        report("WASMS-L212", `Shape Kind ${value} is an extension: tools keep the Shape and cannot check or build its values`, { id, path: ptr(path) });
+      }
       // Only Criteria have a string `condition`.
       if (value && typeof value === "object" && !Array.isArray(value) && typeof (value as Criterion).condition === "string") {
         const problem = criterionError(value as Criterion);
@@ -394,7 +412,12 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
     if (!usedShapes.has(shape.id)) report("WASMS-L105", `Shape '${shape.name}' is not referenced`, { id: shape.id });
   }
 
-  for (const scope of graph.targetScopes) if (!scope.baseUrl) report("WASMS-L207", `Target Scope '${scope.name}' has no baseUrl`, { id: scope.id });
+  for (const scope of graph.targetScopes) {
+    if (!scope.baseUrl) report("WASMS-L207", `Target Scope '${scope.name}' has no baseUrl`, { id: scope.id });
+    else if (isAddressOf(scope.name, scope.baseUrl)) {
+      report("WASMS-L213", `Target Scope '${scope.name}' is named after its address; name it by its role, such as "Shop API", so that a tool can find it when the address differs`, { id: scope.id, path: "/name" });
+    }
+  }
 
   return out.sort((a, b) => ORDER[a.level] - ORDER[b.level] || a.rule.localeCompare(b.rule));
 }
@@ -457,6 +480,14 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   }
   for (const [first, second] of contradictoryAccessRules(interaction)) {
     report("WASMS-L109", `intendedAccess rules ${first + 1} and ${second + 1} name the same \`who\` and disagree`, { id, path: `/intendedAccess/${second}` });
+  }
+  for (const member of protocolInfo(interaction.protocol)?.parameters ?? []) {
+    const list = (interaction.representation as unknown as Record<string, unknown>)[member.member];
+    (Array.isArray(list) ? (list as ParamInfo[]) : []).forEach((param, pi) => {
+      if (typeof param?.in === "string" && param.in.startsWith("x-")) {
+        report("WASMS-L212", `parameter '${param.name}' is sent in ${param.in}, an extension: tools keep the parameter and do not send it`, { id, path: `/representation/${member.member}/${pi}/in` });
+      }
+    });
   }
   // Parameter defaults: a value for a request that no Observation describes (docs/materialization.md#requests-from-defaults).
   const info = protocolInfo(interaction.protocol);

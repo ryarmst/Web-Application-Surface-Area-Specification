@@ -145,6 +145,7 @@ export interface Diagnostic {
     | "no-default"
     | "unsupported-content-type"
     | "unknown-parameter"
+    | "unknown-location"
     | "discriminator-not-applied"
     | "unknown-xml-prefix"
     | "graphql-argument-not-applied"
@@ -544,11 +545,23 @@ function httpParts(
     parts.push({ slot, location: input.location as HttpPart["location"], name, bodyPath: input.bodyPath });
   }
   const consumed = new Set<string>();
+  // A location with an `x-` name is one this renderer does not know: the parameter is left out and reported once.
+  const reported = new Set<string>();
+  const unknownLocation = (parameter: HttpParameter): boolean => {
+    if (["path", "query", "header", "cookie", "body"].includes(parameter.in)) return false;
+    if (!reported.has(parameter.name)) ctx.diagnostics.push({ code: "unknown-location", message: `Parameter ${parameter.name} is sent in ${parameter.in}, which is not a location this renderer knows. It is left out of the request.`, target: parameter.name });
+    reported.add(parameter.name);
+    return true;
+  };
   for (const input of ctx.observation?.inputs ?? []) {
     if (input.parameter && skip.has(input.parameter)) continue;
     const parameter = input.parameter ? byName.get(input.parameter) : undefined;
     const name = input.parameter ?? input.name ?? "";
     const location = parameter?.in ?? input.location;
+    if (parameter && unknownLocation(parameter)) {
+      consumed.add(parameter.name);
+      continue;
+    }
     if (!location || !["path", "query", "header", "cookie", "body"].includes(location)) {
       ctx.diagnostics.push({ code: "unknown-parameter", message: `Observation input ${name} matches no parameter and has no HTTP location.`, target: name });
       continue;
@@ -561,9 +574,9 @@ function httpParts(
     parts.push({ slot, location: location as HttpPart["location"], name, bodyPath, repeatable: parameter?.repeatable });
   }
   for (const parameter of parameters) {
-    if (consumed.has(parameter.name)) continue;
+    if (consumed.has(parameter.name) || unknownLocation(parameter)) continue;
     const slot = pushSlot(ctx, parameter.name, "parameter", locatorFor(parameter.in, parameter.name, parameter.bodyPath), parameterValue(ctx, parameter), parameter);
-    parts.push({ slot, location: parameter.in, name: parameter.name, bodyPath: parameter.bodyPath, repeatable: parameter.repeatable });
+    parts.push({ slot, location: parameter.in as HttpPart["location"], name: parameter.name, bodyPath: parameter.bodyPath, repeatable: parameter.repeatable });
   }
   return parts;
 }

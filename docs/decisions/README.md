@@ -40,3 +40,5 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0034](0034-intended-access.md) | Intended access is part of the model |
 | [0035](0035-operations.md) | An Interaction says what it does |
 | [0036](0036-transport-style-direction.md) | Transport, style and direction |
+| [0037](0037-open-lists.md) | Which closed lists are opened |
+| [0038](0038-addresses-and-scope-rules.md) | The model describes the application at a reference address |

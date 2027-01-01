@@ -245,6 +245,8 @@ These members are optional. Write them when you know the fact; leave them out wh
 - `operation` on an Interaction: what it does. `{ "action": "read", "entityRef": "ent_…", "scope": "instance" }`. `action` is one of `create`, `read`, `update`, `delete`, `search`, `side-effect`, `authenticate`, `deauthenticate`, `authorize`, `state-change`, `other`. `scope` is `instance` for one object that a parameter names, `collection` for a list, a search or a create. Do not derive it from the method alone: a `POST` can search.
 - `direction` on an Interaction: leave it out for a request to the application. A request that the application sends, such as a webhook or a callback, is an Interaction with `"direction": "outbound"`. Put it on an Interface of its own whose Target Scope is the receiver, and list the Interactions that cause it in `triggeredBy`. Never use an outbound Interaction in a Workflow step.
 - `transport` on an Interface: only when it is not the protocol's usual one, as in `"protocol": "graphql", "transport": "websocket"`.
+- `method` is the method as sent, in upper case, whatever it is (`PROPFIND`, `PURGE`). A Shape Kind or a parameter location that is not in the lists is written with `x-` in front, such as `x-protobuf`. Do not invent other values: `effect`, `disposition` and `safety` take only the listed ones.
+- Name a Target Scope by what it is for ("Shop API"), not by its host. Do not change `baseUrl` to point at another deployment; the tool that runs a test does that.
 
 ## Rules that fail most often
 

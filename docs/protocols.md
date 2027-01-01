@@ -117,7 +117,7 @@ No tool sends an outbound Interaction. `materialize` answers with the diagnostic
 }
 ```
 
-- **`in`**: `path`, `query`, `header`, `cookie`, or `body`. Body parameters use `bodyPath`—a JSON Pointer (`/items/0/sku`) for JSON bodies, or a field/part name for URL-encoded or multipart forms.
+- **`in`**: `path`, `query`, `header`, `cookie`, or `body`. Another location takes an `x-` name, such as `x-trailer`; tools keep such a parameter and do not send it (`WASMS-L212`, [ADR 0037](decisions/0037-open-lists.md)). Body parameters use `bodyPath`—a JSON Pointer (`/items/0/sku`) for JSON bodies, or a field/part name for URL-encoded or multipart forms.
 - **`presence`**: `required`, `optional`, `nullable`, `empty-allowed`, or `valueless`.
 - **Shape**: provide **exactly one** of `shapeRef` (standalone Shape) or `shape` (inline Shape).
 - **`hints`**: scanner insertion-point hints—`reflected`, `injectable`, `doNotFuzz`, `sinks`, and `notes`.
@@ -155,6 +155,7 @@ No tool sends an outbound Interaction. `materialize` answers with the diagnostic
 - Every `{token}` in `path` must match an `in: "path"` parameter, and vice versa (`WASMS-L006`).
 - Any representation with an `in: "body"` parameter must declare `requestContentType`.
 - Use `operationId` to preserve an OpenAPI operation identifier if imported from docs.
+- **Methods:** `method` is any HTTP method in upper case. `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE` and `CONNECT` are the common ones, and `PROPFIND`, `QUERY`, `PURGE` or a method of the application's own are valid too. A method other than `GET`, `HEAD` and `OPTIONS` needs a `safety` level (`WASMS-L204`) and counts as state-changing without one.
 - **RPC-over-HTTP endpoints:** When multiple distinct operations share the same method, path, and content type (such as `POST /api.php?action=deleteUser` or `X-Amz-Target` or OAuth `grant_type`), add a `discriminator`:
   ```json
   {

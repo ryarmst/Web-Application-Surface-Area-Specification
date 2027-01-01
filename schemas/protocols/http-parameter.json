@@ -11,13 +11,22 @@
       "description": "Parameter name. For path parameters, matches a {name} token in the path."
     },
     "in": {
-      "type": "string",
-      "enum": [
-        "path",
-        "query",
-        "header",
-        "cookie",
-        "body"
+      "description": "Where the value is sent. A location that this list lacks uses an x- name; tools carry such a parameter and do not send it.",
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "path",
+            "query",
+            "header",
+            "cookie",
+            "body"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^x-[a-z0-9-]+$"
+        }
       ]
     },
     "bodyPath": {

@@ -72,7 +72,7 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ---
 
-## Scan-Ready Rules (`WASMS-L201` – `WASMS-L211`)
+## Scan-Ready Rules (`WASMS-L201` – `WASMS-L213`)
 
 | Id | Rule | Details |
 | --- | --- | --- |
@@ -87,6 +87,8 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 | WASMS-L209 | No working request: no Observation got through and a required parameter has no default | An Interaction of a protocol whose requests are rendered has no Observation with disposition `allowed`, `redirected` or `partial`, and a parameter with `presence: "required"` or `in: "path"` has no `default`. Outbound Interactions are left out. No request that is meant to work can be built from the model. Add a `default` to the parameter, or record an Observation that got through. |
 | WASMS-L210 | No Observation shows the stated operation | The `allowed` Observations of an Interaction record outcomes, and none has the `effect` that `operation.action` states. Either the operation or the outcomes are wrong, or the Interaction does more than it says. |
 | WASMS-L211 | Outbound Interaction used where a request is sent | A Workflow step or an Auth Scheme's `sessionCheck` names an Interaction with `direction: "outbound"`. The application sends that request; no tool can, so the step or the check cannot run. |
+| WASMS-L212 | Extension value that this tool does not understand | A Shape has a Kind named `x-…`, or an HTTP parameter is sent `in` a location named `x-…` ([ADR 0037](decisions/0037-open-lists.md)). The model is valid and tools keep the value. They cannot check or build a value of such a Shape, and they do not send such a parameter. |
+| WASMS-L213 | Target Scope is named after its address | The name is only the host or the base URL. Name a Target Scope by its role, such as "Shop API": a tool that tests another deployment finds it by name, and the name stays true when the address changes ([Engagements](engagements.md#addresses-and-scope-rules)). |
 
 ---
 

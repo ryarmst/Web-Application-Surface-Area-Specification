@@ -231,7 +231,8 @@ export type { Protocol, Transport };
 
 export interface HttpParameter extends ShapeRefOrInline {
   name: string;
-  in: "path" | "query" | "header" | "cookie" | "body";
+  /** An `x-` location is carried and never sent. */
+  in: "path" | "query" | "header" | "cookie" | "body" | `x-${string}`;
   bodyPath?: string;
   presence?: Presence;
   repeatable?: boolean;
