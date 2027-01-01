@@ -33,7 +33,7 @@ import {
 import { addressOf } from "@wasms/materialize";
 import { ImportError } from "./har.js";
 import { isSocket } from "./socket.js";
-import { carriedValues, planImport, sessionLabel, type ImportReport, type Reading } from "./plan.js";
+import { carriedValues, keysOf, planImport, sessionLabel, type ImportReport, type Reading } from "./plan.js";
 
 /** `path` is a path template from the root of the host, or a URL. */
 export type Decision = (
@@ -167,8 +167,8 @@ async function apply(graph: Graph, d: Decision, exchanges: Exchange[], readings:
       if (!d.when.length) throw new ImportError("say when, with at least one criterion.");
       const onInterface = target?.id.startsWith("ifc_");
       if (!target || (!onInterface && !target.id.startsWith("int_"))) throw new ImportError("on is an Interaction or an Interface.");
-      const there = exchanges.filter((e) => {
-        const at = readings.get(e.hash)?.interaction;
+      const there = exchanges.flatMap((e) => keysOf(e).map((k) => ({ ...k, hash: e.hash }))).filter(({ key }) => {
+        const at = readings.get(key)?.interaction;
         return at === target.id || (onInterface && (graph.get(at ?? "") as Interaction | undefined)?.interfaceRef === target.id);
       });
       const matching = there.filter((e) => e.entry.response && criteriaMatch(d.when, scopeFromExchange(e.entry)) === true);

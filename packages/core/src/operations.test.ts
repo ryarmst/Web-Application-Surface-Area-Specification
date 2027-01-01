@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  classifyExchange, Graph, graphqlBatchSize, graphqlDocumentHash, graphqlError, isSoapFault, jsonRpcMethod, normalizeGraphqlDocument, readGraphql, readInputs, readSoap, requestInputs, requestParameters, withGraphqlArguments,
+  classifyExchange, Graph, entriesOf, graphqlBatch, graphqlDocumentHash, graphqlError, isSoapFault, jsonRpcMethod, normalizeGraphqlDocument, readGraphql, readInputs, readSoap, requestInputs, requestParameters, withGraphqlArguments,
   type CapturedRequest, type HarEntry, type Interaction, type WasmsDocument,
 } from "./index.js";
 
@@ -36,8 +36,24 @@ describe("reading GraphQL requests", () => {
     expect(readGraphql({ method: "GET", url: "https://a.test/search?query=dune", headers: [] })).toBeUndefined();
     // A fragment that contains itself does not loop.
     expect(readGraphql(gql({ query: "{ a { ...F } } fragment F on A { b(x: 1) { ...F } }" }))?.arguments).toHaveLength(1);
-    expect(graphqlBatchSize(gql([{ query: "{ a }" }, { query: "{ b }" }]))).toBe(2);
-    expect(graphqlBatchSize(gql([{ a: 1 }]))).toBe(0);
+  });
+
+  it("takes a batch apart, each operation with its own answer", () => {
+    const sent = [{ query: "query A { a }" }, { query: "query B { b }" }, { query: "query A { a }" }, { query: "{ c(x: 1) }" }];
+    const batch = (payload: unknown, answer: unknown) => ({ request: { method: "POST", url: "https://a.test/graphql", headers: [], postData: { mimeType: "application/json", text: JSON.stringify(payload) } }, response: { status: 200, headers: [], content: { mimeType: "application/json", text: JSON.stringify(answer) } } }) as HarEntry;
+    const answers = (entries: HarEntry[] | undefined) => entries?.map((e) => JSON.parse(e.response!.content!.text!) as unknown);
+    const whole = batch(sent, [1, 2, 3, 4]);
+    expect(graphqlBatch(whole)?.map((e) => JSON.parse(e.request.postData!.text!) as unknown)).toEqual(sent);
+    expect(answers(graphqlBatch(whole))).toEqual([1, 2, 3, 4]);
+    // One answer to all of them, such as a refusal, is the answer to each.
+    expect(answers(graphqlBatch(batch(sent.slice(0, 2), { errors: [] })))).toEqual([{ errors: [] }, { errors: [] }]);
+    for (const other of [[{ a: 1 }], [{ query: "shoes" }], [], { query: "{ a }" }]) expect(graphqlBatch(batch(other, {}))).toBeUndefined();
+
+    const of = (representation: object, entry = whole) => answers(entriesOf({ protocol: "graphql", representation: { path: "/graphql", operationType: "query", ...representation } as never }, entry));
+    expect(of({ operationName: "A" })).toEqual([1, 3]);
+    expect(of({ documentHash: "sha256:0", document: "{ c(x: 2) }" })).toEqual([4]);
+    expect(of({ operationName: "Z" })).toEqual([]);
+    expect(of({ operationName: "Z" }, batch({ query: "{ a }" }, 1))).toEqual([1]);
   });
 
   it("gives one hash to one operation, whatever its layout and values", async () => {

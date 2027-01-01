@@ -13,10 +13,11 @@
 // them as one changeset (a store) or to a folder.
 import { CriterionError, evaluateCriteria } from "./criteria.js";
 import { scopeFromExchange } from "./evidence.js";
+import { entriesOf } from "./graphql.js";
 import type { Graph } from "./graph.js";
 import { proposeResponseSignature } from "./capture.js";
 import { canonicalJson } from "./signature.js";
-import type { Corroboration, AuthScheme, Criterion, Disposition, Exchange, Interaction, Observation, Provenance, State, WasmsDocument } from "./types.js";
+import type { Corroboration, AuthScheme, Criterion, Disposition, Exchange, HarEntry, Interaction, Observation, Provenance, State, WasmsDocument } from "./types.js";
 
 /** Criteria matched by an exchange: true, false, or undefined when they cannot be decided. */
 export function criteriaMatch(criteria: Criterion[] | undefined, scope: ReturnType<typeof scopeFromExchange>): boolean | undefined {
@@ -47,16 +48,22 @@ export interface EvidenceVerdict {
  * that, the status and content type it records. Contradictions are those WASMS-A001
  * reports: the Observation's signature fails, the exchange matches the Interface's
  * signature for another disposition, or it matches an Auth Scheme's unauthenticated
- * signature while the Observation says otherwise.
+ * signature while the Observation says otherwise. Of a GraphQL batch, only the
+ * operations of the Interaction count, and one that bears the Observation out is enough.
  */
 export function judgeEvidence(graph: Graph, interaction: Interaction, o: Observation, exchange: Exchange): EvidenceVerdict {
+  const verdicts = entriesOf(interaction, exchange.entry).map((entry) => judgeEntry(graph, interaction, o, entry));
+  return verdicts.find((v) => v.verdict === "pass") ?? verdicts[0] ?? { verdict: "undecided", reasons: [], detail: "the exchange is a batch without this operation" };
+}
+
+function judgeEntry(graph: Graph, interaction: Interaction, o: Observation, entry: HarEntry): EvidenceVerdict {
   const reasons: string[] = [];
-  if (!exchange.entry.response) return { verdict: "undecided", reasons, detail: "the exchange has no response" };
+  if (!entry.response) return { verdict: "undecided", reasons, detail: "the exchange has no response" };
   const iface = graph.interfaceOf(interaction);
   const state = graph.get(o.stateRef) as State | undefined;
   // A State without an Auth Scheme (Anonymous, say) is judged by the Interface's.
   const schemes = (state?.authSchemeRef ? [state.authSchemeRef] : (iface?.authSchemeRefs ?? [])).map((id) => graph.get(id) as AuthScheme | undefined).filter((s): s is AuthScheme => !!s);
-  const scope = scopeFromExchange(exchange.entry);
+  const scope = scopeFromExchange(entry);
   // An Observation's own signature says how its disposition shows here (a 404 that means
   // denied, say); the Interface's defaults judge only Observations without one.
   const own = criteriaMatch(o.response?.signature, scope);
