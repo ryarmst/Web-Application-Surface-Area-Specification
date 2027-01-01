@@ -1,0 +1,27 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "protocol-styles",
+  "description": "The API style of a protocol, apart from how its messages travel (`style` of an entry in registry/protocols.json).",
+  "entries": [
+    {
+      "term": "rest",
+      "description": "A method and a path address a resource or a procedure."
+    },
+    {
+      "term": "graphql",
+      "description": "Named operations in a query language, sent to one address."
+    },
+    {
+      "term": "soap",
+      "description": "XML envelopes with an operation element."
+    },
+    {
+      "term": "document",
+      "description": "Pages, redirects and form posts that a browser navigates."
+    },
+    {
+      "term": "messages",
+      "description": "Named messages on a connection, without a request and a response for each."
+    }
+  ]
+}

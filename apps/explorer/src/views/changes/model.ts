@@ -59,7 +59,9 @@ const MAPPING = new Set(["operations", "templates", "skip", "noFit", "results"])
 const entryKey = (v: unknown): string => {
   if (!isObject(v)) return canonicalJson(v ?? null);
   const id = v.id ?? v.ref ?? v.name ?? v.parameter;
-  return id === undefined ? canonicalJson(v) : canonicalJson([id, v.in ?? null]);
+  if (id !== undefined) return canonicalJson([id, v.in ?? null]);
+  const { provenance: _provenance, ...says } = v;
+  return canonicalJson(says);
 };
 
 export function differences(graph: Graph, before: Json, after: Json, prefix = "", quiet = false): Line[] {
@@ -96,9 +98,9 @@ function listDifferences(graph: Graph, was: unknown[], now: unknown[], label: st
     const count = (list: unknown[]) => (list.length ? `${list.length} ${list.length === 1 ? "exchange" : "exchanges"}` : undefined);
     if (gone.length || added.length) return [{ label, was: count(gone), now: count(added), quiet }];
   }
-  const one = label.replace(/s$/, "");
+  const one = label.replace(/([^s])s$/, "$1");
   const out: Line[] = [];
-  for (const [k, v] of next) if (isObject(v) && isObject(old.get(k))) out.push(...differences(graph, old.get(k) as Json, v, `${one} ${String(v.name ?? v.parameter ?? brief(graph, v.id ?? v.ref))}`, quiet));
+  for (const [k, v] of next) if (isObject(v) && isObject(old.get(k))) out.push(...differences(graph, old.get(k) as Json, v, `${one} ${String(v.name ?? v.parameter ?? brief(graph, v.id ?? v.ref ?? v))}`, quiet));
   if ([...gone, ...added].some(isObject)) {
     out.push(...gone.map((v) => ({ label: one, was: brief(graph, v), quiet })), ...added.map((v) => ({ label: one, now: brief(graph, v), quiet })));
   } else if (gone.length || added.length) out.push({ label, ...(gone.length && { was: brief(graph, gone) }), ...(added.length && { now: brief(graph, added) }), quiet });

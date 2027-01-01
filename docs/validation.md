@@ -32,11 +32,12 @@ Key structural rules enforced by schema:
 
 ### Regenerating Derived Schema Artifacts
 
-`scripts/generate.mjs` generates four derived artifacts from `registry/object-types.json` and `schemas/kinds/`:
+`scripts/generate.mjs` generates the derived artifacts from `registry/object-types.json`, `registry/protocols.json` and `schemas/kinds/`:
 - `schemas/meta/ids.json` (typed ID regex patterns)
+- `schemas/protocols/protocol.json` (protocol names) and the protocol branches of `schemas/core/interaction.json`
 - `schemas/kinds/shape.json` (Kind dispatcher)
 - `schemas/wasms.json` (full catalog)
-- `packages/core/src/generated/{schemas,registries}.ts` (browser + Node bundles)
+- `packages/core/src/generated/{schemas,registries,protocols}.ts` (browser + Node bundles, and the protocol registry as typed data)
 
 After editing any schema, Kind, or registry file, regenerate and verify:
 
@@ -72,6 +73,7 @@ npx wasms matrix examples/simple-spa
 Prints an **Interaction × State** coverage table:
 - Observed dispositions appear directly in each cell (e.g., `allowed`, `denied`, `allowed,denied`).
 - **`UNTESTED`** marks an applicable State with no Observation on that Interaction.
+- **`!`** after a cell marks Observations that contradict the Interaction's `intendedAccess` ([Roles & Principals](roles-and-principals.md#intended-access)).
 - **`-`** marks a State excluded by the Interface's `applicableStateRefs`.
 
 The browser Explorer renders the same matrix interactively.

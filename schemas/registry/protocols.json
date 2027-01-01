@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/registry/protocols.json",
+  "title": "Protocols Registry",
+  "description": "The protocols of an Interface, and what tools need to know of each without protocol-specific code.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "not": {
+              "pattern": "^x-"
+            },
+            "description": "The value of `protocol`. Names that start with x- are for custom protocols and are never registered."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schema": {
+            "type": "string",
+            "pattern": "^protocols/[a-z0-9-]+\\.json$",
+            "description": "Schema of the representation, relative to schemas/."
+          },
+          "style": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "The API style, a term of registry/protocol-styles.json."
+          },
+          "transport": {
+            "$ref": "../primitives/vocabulary-term.json",
+            "description": "How messages travel unless the Interface says otherwise: a term of registry/transports.json, and the first of `transports`."
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "$ref": "../primitives/vocabulary-term.json"
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The transports an Interface of this protocol can name in `transport`, the default first."
+          },
+          "signature": {
+            "type": "array",
+            "description": "The parts of the canonical signature after the protocol name, in order. The parts are joined with one space.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A member of the representation. Without a rule the part is its value, or empty when it is absent."
+                },
+                "firstOf": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 2,
+                  "description": "The value of the first of these members that is present, or empty."
+                },
+                "rule": {
+                  "enum": [
+                    "uppercase",
+                    "path-template",
+                    "rest-content-type",
+                    "http-discriminator",
+                    "websocket-discriminator",
+                    "soap-qualified-operation"
+                  ],
+                  "description": "A rule that is code in every implementation (docs/protocols.md). uppercase and path-template change the value of `field`; the others read the representation and may leave the part out."
+                }
+              },
+              "anyOf": [
+                {
+                  "required": [
+                    "field"
+                  ]
+                },
+                {
+                  "required": [
+                    "firstOf"
+                  ]
+                },
+                {
+                  "required": [
+                    "rule"
+                  ]
+                }
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "parameters": {
+            "type": "array",
+            "description": "The members of the representation that hold lists of parameters.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "member": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "in": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "description": "The locations a parameter of this list can have in `in`. Absent when its parameters have no `in`."
+                }
+              },
+              "required": [
+                "member"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "operationLabel": {
+            "type": "object",
+            "description": "The short label of an Interaction in tables: a verb and a target.",
+            "properties": {
+              "verb": {
+                "$ref": "#/$defs/labelPart"
+              },
+              "target": {
+                "$ref": "#/$defs/labelPart"
+              }
+            },
+            "required": [
+              "verb",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "sendable": {
+            "type": "boolean",
+            "description": "Whether @wasms/materialize renders a request for an Interaction of this protocol. It does so over the http transport only."
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "schema",
+          "style",
+          "transport",
+          "transports",
+          "signature",
+          "parameters",
+          "operationLabel",
+          "sendable"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "name",
+    "description",
+    "entries"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "labelPart": {
+      "type": "object",
+      "description": "The value of `field` after `prefix`, or `default` when the member is absent.",
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "default": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

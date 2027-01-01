@@ -264,7 +264,7 @@ describe("exportOpenApi", () => {
       "simple-spa": { operations: 7, left: 1 }, // the home page is a document Interaction
       // Three document Interactions; two token grants share POST /oauth2/token, so one is written without its discriminator and one is left out.
       "oauth-flow": { operations: 2, left: 5 },
-      "graphql-api": { operations: 0, left: 3 },
+      "graphql-api": { operations: 0, left: 4 }, // three GraphQL operations, and a webhook that the application sends
       "soap-service": { operations: 0, left: 2 },
     });
     const { graph } = await loadFolder(join(EXAMPLES, "simple-spa"));

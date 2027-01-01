@@ -1,4 +1,4 @@
-import type { Graph } from "@wasms/core";
+import { accessMismatches, intendedAccess, isOutbound, type AccessMismatch, type Graph, type IntendedAccess } from "@wasms/core";
 import { useMemo, useState } from "react";
 import { ShowMore, useRowLimit } from "../../components/ShowMore";
 import { DispositionMark, Untested } from "../../components/badges";
@@ -9,7 +9,25 @@ import { EngagementPicker } from "../../components/EngagementPicker";
 import { useEngagement } from "../../store/engagement";
 import { useExplorer } from "../../store/explorer";
 import { authzMatrix, interactionSummary } from "../../model/describe";
+import { Contradiction, Outbound } from "../surface/columns";
 
+
+const MISMATCH: Record<AccessMismatch["kind"], string> = {
+  "not-intended": "Allowed, but the intended access is denied.",
+  "not-own": "Allowed on another Principal's object, but only own objects are intended.",
+  "not-granted": "Denied, but the intended access is allowed.",
+};
+
+/** What the Interaction's rules say the State should get; nothing when no rule covers it. */
+function Intended({ intended }: { intended: IntendedAccess | undefined }) {
+  if (!intended) return null;
+  const text = `${intended.access}${intended.access === "allowed" && intended.objects === "own" ? ", own objects" : ""}`;
+  return (
+    <small className="intended" title={`Intended access: ${text} (${intended.basis})`}>
+      intended: {text}
+    </small>
+  );
+}
 
 /** Interactions × States, with filters and "Add Observation" on untested cells (plan 8). */
 export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string }) {
@@ -20,16 +38,31 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
   const [iface, setIface] = useState("");
   const [group, setGroup] = useState("");
   const [gaps, setGaps] = useState(false);
+  const [contra, setContra] = useState(false);
+  // Where Observations contradict the intended access, by Interaction and State: the comparison `wasms matrix` and WASMS-A017 make.
+  const mismatches = useMemo(() => {
+    const out = new Map<string, Map<string, AccessMismatch[]>>();
+    for (const interaction of graph.interactions) {
+      for (const m of accessMismatches(graph, interaction)) {
+        const byState = out.get(interaction.id) ?? new Map<string, AccessMismatch[]>();
+        byState.set(m.stateRef, [...(byState.get(m.stateRef) ?? []), m]);
+        out.set(interaction.id, byState);
+      }
+    }
+    return out;
+  }, [graph]);
   const groups = useMemo(() => [...new Set(graph.interactions.map((i) => i.group).filter((g): g is string => !!g))].sort(), [graph]);
   const rows = all.filter(
     ({ interaction, cells }) =>
       (!iface || interaction.interfaceRef === iface) &&
       (!group || interaction.group === group) &&
-      (!gaps || [...cells.values()].some((c) => c.kind === "untested")),
+      (!gaps || [...cells.values()].some((c) => c.kind === "untested")) &&
+      (!contra || mismatches.has(interaction.id)),
   );
+  const contradicting = rows.reduce((n, r) => n + (mismatches.get(r.interaction.id)?.size ?? 0), 0);
   // With one Interface chosen, States that cannot use it are left out.
   const states = graph.states.filter((s) => !iface || rows.some((r) => r.cells.get(s.id)?.kind !== "not-applicable"));
-  const [limit, setLimit] = useRowLimit(`${iface}|${group}|${gaps}`);
+  const [limit, setLimit] = useRowLimit(`${iface}|${group}|${gaps}|${contra}`);
   const untested = rows.reduce((n, r) => n + [...r.cells.values()].filter((c) => c.kind === "untested").length, 0);
   const choose = (label: string, value: string, set: (v: string) => void, options: Array<{ value: string; label: string }>) => (
     <label>
@@ -50,6 +83,7 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
         <h1>Authorization matrix</h1>
         <span className="muted mono">
           {rows.length} × {states.length} · {untested} untested
+          {contradicting > 0 && ` · ${contradicting} ${contradicting === 1 ? "contradicts" : "contradict"} the intended access`}
         </span>
       </header>
       <div className="view-toolbar">
@@ -59,6 +93,11 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
         <label>
           <input type="checkbox" checked={gaps} onChange={(e) => setGaps(e.target.checked)} /> Gaps only
         </label>
+        {(mismatches.size > 0 || contra) && (
+          <label>
+            <input type="checkbox" checked={contra} onChange={(e) => setContra(e.target.checked)} /> Contradictions only
+          </label>
+        )}
       </div>
       {rows.length === 0 && all.length > 0 ? (
         <p className="view-note">
@@ -69,6 +108,7 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
               setIface("");
               setGroup("");
               setGaps(false);
+              setContra(false);
             }}
           >
             Clear filters
@@ -96,11 +136,16 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
                     <button className="link" onClick={() => select(interaction.id)}>
                       {interaction.name}
                     </button>
-                    <small className="mono">{interactionSummary(interaction)}</small>
+                    <small className="mono">
+                      {interactionSummary(interaction)}
+                      {isOutbound(interaction) && <Outbound />}
+                    </small>
                     {scope && !scope.inScope && <small title={scope.reason}>Out of scope</small>}
                   </th>
                   {states.map((s) => {
                     const cell = cells.get(s.id)!;
+                    const intended = interaction.intendedAccess?.length ? intendedAccess(interaction, s) : undefined;
+                    const wrong = mismatches.get(interaction.id)?.get(s.id) ?? [];
                     if (cell.kind === "not-applicable")
                       return (
                         <td key={s.id} className="na" title="Not applicable">
@@ -124,20 +169,23 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
                           >
                             <Untested />
                           </button>
+                          <Intended intended={intended} />
                         </td>
                       );
                     const first = cell.observationIds[0]!;
                     return (
-                      <td key={s.id} className={cell.observationIds.includes(sel ?? "") ? "observed selected" : "observed"} onContextMenu={onObjectContextMenu(first)}>
+                      <td key={s.id} className={["observed", cell.observationIds.includes(sel ?? "") && "selected", wrong.length > 0 && "contradicts"].filter(Boolean).join(" ")} onContextMenu={onObjectContextMenu(wrong[0]?.observation.id ?? first)}>
                         <button
                           className="cell"
-                          title="Select the Observation"
-                          onClick={() => select(first)}
+                          title={wrong.length ? [...new Set(wrong.map((m) => MISMATCH[m.kind]))].join(" ") : "Select the Observation"}
+                          onClick={() => select(wrong[0]?.observation.id ?? first)}
                         >
                           {cell.dispositions.map((d, i) => (
                             <DispositionMark key={i} value={d} />
                           ))}
+                          {wrong.length > 0 && <Contradiction />}
                         </button>
+                        <Intended intended={intended} />
                       </td>
                     );
                   })}

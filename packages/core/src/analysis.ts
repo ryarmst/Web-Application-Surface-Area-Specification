@@ -1,8 +1,10 @@
 // Analysis rules (docs/analysis-rules.md): heuristic checks for likely problems in the
 // model or in the target. Unlike lint rules they can be wrong, so each result has a
 // confidence and a stable key that a suppression can name.
+import { accessMismatches } from "./access.js";
 import { effectiveMethod, type Graph } from "./graph.js";
 import { idTime } from "./ids.js";
+import { declaredParameters, isOutbound } from "./protocols.js";
 import { canonicalJson } from "./signature.js";
 import { judgeEvidence } from "./verify.js";
 import type {
@@ -10,14 +12,12 @@ import type {
   Disposition,
   Exchange,
   GraphqlRepresentation,
-  HttpParameter,
   Input,
   Interaction,
   Interface,
   Observation,
   Shape,
   ShapeRefOrInline,
-  SoapRepresentation,
   State,
   Workflow,
 } from "./types.js";
@@ -72,6 +72,8 @@ export const ANALYSIS_RULES: Record<string, { title: string; confidence: Analysi
   "WASMS-A014": { title: "Orphan data flow", confidence: "low" },
   "WASMS-A015": { title: "Dead Control or Auth Scheme", confidence: "medium" },
   "WASMS-A016": { title: "Possible CSRF gap", confidence: "low" },
+  "WASMS-A017": { title: "Access that the model says is not intended", confidence: "high" },
+  "WASMS-A018": { title: "Intended access was denied", confidence: "low" },
 };
 
 /** Standard flows whose Interactions are open or special by design (login, sign-up, logout…). */
@@ -93,15 +95,7 @@ export function isStateChanging(interaction: Interaction): boolean {
 }
 
 /** The declared parameters of an Interaction, whatever its protocol. */
-function parametersOf(interaction: Interaction): Array<{ name: string; hints?: { doNotFuzz?: boolean } } & ShapeRefOrInline> {
-  const rep = interaction.representation as Record<string, unknown>;
-  if (interaction.protocol === "graphql") {
-    const g = rep as unknown as GraphqlRepresentation;
-    return [...(g.variables ?? []), ...(g.arguments ?? []), ...(g.headers ?? [])];
-  }
-  if (interaction.protocol === "soap") return (rep as unknown as SoapRepresentation).parameters ?? [];
-  return (rep.parameters as HttpParameter[] | undefined) ?? [];
-}
+const parametersOf = (interaction: Interaction) => declaredParameters<{ name: string; hints?: { doNotFuzz?: boolean } } & ShapeRefOrInline>(interaction);
 
 /** Where an Interaction's declared parameter goes, for Inputs that name it and inherit its location. */
 function locationOf(interaction: Interaction, parameter: string | undefined): string | undefined {
@@ -219,13 +213,14 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
   };
   const nameOf = (id: string) => (graph.get(id) as { name?: string } | undefined)?.name ?? graph.observation(id)?.observation.name ?? id;
   const authFlows = authFlowInteractions(graph);
-  const findingTargets = new Set(graph.findings.flatMap((f) => f.targetRefs));
-  const findingsAbout = (ids: string[], codes: string[]) => graph.findings.some((f) => f.targetRefs.some((t) => ids.includes(t)) && (!codes.length || (!!f.code && codes.includes(f.code))));
+  const findingTargets = new Set(graph.findings.flatMap((f) => f.targetRefs ?? []));
+  const findingsAbout = (ids: string[], codes: string[]) => graph.findings.some((f) => (f.targetRefs ?? []).some((t) => ids.includes(t)) && (!codes.length || (!!f.code && codes.includes(f.code))));
 
   for (const interaction of graph.interactions) {
     const iface = graph.interfaceOf(interaction);
     const observations = interaction.observations ?? [];
-    const changing = isStateChanging(interaction);
+    // Rules about what a tool sends do not apply to a request that the Application sends.
+    const changing = !isOutbound(interaction) && isStateChanging(interaction);
     const inAuthFlow = authFlows.has(interaction.id);
 
     // A001: the linked exchange contradicts the recorded disposition.
@@ -298,6 +293,33 @@ export function analyzeGraph(graph: Graph, options: AnalysisOptions = {}): Analy
             { action: "raise-finding", label: "Raise IDOR Finding", kind: "vulnerability", code: "idor", targetRefs: targets },
             { action: "raise-finding", label: "Record expected access", kind: "behavior", code: "idor", targetRefs: targets },
           ],
+        });
+      }
+    }
+
+    // A017 and A018: what was observed against what the Interaction says is intended.
+    if (on("WASMS-A017") || on("WASMS-A018")) {
+      for (const m of accessMismatches(graph, interaction)) {
+        const o = m.observation;
+        const index = observations.indexOf(o);
+        const who = nameOf(m.stateRef);
+        const basis = m.intended.basis === "stated" ? "is stated" : "is assumed";
+        if (m.kind === "not-granted") {
+          if (on("WASMS-A018")) {
+            report("WASMS-A018", o.id, `${who} was denied ${interaction.name}, which ${basis} to be allowed for it.`, {
+              path: `/observations/${index}`,
+              suggestion: "Check the inputs and the session of the Observation, or correct intendedAccess.",
+            });
+          }
+          continue;
+        }
+        if (!on("WASMS-A017") || findingTargets.has(o.id)) continue;
+        const own = m.kind === "not-own";
+        report("WASMS-A017", o.id, own ? `${who} was allowed ${interaction.name} on another user's object, and access ${basis} to be for its own objects only.` : `${who} was allowed ${interaction.name}, and ${basis} to be denied it.`, {
+          path: `/observations/${index}`,
+          detail: m.kind,
+          suggestion: "Raise a Finding, or correct intendedAccess if the access is meant.",
+          fixes: [{ action: "raise-finding", label: own ? "Raise IDOR Finding" : "Raise Finding", kind: "vulnerability", code: own ? "idor" : "bfla", targetRefs: [interaction.id, o.id] }],
         });
       }
     }

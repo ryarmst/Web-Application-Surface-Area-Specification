@@ -1,7 +1,7 @@
 // Formatting shared by the tools. Answers are plain text, as short as they can be
 // while still naming every object by its id.
 import { randomBytes } from "node:crypto";
-import { OBJECT_TYPES, interactionSummary, nameOf, type AuthScheme, type Context, type Control, type Engagement, type Entity, type Finding, type Graph, type Interaction, type Interface, type ObjectType, type Principal, type Provenance, type Role, type Shape, type State, type TargetScope, type Technology, type WasmsDocument, type Workflow } from "@wasms/core";
+import { OBJECT_TYPES, interactionSummary, nameOf, operationPhrase, type AuthScheme, type Context, type Control, type Engagement, type Entity, type Finding, type Graph, type Interaction, type Interface, type ObjectType, type Principal, type Provenance, type Role, type Shape, type State, type TargetScope, type Technology, type WasmsDocument, type Workflow } from "@wasms/core";
 
 /** The longest answer a tool gives, in characters. */
 export const MAX_ANSWER = 40_000;
@@ -68,7 +68,7 @@ export function summary(graph: Graph, id: string, type: ObjectType): string {
   switch (type) {
     case "interaction": {
       const i = doc as Interaction;
-      parts.push(`${i.protocol} ${oneLine(interactionSummary(i))}`, originOf(graph, graph.interfaceOf(i)), i.safety, count(i.observations?.length ?? 0, "observation"));
+      parts.push(`${i.protocol} ${oneLine(interactionSummary(i))}`, originOf(graph, graph.interfaceOf(i)), operationPhrase(graph, i) && oneLine(operationPhrase(graph, i)!, 80), i.safety, count(i.observations?.length ?? 0, "observation"));
       break;
     }
     case "interface":

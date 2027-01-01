@@ -45,6 +45,11 @@
       }
     ]
   },
+  "operation": {
+    "action": "update",
+    "entityRef": "ent_01M8QEDC0G000000000000000G",
+    "scope": "instance"
+  },
   "safety": "state-changing",
   "group": "Account",
   "observations": [

@@ -1,14 +1,8 @@
 // Interaction signatures (docs/protocols.md#interaction-identity): the canonical
 // key that decides whether two requests are the same Interaction.
-import type {
-  Discriminator,
-  DocumentRepresentation,
-  GraphqlRepresentation,
-  Interaction,
-  RestRepresentation,
-  SoapRepresentation,
-  WebsocketRepresentation,
-} from "./types.js";
+import type { SignatureRule } from "./generated/protocols.js";
+import { protocolInfo } from "./protocols.js";
+import type { Discriminator, Interaction, RestRepresentation } from "./types.js";
 
 /** A media type, as schemas/primitives/mime-type.json has it. */
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&\-^_.+]{0,126}\/[a-z0-9][a-z0-9!#$&\-^_.+]{0,126}$/;
@@ -36,44 +30,54 @@ export const isCompleteDiscriminator = (d: unknown): d is Discriminator => {
   return (place === "query" || place === "header" || place === "body") && typeof nameOrPath === "string" && !!nameOrPath && typeof value === "string" && !!value;
 };
 
-const discriminatorPart = (d: Discriminator | undefined) => (isCompleteDiscriminator(d) ? [`${d.in}:${d.nameOrPath}=${d.value}`] : []);
-
-function restSignature(rep: RestRepresentation): string {
+/**
+ * The signature rules that registry/protocols.json names: what is not a plain member value.
+ * A rule gets the representation and the value of the part's `field`; undefined leaves the part out.
+ */
+const RULES: Record<SignatureRule, (rep: Record<string, unknown>, value: unknown) => string | undefined> = {
+  uppercase: (_, value) => (value as string).toUpperCase(),
+  "path-template": (_, value) => normalizePathTemplate(value as string),
   // A request has a body when a body parameter is modelled, or when a content type
   // is recorded for a method that can carry one (a draft imported before its body
   // parameters are extracted keeps the same signature once they are added).
-  const hasBody =
-    (rep.parameters ?? []).some((p) => p.in === "body") || (!!rep.requestContentType && !BODYLESS_METHODS.has(rep.method.toUpperCase()));
-  const parts = ["rest", rep.method.toUpperCase(), normalizePathTemplate(rep.path)];
-  if (hasBody) parts.push(normalizeContentType(rep.requestContentType) ?? "");
-  return [...parts, ...discriminatorPart(rep.discriminator)].join(" ");
-}
+  "rest-content-type": (r) => {
+    const rep = r as unknown as RestRepresentation;
+    const hasBody = (rep.parameters ?? []).some((p) => p.in === "body") || (!!rep.requestContentType && !BODYLESS_METHODS.has(rep.method.toUpperCase()));
+    return hasBody ? (normalizeContentType(rep.requestContentType) ?? "") : undefined;
+  },
+  "http-discriminator": (rep) => (isCompleteDiscriminator(rep.discriminator) ? `${rep.discriminator.in}:${rep.discriminator.nameOrPath}=${rep.discriminator.value}` : undefined),
+  "websocket-discriminator": (rep) => {
+    const d = rep.discriminator as { bodyPath?: string; value?: string } | undefined;
+    return d?.bodyPath && d.value ? `${d.bodyPath}=${d.value}` : undefined;
+  },
+  "soap-qualified-operation": (rep) => `{${rep.namespace}}${rep.operation}`,
+};
 
-export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation">): string {
-  const rep = interaction.representation;
-  switch (interaction.protocol) {
-    case "rest":
-      return restSignature(rep as RestRepresentation);
-    case "document": {
-      const d = rep as DocumentRepresentation;
-      return ["document", d.method, normalizePathTemplate(d.path), d.navigationKind, ...discriminatorPart(d.discriminator)].join(" ");
-    }
-    case "graphql": {
-      const g = rep as GraphqlRepresentation;
-      return ["graphql", normalizePathTemplate(g.path), g.operationType, g.operationName ?? g.documentHash ?? ""].join(" ");
-    }
-    case "soap": {
-      const s = rep as SoapRepresentation;
-      return ["soap", normalizePathTemplate(s.path), s.soapAction ?? "", `{${s.namespace}}${s.operation}`].join(" ");
-    }
-    case "websocket": {
-      const w = rep as WebsocketRepresentation;
-      const disc = w.discriminator?.bodyPath && w.discriminator.value ? `${w.discriminator.bodyPath}=${w.discriminator.value}` : "";
-      return ["websocket", normalizePathTemplate(w.path), w.direction, w.messageName, disc].join(" ").trim();
-    }
-    default:
-      return `${interaction.protocol} ${canonicalJson(rep)}`;
+/** The members an `x-` representation names as its signature, if it names any. */
+const customSignature = (rep: Record<string, unknown>): string[] | undefined =>
+  Array.isArray(rep.signature) && rep.signature.length && rep.signature.every((n) => typeof n === "string") ? (rep.signature as string[]) : undefined;
+
+/**
+ * The canonical signature: the protocol name, then the parts its registry entry lists.
+ * A custom protocol has no entry: its signature is the members that `representation.signature`
+ * names, or else the whole representation. An outbound Interaction has `outbound ` in front.
+ */
+export function interactionSignature(interaction: Pick<Interaction, "protocol" | "representation" | "direction">): string {
+  const rep = interaction.representation as unknown as Record<string, unknown>;
+  const info = protocolInfo(interaction.protocol);
+  // A request the Application sends is never the same Interaction as one it receives. Inbound has no prefix.
+  const prefix = interaction.direction === "outbound" ? "outbound " : "";
+  if (!info) {
+    const names = customSignature(rep);
+    return `${prefix}${interaction.protocol} ${canonicalJson(names ? Object.fromEntries(names.map((n) => [n, rep[n]])) : rep)}`;
   }
+  const parts: unknown[] = [`${prefix}${info.name}`];
+  for (const part of info.signature) {
+    const value = part.firstOf ? part.firstOf.map((f) => rep[f]).find((v) => v !== undefined && v !== null) : part.field ? rep[part.field] : undefined;
+    const text = part.rule ? RULES[part.rule](rep, value) : (value ?? "");
+    if (text !== undefined) parts.push(text);
+  }
+  return parts.join(" ");
 }
 
 export function canonicalJson(value: unknown): string {

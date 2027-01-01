@@ -1416,6 +1416,50 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "object",
     "description": "Wire representation; its schema is selected by protocol."
    },
+   "direction": {
+    "type": "string",
+    "enum": [
+     "inbound",
+     "outbound"
+    ],
+    "default": "inbound",
+    "description": "inbound: a client sends the request to the Application. outbound: the Application sends it to another party (a webhook delivery, a callback, a fetch of a user-supplied URL). Tools never send an outbound Interaction (docs/protocols.md#direction-requests-the-application-sends)."
+   },
+   "triggeredBy": {
+    "type": "array",
+    "items": {
+     "$ref": "../meta/ids.json#/$defs/interaction"
+    },
+    "uniqueItems": true,
+    "minItems": 1,
+    "description": "For an outbound Interaction: the inbound Interactions that make the Application send it."
+   },
+   "operation": {
+    "type": "object",
+    "description": "What the Interaction is for, as the modeller states it. The outcomes of its Observations are the evidence of what happened (docs/protocols.md#operation).",
+    "properties": {
+     "action": {
+      "$ref": "../primitives/effect.json",
+      "description": "The same vocabulary as Outcome.effect."
+     },
+     "entityRef": {
+      "$ref": "../meta/ids.json#/$defs/entity",
+      "description": "The Entity it acts on."
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "instance",
+       "collection"
+      ],
+      "description": "instance: one object, which a parameter identifies. collection: the set of objects, as in a list, a search or a create."
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
    "safety": {
     "type": "string",
     "enum": [
@@ -1429,6 +1473,70 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "doNotFuzz": {
     "type": "boolean",
     "description": "Automated tools must not mutate this Interaction's inputs."
+   },
+   "intendedAccess": {
+    "type": "array",
+    "description": "Who should be able to use this Interaction, as the owner states or the modeller assumes. Observations record what happened; this records what is meant to happen. A State that no rule covers has no stated intention (docs/roles-and-principals.md#intended-access).",
+    "items": {
+     "type": "object",
+     "properties": {
+      "who": {
+       "type": "object",
+       "description": "Exactly one of: a Role, anyone (with or without a session), or anyone with a session.",
+       "properties": {
+        "roleRef": {
+         "$ref": "../meta/ids.json#/$defs/role"
+        },
+        "anyone": {
+         "const": true
+        },
+        "authenticated": {
+         "const": true
+        }
+       },
+       "minProperties": 1,
+       "maxProperties": 1,
+       "additionalProperties": false
+      },
+      "access": {
+       "type": "string",
+       "enum": [
+        "allowed",
+        "denied"
+       ]
+      },
+      "objects": {
+       "type": "string",
+       "enum": [
+        "own",
+        "any"
+       ],
+       "default": "any",
+       "description": "For an allowed rule on an Interaction that addresses one Entity instance: own means only instances the acting Principal owns; any means every instance."
+      },
+      "basis": {
+       "type": "string",
+       "enum": [
+        "stated",
+        "assumed"
+       ],
+       "default": "assumed",
+       "description": "stated: the owner of the application or its documentation says so. assumed: the modeller concluded it."
+      },
+      "note": {
+       "type": "string"
+      },
+      "provenance": {
+       "$ref": "../meta/provenance.json",
+       "description": "Who wrote this rule and whether it is verified, when that differs from the Interaction's provenance: a person, the application's documentation (origin documented) or a tool (origin inferred)."
+      }
+     },
+     "required": [
+      "who",
+      "access"
+     ],
+     "additionalProperties": false
+    }
    },
    "preconditions": {
     "$ref": "precondition.json"
@@ -1483,6 +1591,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "protocol": {
     "$ref": "../protocols/protocol.json"
+   },
+   "transport": {
+    "$ref": "../primitives/transport.json",
+    "description": "How the messages travel, when it is not the protocol's default (registry/protocols.json lists what each protocol allows), e.g. websocket for GraphQL over WebSocket."
    },
    "protocolConfig": {
     "type": "object",
@@ -1669,20 +1781,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "type": "string"
    },
    "effect": {
-    "type": "string",
-    "enum": [
-     "create",
-     "read",
-     "update",
-     "delete",
-     "search",
-     "side-effect",
-     "authenticate",
-     "deauthenticate",
-     "authorize",
-     "state-change",
-     "other"
-    ]
+    "$ref": "../primitives/effect.json"
    },
    "entityRef": {
     "$ref": "../meta/ids.json#/$defs/entity"
@@ -1699,6 +1798,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    },
    "clearsState": {
     "$ref": "../meta/ids.json#/$defs/state"
+   },
+   "outboundRef": {
+    "$ref": "../meta/ids.json#/$defs/interaction",
+    "description": "An outbound Interaction: the request that the Application sent as a consequence."
    }
   },
   "required": [
@@ -2197,7 +2300,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/core/target-scope.json",
   "title": "Target Scope",
-  "description": "A network origin where the Application is reachable.",
+  "description": "A network origin where the Application is reachable, or one that the Application calls (the receiver of its outbound Interactions).",
   "type": "object",
   "allOf": [
    {
@@ -2418,119 +2521,25 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "description": "Inline Shape for a value used only here."
    },
    "literal": {
-    "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
-    "$ref": "../primitives/json-value.json"
+    "$ref": "../meta/value-source.json#/$defs/literal"
    },
    "expression": {
-    "$ref": "../primitives/expression.json",
-    "description": "A runtime expression or template (docs/expressions.md)."
+    "$ref": "../meta/value-source.json#/$defs/expression"
    },
    "computed": {
-    "type": "object",
-    "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
-    "properties": {
-     "fn": {
-      "type": "string",
-      "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
-     },
-     "args": {
-      "type": "object",
-      "additionalProperties": {
-       "type": "object",
-       "properties": {
-        "literal": {
-         "$ref": "../primitives/json-value.json"
-        },
-        "expression": {
-         "$ref": "../primitives/expression.json"
-        }
-       },
-       "oneOf": [
-        {
-         "required": [
-          "literal"
-         ]
-        },
-        {
-         "required": [
-          "expression"
-         ]
-        }
-       ],
-       "additionalProperties": false
-      }
-     }
-    },
-    "required": [
-     "fn"
-    ],
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/computed"
    },
    "roleRelative": {
-    "type": "object",
-    "description": "A value owned by the acting Principal (self), by another Principal (other), or by anyone (any); resolved from Principal.owns. Drives IDOR tests.",
-    "properties": {
-     "ownership": {
-      "type": "string",
-      "enum": [
-       "self",
-       "other",
-       "any"
-      ]
-     },
-     "entityRef": {
-      "$ref": "../meta/ids.json#/$defs/entity"
-     },
-     "shapeRef": {
-      "$ref": "../meta/ids.json#/$defs/shape"
-     }
-    },
-    "required": [
-     "ownership"
-    ],
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/roleRelative"
    },
    "generated": {
-    "type": "object",
-    "description": "A fresh value generated at run time.",
-    "properties": {
-     "strategy": {
-      "type": "string",
-      "minLength": 1,
-      "description": "e.g. uuid, random, unique-email, sequence."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/generated"
    },
    "fuzz": {
-    "type": "object",
-    "description": "An injection point; the engine supplies payloads.",
-    "properties": {
-     "payloadSet": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Named payload set, e.g. sqli, xss."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/fuzz"
    },
    "external": {
-    "type": "object",
-    "description": "Supplied by the tester at run time (e.g. an OTP).",
-    "properties": {
-     "prompt": {
-      "type": "string",
-      "minLength": 1
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/external"
    }
   },
   "required": [
@@ -3538,31 +3547,39 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/kinds/shape.json",
   "title": "Shape",
-  "description": "GENERATED by scripts/generate.mjs from schemas/kinds/. Validates any Shape by dispatching on its kind.",
+  "description": "GENERATED by scripts/generate.mjs from schemas/kinds/. Validates any Shape by dispatching on its kind. A Kind that this version lacks uses an x- name and is checked against shape-base.json only.",
   "type": "object",
   "required": [
    "kind"
   ],
   "properties": {
    "kind": {
-    "enum": [
-     "binary",
-     "boolean",
-     "datetime",
-     "delimited-list",
-     "enum",
-     "integer",
-     "json-array",
-     "json-object",
-     "jwt",
-     "multipart-form",
-     "null",
-     "number",
-     "opaque",
-     "string",
-     "urlencoded-form",
-     "uuid",
-     "xml-element"
+    "anyOf": [
+     {
+      "enum": [
+       "binary",
+       "boolean",
+       "datetime",
+       "delimited-list",
+       "enum",
+       "integer",
+       "json-array",
+       "json-object",
+       "jwt",
+       "multipart-form",
+       "null",
+       "number",
+       "opaque",
+       "string",
+       "urlencoded-form",
+       "uuid",
+       "xml-element"
+      ]
+     },
+     {
+      "type": "string",
+      "pattern": "^x-[a-z0-9-]+$"
+     }
     ]
    }
   },
@@ -3820,6 +3837,22 @@ export const schemas: Record<string, Record<string, unknown>> = {
     },
     "then": {
      "$ref": "xml-element.json"
+    }
+   },
+   {
+    "if": {
+     "properties": {
+      "kind": {
+       "type": "string",
+       "pattern": "^x-"
+      }
+     },
+     "required": [
+      "kind"
+     ]
+    },
+    "then": {
+     "$ref": "shape-base.json"
     }
    }
   ]
@@ -4597,6 +4630,55 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "variable": {
     "$ref": "../primitives/variable-name.json",
     "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
+   },
+   "default": {
+    "type": "object",
+    "description": "The default of a parameter: a value that makes a normal, working request when no Observation supplies one. It is not evidence and says nothing about any State.",
+    "properties": {
+     "literal": {
+      "$ref": "#/$defs/literal"
+     },
+     "expression": {
+      "$ref": "#/$defs/expression"
+     },
+     "computed": {
+      "$ref": "#/$defs/computed"
+     },
+     "roleRelative": {
+      "$ref": "#/$defs/roleRelative"
+     },
+     "generated": {
+      "$ref": "#/$defs/generated"
+     }
+    },
+    "oneOf": [
+     {
+      "required": [
+       "literal"
+      ]
+     },
+     {
+      "required": [
+       "expression"
+      ]
+     },
+     {
+      "required": [
+       "computed"
+      ]
+     },
+     {
+      "required": [
+       "roleRelative"
+      ]
+     },
+     {
+      "required": [
+       "generated"
+      ]
+     }
+    ],
+    "additionalProperties": false
    }
   }
  },
@@ -4617,6 +4699,26 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "redirected",
    "blocked",
    "partial",
+   "other"
+  ]
+ },
+ "https://wasms.dev/schemas/0.6/primitives/effect.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/effect.json",
+  "title": "Effect",
+  "description": "What an Interaction does: the effect of an Outcome, and the action of an Interaction's operation.",
+  "type": "string",
+  "enum": [
+   "create",
+   "read",
+   "update",
+   "delete",
+   "search",
+   "side-effect",
+   "authenticate",
+   "deauthenticate",
+   "authorize",
+   "state-change",
    "other"
   ]
  },
@@ -4663,9 +4765,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/primitives/http-method.json",
   "title": "HTTP Method",
-  "description": "HTTP request method.",
+  "description": "HTTP request method: a token (RFC 9110) in upper case. `examples` lists the common ones; any other, such as PROPFIND, QUERY or PURGE, is accepted.",
   "type": "string",
-  "enum": [
+  "pattern": "^[A-Z0-9!#$%&'*+.^_`|~-]+$",
+  "examples": [
    "GET",
    "HEAD",
    "POST",
@@ -4785,6 +4888,24 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "type": "string",
   "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
   "maxLength": 128
+ },
+ "https://wasms.dev/schemas/0.6/primitives/transport.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/primitives/transport.json",
+  "title": "Transport",
+  "description": "GENERATED by scripts/generate.mjs from registry/transports.json. How the messages of an Interface travel. Extensions use an x- prefix.",
+  "anyOf": [
+   {
+    "enum": [
+     "http",
+     "websocket"
+    ]
+   },
+   {
+    "type": "string",
+    "pattern": "^x-[a-z0-9-]+$"
+   }
+  ]
  },
  "https://wasms.dev/schemas/0.6/primitives/url.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5151,6 +5272,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
       },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+      },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
       },
@@ -5218,6 +5343,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
       "shape": {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
+      },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
       },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
@@ -5309,13 +5438,22 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "description": "Parameter name. For path parameters, matches a {name} token in the path."
    },
    "in": {
-    "type": "string",
-    "enum": [
-     "path",
-     "query",
-     "header",
-     "cookie",
-     "body"
+    "description": "Where the value is sent. A location that this list lacks uses an x- name; tools carry such a parameter and do not send it.",
+    "anyOf": [
+     {
+      "type": "string",
+      "enum": [
+       "path",
+       "query",
+       "header",
+       "cookie",
+       "body"
+      ]
+     },
+     {
+      "type": "string",
+      "pattern": "^x-[a-z0-9-]+$"
+     }
     ]
    },
    "bodyPath": {
@@ -5337,6 +5475,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "shape": {
     "$ref": "../kinds/inline-shape.json",
     "description": "Inline Shape for a value used only here."
+   },
+   "default": {
+    "$ref": "../meta/value-source.json#/$defs/default",
+    "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
    },
    "semantic": {
     "$ref": "../primitives/vocabulary-term.json"
@@ -5373,7 +5515,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/protocols/protocol.json",
   "title": "Protocol",
-  "description": "Protocol of an Interface and its Interactions. Extensions use an x- prefix.",
+  "description": "GENERATED by scripts/generate.mjs from registry/protocols.json. Protocol of an Interface and its Interactions. Extensions use an x- prefix.",
   "anyOf": [
    {
     "enum": [
@@ -5584,6 +5726,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
       },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+      },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
       },
@@ -5704,6 +5850,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
       },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+      },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
       },
@@ -5800,6 +5950,213 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "entries"
   ],
   "additionalProperties": false
+ },
+ "https://wasms.dev/schemas/0.6/registry/protocols.json": {
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wasms.dev/schemas/0.6/registry/protocols.json",
+  "title": "Protocols Registry",
+  "description": "The protocols of an Interface, and what tools need to know of each without protocol-specific code.",
+  "type": "object",
+  "properties": {
+   "$schema": {
+    "type": "string"
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1
+   },
+   "description": {
+    "type": "string",
+    "minLength": 1
+   },
+   "entries": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9-]*$",
+       "not": {
+        "pattern": "^x-"
+       },
+       "description": "The value of `protocol`. Names that start with x- are for custom protocols and are never registered."
+      },
+      "title": {
+       "type": "string",
+       "minLength": 1
+      },
+      "description": {
+       "type": "string",
+       "minLength": 1
+      },
+      "schema": {
+       "type": "string",
+       "pattern": "^protocols/[a-z0-9-]+\\.json$",
+       "description": "Schema of the representation, relative to schemas/."
+      },
+      "style": {
+       "$ref": "../primitives/vocabulary-term.json",
+       "description": "The API style, a term of registry/protocol-styles.json."
+      },
+      "transport": {
+       "$ref": "../primitives/vocabulary-term.json",
+       "description": "How messages travel unless the Interface says otherwise: a term of registry/transports.json, and the first of `transports`."
+      },
+      "transports": {
+       "type": "array",
+       "items": {
+        "$ref": "../primitives/vocabulary-term.json"
+       },
+       "minItems": 1,
+       "uniqueItems": true,
+       "description": "The transports an Interface of this protocol can name in `transport`, the default first."
+      },
+      "signature": {
+       "type": "array",
+       "description": "The parts of the canonical signature after the protocol name, in order. The parts are joined with one space.",
+       "items": {
+        "type": "object",
+        "properties": {
+         "field": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A member of the representation. Without a rule the part is its value, or empty when it is absent."
+         },
+         "firstOf": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 1
+          },
+          "minItems": 2,
+          "description": "The value of the first of these members that is present, or empty."
+         },
+         "rule": {
+          "enum": [
+           "uppercase",
+           "path-template",
+           "rest-content-type",
+           "http-discriminator",
+           "websocket-discriminator",
+           "soap-qualified-operation"
+          ],
+          "description": "A rule that is code in every implementation (docs/protocols.md). uppercase and path-template change the value of `field`; the others read the representation and may leave the part out."
+         }
+        },
+        "anyOf": [
+         {
+          "required": [
+           "field"
+          ]
+         },
+         {
+          "required": [
+           "firstOf"
+          ]
+         },
+         {
+          "required": [
+           "rule"
+          ]
+         }
+        ],
+        "additionalProperties": false
+       },
+       "minItems": 1
+      },
+      "parameters": {
+       "type": "array",
+       "description": "The members of the representation that hold lists of parameters.",
+       "items": {
+        "type": "object",
+        "properties": {
+         "member": {
+          "type": "string",
+          "minLength": 1
+         },
+         "in": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "The locations a parameter of this list can have in `in`. Absent when its parameters have no `in`."
+         }
+        },
+        "required": [
+         "member"
+        ],
+        "additionalProperties": false
+       }
+      },
+      "operationLabel": {
+       "type": "object",
+       "description": "The short label of an Interaction in tables: a verb and a target.",
+       "properties": {
+        "verb": {
+         "$ref": "#/$defs/labelPart"
+        },
+        "target": {
+         "$ref": "#/$defs/labelPart"
+        }
+       },
+       "required": [
+        "verb",
+        "target"
+       ],
+       "additionalProperties": false
+      },
+      "sendable": {
+       "type": "boolean",
+       "description": "Whether @wasms/materialize renders a request for an Interaction of this protocol. It does so over the http transport only."
+      }
+     },
+     "required": [
+      "name",
+      "title",
+      "description",
+      "schema",
+      "style",
+      "transport",
+      "transports",
+      "signature",
+      "parameters",
+      "operationLabel",
+      "sendable"
+     ],
+     "additionalProperties": false
+    },
+    "minItems": 1
+   }
+  },
+  "required": [
+   "name",
+   "description",
+   "entries"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+   "labelPart": {
+    "type": "object",
+    "description": "The value of `field` after `prefix`, or `default` when the member is absent.",
+    "properties": {
+     "field": {
+      "type": "string",
+      "minLength": 1
+     },
+     "prefix": {
+      "type": "string"
+     },
+     "default": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": false
+   }
+  }
  },
  "https://wasms.dev/schemas/0.6/registry/vocabulary.json": {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5959,6 +6316,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "meta/provenance.json",
    "meta/value-source.json",
    "primitives/disposition.json",
+   "primitives/effect.json",
    "primitives/evidence-ref.json",
    "primitives/expression.json",
    "primitives/header-name.json",
@@ -5973,6 +6331,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "primitives/presence.json",
    "primitives/regex.json",
    "primitives/slug.json",
+   "primitives/transport.json",
    "primitives/url.json",
    "primitives/variable-name.json",
    "primitives/vocabulary-term.json",
@@ -5985,6 +6344,7 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "protocols/soap.json",
    "protocols/websocket.json",
    "registry/object-types.json",
+   "registry/protocols.json",
    "registry/vocabulary.json",
    "workflows/action.json",
    "workflows/binding.json",

@@ -272,7 +272,8 @@ export function glossaryEntries(): GlossaryEntry[] {
     });
   }
   for (const [name, registry] of Object.entries(registries)) {
-    if (name === "object-types") continue;
+    // These two are not vocabularies of terms; the protocols are on the Protocols page of the docs.
+    if (name === "object-types" || name === "protocols") continue;
     for (const e of (registry.entries ?? []) as Array<{ term: string; description?: string; aliases?: string[] }>) {
       out.push({ key: `term.${name}.${e.term}`, kind: "Vocabulary", title: e.term, description: e.description ?? "", group: name, aliases: e.aliases, doc: `registry/${name}.json` });
     }

@@ -171,7 +171,7 @@ export function RefPicker({
 }
 
 /** A list of references (roleRefs, targetRefs…): removable chips and a search box to add more. */
-export function RefListPicker({ types, value, onChange, label }: { types: ObjectType[]; value: string[]; onChange(ids: string[]): void; label: string }) {
+export function RefListPicker({ types, value, onChange, label, exclude = [] }: { types: ObjectType[]; value: string[]; onChange(ids: string[]): void; label: string; /** Objects that are not offered. */ exclude?: string[] }) {
   const graph = useExplorer((s) => s.app?.graph);
   if (!graph) return null;
   return (
@@ -184,7 +184,7 @@ export function RefListPicker({ types, value, onChange, label }: { types: Object
           </button>
         </span>
       ))}
-      <RefSearch types={types} label={label} exclude={value} placeholder="Add…" onPick={(id) => onChange([...value, id])} />
+      <RefSearch types={types} label={label} exclude={[...value, ...exclude]} placeholder="Add…" onPick={(id) => onChange([...value, id])} />
     </div>
   );
 }

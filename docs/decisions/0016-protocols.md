@@ -1,6 +1,6 @@
 # ADR 0016: Protocols
 
-- Status: Accepted
+- Status: Accepted. Amended by [ADR 0032](0032-protocol-registry.md): the protocols are entries of `registry/protocols.json`.
 - Date: 2026-12-17
 - Review findings: F11, F12 ([notes/plan-0.6.md](../../notes/plan-0.6.md))
 

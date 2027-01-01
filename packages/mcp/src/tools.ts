@@ -4,14 +4,19 @@ import {
   analyzeGraph,
   applySuppressions,
   authzCells,
+  declaredParameters,
+  isOutbound,
   isStateChanging,
+  transportOf,
   shapeMismatches,
   effectiveMethod,
   interactionSummary,
   lintGraph,
   matchPathTemplate,
   nameOf,
+  protocolInfo,
   registries,
+  SENDABLE_PROTOCOLS,
   schemas,
   SCHEMA_BASE,
   technologiesOf,
@@ -665,12 +670,12 @@ function missingSession(graph: Graph, interaction: Interaction, sender: State | 
   return out;
 }
 
-const SENDABLE = new Set(["rest", "document", "graphql", "soap"]);
-
 export function renderRequest(app: LoadedApp, args: RenderArgs): string {
   const { graph } = app;
   const interaction = graph.get(resolve(graph, args.interaction, ["interaction"])) as Interaction;
-  if (!SENDABLE.has(interaction.protocol)) throw new QueryError(`Requests are rendered for rest, document, graphql and soap; ${label(graph, interaction.id)} uses ${interaction.protocol}.`);
+  if (isOutbound(interaction)) throw new QueryError(`${label(graph, interaction.id)} is a request that the application sends (direction: outbound), so there is none to send. get shows what it looks like${interaction.triggeredBy?.length ? `, and it is caused by ${interaction.triggeredBy.map((ref) => label(graph, ref)).join(", ")}` : ""}.`);
+  if (transportOf(interaction, graph.interfaceOf(interaction)) !== "http" && protocolInfo(interaction.protocol)?.sendable) throw new QueryError(`Requests are rendered over HTTP only; ${label(graph, interaction.id)} is ${interaction.protocol} over ${transportOf(interaction, graph.interfaceOf(interaction))}.`);
+  if (!protocolInfo(interaction.protocol)?.sendable) throw new QueryError(`Requests are rendered for ${SENDABLE_PROTOCOLS.slice(0, -1).join(", ")} and ${SENDABLE_PROTOCOLS.at(-1)}; ${label(graph, interaction.id)} uses ${interaction.protocol}.`);
   const stateId = args.state ? resolve(graph, args.state, ["state"]) : undefined;
   const all = interaction.observations ?? [];
   let observation: Observation | undefined;
@@ -690,7 +695,10 @@ export function renderRequest(app: LoadedApp, args: RenderArgs): string {
       if (observation) notes.push(`This State was never tried on this Interaction${listed ? "" : ", and its Interface does not list the State as one to try"}. The values come from ${label(graph, observation.id)}, recorded as ${oneLine(nameOf(graph, observation.stateRef))}, so they may name that user's data.`);
     }
     if (observation && !notes.length) notes.push(`Values from ${label(graph, observation.id)}, which got ${observation.disposition ?? "no recorded disposition"}.`);
-    if (!observation) notes.push("The Interaction has no Observations, so no working values are known.");
+    if (!observation) {
+      const defaults = declaredParameters<{ default?: unknown }>(interaction).some((p) => p.default !== undefined);
+      notes.push(defaults ? "The Interaction has no Observations. The values are the defaults of its parameters: a request meant to work, which nothing recorded confirms." : "The Interaction has no Observations, so no working values are known.");
+    }
   }
   if (args.observation && stateId && observation!.stateRef !== stateId) notes.push(`The values were recorded as ${oneLine(nameOf(graph, observation!.stateRef))}, not as the State asked for.`);
 
@@ -888,8 +896,8 @@ const TERMS: Partial<Record<ObjectType, string[]>> = {
 const schemaNames = () => Object.keys(schemas).map((url) => url.slice(SCHEMA_BASE.length));
 
 function terms(name: string): string {
-  const entries = (registries[name]?.entries ?? []) as Array<{ term?: string; type?: string; description?: string }>;
-  return `## Terms: ${name}\n${entries.map((e) => `${e.term ?? e.type}${e.description ? `: ${oneLine(e.description, 200)}` : ""}`).join("\n")}`;
+  const entries = (registries[name]?.entries ?? []) as Array<{ term?: string; type?: string; name?: string; description?: string }>;
+  return `## Terms: ${name}\n${entries.map((e) => `${e.term ?? e.type ?? e.name}${e.description ? `: ${oneLine(e.description, 200)}` : ""}`).join("\n")}`;
 }
 
 export function describeType(name: string | undefined, app?: LoadedApp, writing = false): string {

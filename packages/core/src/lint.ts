@@ -2,25 +2,27 @@
 //   error       the graph is broken
 //   mapped      the graph is usable but incomplete for people
 //   scan-ready  what automated testing still needs
+import { contradictoryAccessRules } from "./access.js";
 import { criterionError } from "./criteria.js";
 import { ExpressionError, expressionsIn, parseTemplate } from "./expressions.js";
 import { registries } from "./generated/registries.js";
+import { shapeMismatches } from "./fit.js";
 import { Graph } from "./graph.js";
 import { isId, typeOfId } from "./ids.js";
+import { declaredParameters, isOutbound, protocolInfo } from "./protocols.js";
 import { interactionSignature } from "./signature.js";
 import type {
   AuthScheme,
   Criterion,
   DocumentBase,
-  GraphqlRepresentation,
   HttpParameter,
   Input,
   Interaction,
   Interface,
+  ParameterDefault,
   Principal,
   Shape,
   ShapeDocument,
-  SoapRepresentation,
   State,
   Technology,
   Workflow,
@@ -82,6 +84,10 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L018": { level: "error", title: "Invalid Criterion" },
   "WASMS-L019": { level: "error", title: "Secret value written into the graph" },
   "WASMS-L020": { level: "error", title: "Computation step reads a request, response or session" },
+  "WASMS-L021": { level: "error", title: "Custom protocol signature names a missing member" },
+  "WASMS-L022": { level: "error", title: "Parameter default conflicts with its Shape" },
+  "WASMS-L023": { level: "error", title: "Outbound Interaction is linked the wrong way" },
+  "WASMS-L024": { level: "error", title: "Transport is not one the protocol allows" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -90,6 +96,8 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L106": { level: "mapped", title: "Observation has no disposition" },
   "WASMS-L107": { level: "mapped", title: "Shape is still opaque" },
   "WASMS-L108": { level: "mapped", title: "Interface has no Interactions" },
+  "WASMS-L109": { level: "mapped", title: "Intended-access rules contradict each other" },
+  "WASMS-L110": { level: "mapped", title: "Operation contradicts the safety level" },
   "WASMS-L201": { level: "scan-ready", title: "Interaction has no Observations" },
   "WASMS-L202": { level: "scan-ready", title: "No signature identifies a denied or unauthenticated response" },
   "WASMS-L203": { level: "scan-ready", title: "State with a Principal has no way to authenticate" },
@@ -98,7 +106,16 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L206": { level: "scan-ready", title: "Observed assertion without evidence" },
   "WASMS-L207": { level: "scan-ready", title: "Target Scope has no baseUrl" },
   "WASMS-L208": { level: "scan-ready", title: "Auth Scheme of a Workflow-established session has no session check" },
+  "WASMS-L209": { level: "scan-ready", title: "No working request: no Observation got through and a required parameter has no default" },
+  "WASMS-L210": { level: "scan-ready", title: "No Observation shows the stated operation" },
+  "WASMS-L211": { level: "scan-ready", title: "Outbound Interaction used where a request is sent" },
+  "WASMS-L212": { level: "scan-ready", title: "Extension value that this tool does not understand" },
+  "WASMS-L213": { level: "scan-ready", title: "Target Scope is named after its address" },
 };
+
+/** Actions that only read, and actions that change something: what `safety` can contradict (WASMS-L110). */
+const READING = new Set(["read", "search"]);
+const CHANGING = new Set(["create", "update", "delete", "state-change", "side-effect"]);
 
 const ORDER: Record<LintLevel, number> = { error: 0, mapped: 1, "scan-ready": 2 };
 
@@ -126,6 +143,9 @@ function vocabulary(name: string): { terms: Set<string>; aliases: Map<string, st
   for (const e of entries) for (const a of e.aliases ?? []) aliases.set(a.toLowerCase(), e.term);
   return { terms, aliases };
 }
+
+/** Dispositions of a request that did its work, whose inputs are therefore values that work (WASMS-L209). */
+const WORKED = new Set(["allowed", "redirected", "partial"]);
 
 const EVIDENCE_HASH = /^sha256:[0-9a-f]{64}$/;
 const walk = walkModel;
@@ -160,6 +180,9 @@ function pathTokens(path: string): string[] {
 
 export interface ParamInfo {
   name: string;
+  in?: string;
+  presence?: string;
+  default?: ParameterDefault;
   shapeRef?: string;
   shape?: Shape;
 }
@@ -192,22 +215,19 @@ function exchangeRefs(c: Criterion): Array<{ root: string; path: string[] }> {
 /** Header, cookie and query names that carry credentials when given as literals in a State. */
 const CREDENTIAL_NAME = /authorization|cookie|token|session|sess|sid|api[-_]?key|secret|password|passwd|credential|jwt|bearer/i;
 
-/** The parameters an Interaction declares, whatever its protocol. */
-export function parametersOf(interaction: Interaction): ParamInfo[] {
-  const rep = interaction.representation as Record<string, unknown>;
-  switch (interaction.protocol) {
-    case "rest":
-    case "document":
-      return (rep.parameters as HttpParameter[] | undefined) ?? [];
-    case "graphql": {
-      const g = rep as unknown as GraphqlRepresentation;
-      return [...(g.variables ?? []), ...(g.arguments ?? []), ...(g.headers ?? [])];
-    }
-    case "soap":
-      return (rep as unknown as SoapRepresentation).parameters ?? [];
-    default:
-      return (rep.parameters as ParamInfo[] | undefined) ?? [];
+/** The parameters an Interaction declares, whatever its protocol (registry/protocols.json says where they are). */
+export const parametersOf = (interaction: Interaction): ParamInfo[] => declaredParameters<ParamInfo>(interaction);
+
+/** Whether a name is only the address: the base URL, its host, or its host and port. */
+function isAddressOf(name: string, baseUrl: string): boolean {
+  const plain = name.trim().toLowerCase().replace(/\/+$/, "");
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return false;
   }
+  return [baseUrl.toLowerCase().replace(/\/+$/, ""), url.host, url.hostname, url.origin].includes(plain);
 }
 
 export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[] {
@@ -296,7 +316,12 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
           break;
         }
       }
-      if (key === "kind" && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
+      // A document other than a Shape can have a `kind` of its own, as a Finding does.
+      const isShapeKind = key === "kind" && (path.length > 1 || docType === "shape");
+      if (isShapeKind && value === "opaque") report("WASMS-L107", "Shape kind is opaque", { id, path: ptr(path) });
+      if (isShapeKind && typeof value === "string" && value.startsWith("x-")) {
+        report("WASMS-L212", `Shape Kind ${value} is an extension: tools keep the Shape and cannot check or build its values`, { id, path: ptr(path) });
+      }
       // Only Criteria have a string `condition`.
       if (value && typeof value === "object" && !Array.isArray(value) && typeof (value as Criterion).condition === "string") {
         const problem = criterionError(value as Criterion);
@@ -316,6 +341,8 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
     provenanceChecks(base.provenance, "/provenance", !evidenced);
     if (docType === "interaction") {
       ((doc as Interaction).observations ?? []).forEach((o, oi) => provenanceChecks(o.provenance, `/observations/${oi}/provenance`, true));
+      // A rule of intended access can have provenance of its own (ADR 0034, amendment). It is a statement, so it needs no evidence.
+      ((doc as Interaction).intendedAccess ?? []).forEach((r, ri) => provenanceChecks(r?.provenance, `/intendedAccess/${ri}/provenance`, false));
     }
   }
 
@@ -325,6 +352,16 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
   for (const iface of graph.interfaces) {
     const interactions = graph.interactionsOf(iface.id);
     if (!interactions.length) report("WASMS-L108", `Interface '${iface.name}' has no Interactions`, { id: iface.id });
+    // L024: the registry says which transports a protocol has. A custom protocol may name any.
+    const allowed = protocolInfo(iface.protocol)?.transports as readonly string[] | undefined;
+    if (iface.transport !== undefined && allowed && !allowed.includes(iface.transport)) {
+      report("WASMS-L024", `transport ${iface.transport} is not one of ${iface.protocol}'s: ${allowed.join(", ")}`, { id: iface.id, path: "/transport" });
+    }
+    // L023: an Interface is one side of the traffic, so its Interactions have one direction.
+    const outbound = interactions.filter(isOutbound);
+    if (outbound.length && outbound.length < interactions.length) {
+      for (const i of outbound) report("WASMS-L023", `Interface '${iface.name}' also has inbound Interactions; put outbound ones on an Interface of the receiving side`, { id: i.id, path: "/direction" });
+    }
     const seen = new Map<string, string>();
     for (const interaction of interactions) {
       const sig = interactionSignature(interaction);
@@ -365,6 +402,8 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
         report("WASMS-L015", `Observation ${check.observationRef} belongs to ${owner.interaction.id}, not ${check.interactionRef}`, { id: scheme.id, path: "/sessionCheck/observationRef" });
       }
     }
+    const checked = check ? (graph.get(check.interactionRef) as Interaction | undefined) : undefined;
+    if (checked && isOutbound(checked)) report("WASMS-L211", `sessionCheck names '${checked.name}', which the Application sends and no tool can`, { id: scheme.id, path: "/sessionCheck/interactionRef" });
     const established = graph.states.some((st) => st.authSchemeRef === scheme.id && !!st.establishedBy);
     if (established && !check) {
       report("WASMS-L208", `Auth Scheme '${scheme.name}' has Workflow-established sessions but no sessionCheck; a scanner cannot tell an expired session from a denial`, { id: scheme.id, path: "/sessionCheck" });
@@ -376,7 +415,12 @@ export function lintGraph(graph: Graph, options: LintOptions = {}): LintFinding[
     if (!usedShapes.has(shape.id)) report("WASMS-L105", `Shape '${shape.name}' is not referenced`, { id: shape.id });
   }
 
-  for (const scope of graph.targetScopes) if (!scope.baseUrl) report("WASMS-L207", `Target Scope '${scope.name}' has no baseUrl`, { id: scope.id });
+  for (const scope of graph.targetScopes) {
+    if (!scope.baseUrl) report("WASMS-L207", `Target Scope '${scope.name}' has no baseUrl`, { id: scope.id });
+    else if (isAddressOf(scope.name, scope.baseUrl)) {
+      report("WASMS-L213", `Target Scope '${scope.name}' is named after its address; name it by its role, such as "Shop API", so that a tool can find it when the address differs`, { id: scope.id, path: "/name" });
+    }
+  }
 
   return out.sort((a, b) => ORDER[a.level] - ORDER[b.level] || a.rule.localeCompare(b.rule));
 }
@@ -388,6 +432,19 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   const iface = graph.get(interaction.interfaceRef) as Interface | undefined;
   if (iface && iface.protocol !== interaction.protocol) {
     report("WASMS-L004", `protocol ${interaction.protocol} but Interface is ${iface.protocol}`, { id, path: "/protocol" });
+  }
+  if (!protocolInfo(interaction.protocol)) {
+    // A custom protocol may name the members that make its signature (docs/protocols.md#custom-protocols-x-).
+    const custom = interaction.representation as unknown as Record<string, unknown>;
+    if (custom.signature !== undefined) {
+      const names = Array.isArray(custom.signature) ? custom.signature : [];
+      if (!names.length) report("WASMS-L021", "signature must be a list of member names of the representation", { id, path: "/representation/signature" });
+      for (const [ni, name] of names.entries()) {
+        if (typeof name !== "string" || name === "signature" || !Object.hasOwn(custom, name) || names.indexOf(name) !== ni) {
+          report("WASMS-L021", `signature names '${String(name)}', which is ${names.indexOf(name) !== ni ? "named twice" : "not a member of the representation"}`, { id, path: `/representation/signature/${ni}` });
+        }
+      }
+    }
   }
   const rep = interaction.representation as { path?: string; method?: string; parameters?: HttpParameter[] };
   if ((interaction.protocol === "rest" || interaction.protocol === "document") && rep.path) {
@@ -402,8 +459,71 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   const params = new Map(parametersOf(interaction).map((p) => [p.name, p]));
   const observations = interaction.observations ?? [];
   if (!observations.length) report("WASMS-L201", `Interaction '${interaction.name}' has no Observations`, { id });
-  if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety) {
+  // A tool never sends an outbound request, so it needs no guardrail.
+  if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety && !isOutbound(interaction)) {
     report("WASMS-L204", `${rep.method} Interaction has no safety level`, { id, path: "/safety" });
+  }
+  // L023: what causes an outbound Interaction is inbound, and only an outbound one is caused.
+  const outbound = isOutbound(interaction);
+  (Array.isArray(interaction.triggeredBy) ? interaction.triggeredBy : []).forEach((ref, ti) => {
+    const cause = graph.get(ref) as Interaction | undefined;
+    if (!outbound) report("WASMS-L023", "triggeredBy is for an Interaction with direction outbound", { id, path: `/triggeredBy/${ti}` });
+    else if (cause && isOutbound(cause)) report("WASMS-L023", `'${cause.name}' is outbound itself; name the inbound Interaction that starts the chain`, { id, path: `/triggeredBy/${ti}` });
+  });
+  const action = interaction.operation?.action;
+  if (action && interaction.safety) {
+    if (READING.has(action) && interaction.safety === "destructive") report("WASMS-L110", `operation '${action}' only reads, but safety is destructive`, { id, path: "/operation/action" });
+    if (CHANGING.has(action) && interaction.safety === "safe") report("WASMS-L110", `operation '${action}' changes something, but safety is safe`, { id, path: "/operation/action" });
+  }
+  if (action) {
+    const effects = new Set(observations.filter((o) => o.disposition === "allowed").flatMap((o) => (o.outcomes ?? []).map((x) => x.effect)));
+    if (effects.size && !effects.has(action)) {
+      report("WASMS-L210", `the operation is '${action}', but the outcomes of the allowed Observations are ${[...effects].join(", ")}`, { id, path: "/operation/action" });
+    }
+  }
+  for (const [first, second] of contradictoryAccessRules(interaction)) {
+    report("WASMS-L109", `intendedAccess rules ${first + 1} and ${second + 1} name the same \`who\` and disagree`, { id, path: `/intendedAccess/${second}` });
+  }
+  for (const member of protocolInfo(interaction.protocol)?.parameters ?? []) {
+    const list = (interaction.representation as unknown as Record<string, unknown>)[member.member];
+    (Array.isArray(list) ? (list as ParamInfo[]) : []).forEach((param, pi) => {
+      if (typeof param?.in === "string" && param.in.startsWith("x-")) {
+        report("WASMS-L212", `parameter '${param.name}' is sent in ${param.in}, an extension: tools keep the parameter and do not send it`, { id, path: `/representation/${member.member}/${pi}/in` });
+      }
+    });
+  }
+  // Parameter defaults: a value for a request that no Observation describes (docs/materialization.md#requests-from-defaults).
+  const info = protocolInfo(interaction.protocol);
+  const members = info?.parameters.map((p) => p.member) ?? ["parameters"];
+  const lists = interaction.representation as unknown as Record<string, unknown>;
+  for (const member of members) {
+    if (!Array.isArray(lists[member])) continue;
+    (lists[member] as ParamInfo[]).forEach((param, pi) => {
+      const def = param?.default;
+      if (!def || typeof def !== "object") return;
+      const path = `/representation/${member}/${pi}/default`;
+      const shape = param.shape ?? (param.shapeRef ? shapes.get(param.shapeRef) : undefined);
+      if (def.literal !== undefined) {
+        if (isSecret(param.shape, shapes) || shape?.tracking === "secret") {
+          report("WASMS-L011", "literal default for a secret Shape; use an expression ($secrets…)", { id, path: `${path}/literal` });
+        } else if (shape) {
+          const wrong = shapeMismatches(graph, shape, def.literal)[0];
+          if (wrong) report("WASMS-L022", `default of '${param.name}' does not fit its Shape${wrong.path ? ` at ${wrong.path}` : ""}: ${wrong.reason}`, { id, path: `${path}/literal` });
+        }
+      }
+      // A default is used without an Observation, so it has no Variables.
+      if (typeof def.expression === "string") checkVars(def.expression, new Set(), id, `${path}/expression`, report);
+      for (const [name, arg] of Object.entries(def.computed?.args ?? {})) {
+        const expression = argumentExpression(arg);
+        if (expression !== undefined) checkVars(expression, new Set(), id, `${path}/computed/args/${name}/expression`, report);
+      }
+    });
+  }
+  if (info?.sendable && !outbound && !observations.some((o) => WORKED.has(o.disposition ?? ""))) {
+    const open = [...params.values()].filter((p) => (p.presence === "required" || p.in === "path") && !p.default).map((p) => p.name);
+    if (open.length) {
+      report("WASMS-L209", `Interaction '${interaction.name}' has no Observation that got through, and ${open.length === 1 ? "its required parameter" : "its required parameters"} ${open.join(", ")} ${open.length === 1 ? "has" : "have"} no default, so no working request can be built`, { id, path: "/representation" });
+    }
   }
   observations.forEach((o, oi) => {
     const base = `/observations/${oi}`;
@@ -425,6 +545,10 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
         report("WASMS-L202", `unauthenticated Observation ${o.id} has no response signature, and neither the Interface nor an Auth Scheme defines one`, { id, path: `${base}/response` });
       }
     }
+    (o.outcomes ?? []).forEach((outcome, xi) => {
+      const sent = outcome.outboundRef ? (graph.get(outcome.outboundRef) as Interaction | undefined) : undefined;
+      if (sent && !isOutbound(sent)) report("WASMS-L023", `outboundRef names '${sent.name}', which is not outbound`, { id, path: `${base}/outcomes/${xi}/outboundRef` });
+    });
     const declared = new Set((o.variables ?? []).map((v) => v.name));
     (o.inputs ?? []).forEach((input, ii) => lintInput(input, `${base}/inputs/${ii}`, id, params, declared, shapes, report));
     for (const [vi, v] of (o.variables ?? []).entries()) {
@@ -539,6 +663,8 @@ function lintWorkflow(graph: Graph, wf: Workflow, report: Report) {
   for (const [step, path] of all) {
     if (ids.has(step.stepId)) report("WASMS-L012", `duplicate stepId '${step.stepId}'`, { id, path: `${path}/stepId` });
     ids.add(step.stepId);
+    const sends = step.interactionRef ? (graph.get(step.interactionRef) as Interaction | undefined) : undefined;
+    if (sends && isOutbound(sends)) report("WASMS-L211", `step '${step.stepId}' names '${sends.name}', which the Application sends and no tool can`, { id, path: `${path}/interactionRef` });
     if (step.observationRef && step.interactionRef) {
       const owner = graph.observation(step.observationRef);
       if (owner && owner.interaction.id !== step.interactionRef) {

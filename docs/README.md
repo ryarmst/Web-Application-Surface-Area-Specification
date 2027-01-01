@@ -46,6 +46,7 @@ New to WASMS? Read these three pages in order:
 
 ## 3. Tooling, Quality & Upgrades
 
+- **[Map an application with an agent](agent-mapping.md)** — Three ways to have a language model build a model: any MCP client, Claude Code with a skill, or files only.
 - **[Validation](validation.md)** — How structural JSON Schemas and the tiered graph linter work together (CLI and `@wasms/core` API).
 - **[Lint Rules Reference](lint-rules.md)** — Complete catalog of `WASMS-L001`–`WASMS-L208` across `error`, `mapped`, and `scan-ready` tiers.
 - **[Materialization](materialization.md)** — Turning Interactions into engine-neutral request templates for scanners, with locators for every value.
@@ -56,5 +57,6 @@ New to WASMS? Read these three pages in order:
 ## 4. Background & Rationale
 
 - **[Examples](../examples/README.md)** — Four complete reference models (`simple-spa`, `graphql-api`, `soap-service`, `oauth-flow`).
+- **[Roadmap to 1.0](roadmap-1.0.md)** — What 1.0 will promise, what is settled, and what is still open.
 - **[Architecture Decision Records](decisions/README.md)** — The design rationale behind 0.6's decisions (ADRs 0001–0021).
 - **[Changelog](../CHANGELOG.md)** — Version history and compatibility policy.

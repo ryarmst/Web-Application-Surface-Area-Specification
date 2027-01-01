@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interface.json",
+  "id": "ifc_01M8T0T30Z000000000000000Z",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Catalogue webhooks",
+  "description": "Requests that Bookshelf sends to a registered receiver. Every Interaction here is outbound.",
+  "targetScopeRef": "tgt_01M8T0T30Y000000000000000Y",
+  "protocol": "rest",
+  "applicableStateRefs": [
+    "st_01M8T0T30A000000000000000A"
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

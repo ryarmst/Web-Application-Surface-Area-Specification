@@ -53,6 +53,12 @@ describe("what a changeset does, in the model's own terms", () => {
     expect(loud(item)).toEqual(["Mapping skip: path /health, reason no function"]);
   });
 
+  it("says which rule of intended access changed, without who wrote it", () => {
+    const rule = (access: string, extra: object = {}) => ({ stateRefs: [id("st", 1)], access, provenance: { ...provenance, ...extra } });
+    const { item } = open([change(orders([], { intendedAccess: [rule("allowed")] }), orders([], { intendedAccess: [rule("allowed", { verified: true }), rule("denied")] }))]);
+    expect(loud(item)).toEqual(["Intended access states Customer A, access allowed provenance verified: false → true", "Intended access: states Customer A, access denied"]);
+  });
+
   it("gives each type one line in a large changeset", () => {
     const groups = groupsOf(open([...Array.from({ length: 20 }, (_, n) => change(null, shape(n + 1))), change(null, orders([]))]).items);
     expect(groups.map((g) => [g.key, g.folded])).toEqual([["shape", true], ["interaction", false]]);

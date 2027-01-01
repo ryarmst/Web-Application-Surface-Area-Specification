@@ -1,8 +1,8 @@
-import type { ExpressionScope, Graph, HttpParameter, Interaction, JsonValue } from "@wasms/core";
+import { SENDABLE_PROTOCOLS, type ExpressionScope, type Graph, type HttpParameter, type Interaction, type JsonValue } from "@wasms/core";
 import { hasBrokenLines, materialize, openSlots, toCurl, toRawRequest, type RequestTemplate, type Slot } from "@wasms/materialize";
 
-/** Protocols the composer can build requests for. */
-export const COMPOSABLE = new Set(["rest", "document", "graphql", "soap"]);
+/** The protocols a request is rendered for (`sendable` in registry/protocols.json). */
+export const COMPOSABLE = new Set<string>(SENDABLE_PROTOCOLS);
 
 export interface ComposeInput {
   interaction: Interaction;
@@ -55,7 +55,8 @@ function indented(template: RequestTemplate): RequestTemplate {
 /** The request for an Interaction as an Observation and State would send it, built by @wasms/materialize. Nothing is sent. */
 export function composeRequest(graph: Graph, input: ComposeInput): ComposedRequest | undefined {
   const { interaction } = input;
-  if (!COMPOSABLE.has(interaction.protocol)) return undefined;
+  // A request that the Application sends is not one to compose.
+  if (!COMPOSABLE.has(interaction.protocol) || interaction.direction === "outbound") return undefined;
   const http = interaction.protocol === "rest" || interaction.protocol === "document";
   const iface = graph.interfaceOf(interaction);
   if (http && !(iface && graph.targetScopeOf(iface))) return undefined;

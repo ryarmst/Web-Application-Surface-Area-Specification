@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
+  "id": "tgt_01M8T0T30Y000000000000000Y",
+  "applicationRef": "app_01M8T0T30J000000000000000J",
+  "name": "Webhook receiver",
+  "description": "The party that Bookshelf notifies when the catalogue changes. Not part of Bookshelf: the address stands for whoever registered the webhook, and a test puts its own listener here.",
+  "urlRegex": "^https://hooks\\.partner\\.test/",
+  "baseUrl": "https://hooks.partner.test",
+  "scheme": "https",
+  "tls": true,
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

@@ -61,6 +61,7 @@ import {
 } from "@wasms/core";
 import { addressOf, checkMapping, type MappingReport } from "@wasms/materialize";
 import { pageToken } from "./csrf.js";
+import { inferOperations, operationsNote } from "./infer-operation.js";
 import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, untouched, withReplaced, wordValues } from "./combine.js";
 import { findOperation, mergeOperation, operationOf, persistedOperations, resultCriteria, sentFields, withoutSecrets, type Operation } from "./operations.js";
 import { mergeShapes, shapeOfValue } from "./shapes.js";
@@ -1490,6 +1491,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (empty && /^wasms import /.test(iface.provenance?.source ?? "") && !iface.provenance?.verified && graph.edgesOf(iface.id).incoming.every((e) => e.kind !== "reference")) removed.add(iface.id);
   }
   if (removed.size) graph = new Graph(graph.all().filter((d) => !removed.has(d.id)));
+
+  // What an Interaction does, where a path parameter's Entity says so (infer-operation.ts).
+  const does = operationsNote(inferOperations(graph));
+  if (does) report.notes.push(does);
 
   // ----- 9. what changed -----
   const documents: WasmsDocument[] = [];

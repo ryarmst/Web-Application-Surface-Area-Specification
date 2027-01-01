@@ -7,7 +7,7 @@ import { prefixOf, wordsIn, type PathWords } from "./words.js";
 type PathRepresentation = { path?: string; parameters?: HttpParameter[] };
 
 /** What an import writes to an Interaction. One with more has been worked on. */
-const IMPORTED = new Set(["$schema", "id", "interfaceRef", "name", "protocol", "representation", "safety", "provenance", "observations"]);
+const IMPORTED = new Set(["$schema", "id", "interfaceRef", "name", "protocol", "representation", "safety", "operation", "provenance", "observations"]);
 
 /** Whether an import made this Interaction from traffic. */
 export const fromTraffic = (i: Interaction) => /^wasms import (har|burp)$/.test(i.provenance?.source ?? "");

@@ -29,6 +29,7 @@ import {
   type WasmsDocument,
 } from "@wasms/core";
 import { ImportError } from "./har.js";
+import { inferOperations, operationsNote } from "./infer-operation.js";
 
 /** The provenance source of everything the OpenAPI importer writes. */
 export const OPENAPI_SOURCE = "wasms import openapi";
@@ -768,6 +769,10 @@ export function planOpenApi(existing: WasmsDocument[], spec: OpenApiDocument, op
     const scheme = id ? (graph.get(id) as AuthScheme | undefined) : undefined;
     if (scheme && scheme.provenance?.source === OPENAPI_SOURCE && !scheme.unauthenticatedSignature) scheme.unauthenticatedSignature = [{ condition: "$statusCode == 401" }];
   }
+
+  // What an Interaction does, where a path parameter's Entity says so (infer-operation.ts).
+  const does = operationsNote(inferOperations(graph));
+  if (does) note(does);
 
   // ----- what changed -----
   const documents: WasmsDocument[] = [];

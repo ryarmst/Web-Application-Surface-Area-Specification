@@ -102,6 +102,14 @@ export interface ValueSource {
   variable?: string;
 }
 
+/**
+ * The default of a parameter: a value that makes a normal, working request when no Observation
+ * supplies one (schemas/meta/value-source.json#/$defs/default). Exactly one member.
+ */
+export type ParameterDefault = Pick<ValueSource, "literal" | "expression" | "computed" | "roleRelative" | "generated">;
+
+export const PARAMETER_DEFAULT_KEYS = ["literal", "expression", "computed", "roleRelative", "generated"] as const;
+
 export const VALUE_SOURCE_KEYS = [
   "literal",
   "expression",
@@ -217,14 +225,18 @@ export interface ShapeDocument extends Shape {
 
 // ----- protocols -----
 
-export type Protocol = "rest" | "graphql" | "soap" | "document" | "websocket" | `x-${string}`;
+/** Generated from registry/protocols.json: the registered names, or a custom `x-` name. */
+import type { Protocol, Transport } from "./generated/protocols.js";
+export type { Protocol, Transport };
 
 export interface HttpParameter extends ShapeRefOrInline {
   name: string;
-  in: "path" | "query" | "header" | "cookie" | "body";
+  /** An `x-` location is carried and never sent. */
+  in: "path" | "query" | "header" | "cookie" | "body" | `x-${string}`;
   bodyPath?: string;
   presence?: Presence;
   repeatable?: boolean;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -262,6 +274,7 @@ export interface GraphqlVariable extends ShapeRefOrInline {
   name: string;
   path?: string;
   presence?: Presence;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -276,6 +289,7 @@ export interface GraphqlArgument extends ShapeRefOrInline {
   /** JSON Pointer inside an input-object or list literal. */
   valuePath?: string;
   presence?: Presence;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -303,6 +317,7 @@ export interface SoapParameter extends ShapeRefOrInline {
   elementPath?: string;
   presence?: Presence;
   repeatable?: boolean;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -330,7 +345,7 @@ export interface WebsocketRepresentation {
   contentType?: string;
   discriminator?: { bodyPath: string; value: string };
   parameters?: Array<
-    { name: string; bodyPath?: string; presence?: Presence; semantic?: string; hints?: InsertionHints; description?: string } & ShapeRefOrInline
+    { name: string; bodyPath?: string; presence?: Presence; default?: ParameterDefault; semantic?: string; hints?: InsertionHints; description?: string } & ShapeRefOrInline
   >;
 }
 
@@ -385,24 +400,29 @@ export interface Output extends ShapeRefOrInline {
   literal?: JsonValue;
 }
 
+/** What an Interaction does (schemas/primitives/effect.json). */
+export type Effect =
+  | "create"
+  | "read"
+  | "update"
+  | "delete"
+  | "search"
+  | "side-effect"
+  | "authenticate"
+  | "deauthenticate"
+  | "authorize"
+  | "state-change"
+  | "other";
+
 export interface Outcome {
   description?: string;
-  effect:
-    | "create"
-    | "read"
-    | "update"
-    | "delete"
-    | "search"
-    | "side-effect"
-    | "authenticate"
-    | "deauthenticate"
-    | "authorize"
-    | "state-change"
-    | "other";
+  effect: Effect;
   entityRef?: string;
   shapeRefs?: string[];
   producesState?: string;
   clearsState?: string;
+  /** An outbound Interaction: the request the Application sent as a consequence. */
+  outboundRef?: string;
 }
 
 export interface FieldAccess {
@@ -468,6 +488,8 @@ export interface Interface extends DocumentBase {
   applicationRef: string;
   targetScopeRef: string;
   protocol: Protocol;
+  /** How the messages travel, when it is not the protocol's default. */
+  transport?: Transport;
   protocolConfig?: Record<string, unknown>;
   authSchemeRefs?: string[];
   applicableStateRefs?: string[];
@@ -477,12 +499,39 @@ export interface Interface extends DocumentBase {
 
 export type Safety = "safe" | "state-changing" | "destructive" | "external-side-effect";
 
+/** Who should be able to use an Interaction (docs/roles-and-principals.md#intended-access). */
+export interface AccessRule {
+  /** Exactly one member. */
+  who: { roleRef?: string; anyone?: true; authenticated?: true };
+  access: "allowed" | "denied";
+  /** Default `any`. */
+  objects?: "own" | "any";
+  /** Default `assumed`. */
+  basis?: "stated" | "assumed";
+  note?: string;
+  /** Who wrote the rule, when that differs from the Interaction's provenance. */
+  provenance?: Provenance;
+}
+
+/** What an Interaction is for, as the modeller states it (docs/protocols.md#operation). */
+export interface Operation {
+  action: Effect;
+  entityRef?: string;
+  scope?: "instance" | "collection";
+}
+
 export interface Interaction extends DocumentBase, Navigation {
   interfaceRef: string;
   protocol: Protocol;
   representation: Representation;
+  /** Default `inbound`. `outbound`: the Application sends the request; tools never send it. */
+  direction?: "inbound" | "outbound";
+  /** For an outbound Interaction: the inbound Interactions that cause it. */
+  triggeredBy?: string[];
+  operation?: Operation;
   safety?: Safety;
   doNotFuzz?: boolean;
+  intendedAccess?: AccessRule[];
   preconditions?: Precondition;
   observations?: Observation[];
   externalTests?: ExternalTest[];

@@ -4,6 +4,8 @@ An MCP server that lets a language model answer questions about WASMS models and
 
 Requires Node.js 22.13 or later. Build first with `npm run build`.
 
+To set up an agent that maps a running application with this server and wasms-constructor, see [Map an application with an agent](../../docs/agent-mapping.md).
+
 ## Running it
 
 `wasms mcp` speaks the Model Context Protocol over standard input and output, so an MCP client starts it. For Claude Code, run this in the repository:
@@ -94,7 +96,7 @@ When `render_request` is not told which Observation to use, it takes one that wa
 ```
 
 - **`create`** leaves out `id`, `$schema`, `applicationRef` and `provenance`; the server fills them in. Provenance becomes origin `inferred`, `verified: false`, confidence 0.5 and source `llm`, except for members the change gives. `new:…` names an object that other changes in the call refer to, in any order.
-- **`edit`** sets and removes values by JSON Pointer and leaves the rest as it is. An Observation is edited by its own id.
+- **`edit`** sets and removes values by JSON Pointer and leaves the rest as it is. An Observation is edited by its own id. A rule that an edit adds to `intendedAccess` gets the same provenance of its own, unless it gives one, such as origin `documented` with the document as `source`.
 - **`delete`** removes a document or an Observation.
 - **`dryRun`** checks and reports without writing.
 
@@ -118,7 +120,7 @@ In the example above, "Get order" is verified in the Acme Store example, so the 
 | `session` | `{ "kind": "session", "carriedBy": { "in": "cookie", "name": "sid" } }`, then `{ "kind": "session", "session": "5afb80c1", "state": "Bob" }` |
 | `disposition` | `{ "kind": "disposition", "on": "Get order", "when": [{ "context": "$response.body", "type": "jsonpath", "condition": "$.error == 'Not yours'" }], "means": "denied" }` |
 | `skip` | `{ "kind": "skip", "path": "/telemetry/*", "reason": "Telemetry" }` |
-| `no-fit` | `{ "kind": "no-fit", "path": "/live", "closest": "rest", "reason": "The operation is inside a binary frame" }` |
+| `no-fit` | `{ "kind": "no-fit", "path": "/live", "closest": "rest", "reason": "The operation is inside a binary frame" }` (`closest` is a protocol name, or a custom one such as `x-grpc`) |
 
 Paths are whole paths as in the request, or URLs when several hosts have the path. Any decision can have a `question` for a person. It is stored on the facts concerned, and `find` with `review: "question"` lists them.
 

@@ -1,6 +1,6 @@
 # ADR 0030: Which language-model writes wait for review
 
-- Status: Accepted (rule accepted 2026-12-22 with the M6 plan, built in phase L2). Amended 2026-12-31: the request of established Observations, and changes a person accepted. Amended by [ADR 0031](0031-mapping-decisions.md): facts a person marked accepted. Amended 2027-01-01: a person can decide about parts of a waiting changeset.
+- Status: Accepted (rule accepted 2026-12-22 with the M6 plan, built in phase L2). Amended 2026-12-31: the request of established Observations, and changes a person accepted. Amended by [ADR 0031](0031-mapping-decisions.md): facts a person marked accepted. Amended by [ADR 0034](0034-intended-access.md#amendment-2027-01-01-a-rule-can-have-provenance-of-its-own): rules of intended access with provenance of their own. Amended 2027-01-01: a person can decide about parts of a waiting changeset.
 - Date: 2026-12-29
 - Builds on: [ADR 0026](0026-offline-verification-and-write-rules.md) (provenance write rules)
 
@@ -21,6 +21,7 @@ The store applies the review rule to every changeset with source `llm`, whicheve
 | Mixes the two | Refused, with both lists, unless the caller asks for all of it to wait |
 
 - **A fact** is a document or an Observation inside one, as in ADR 0026. Anything else with an id, such as a link to an external test, is part of the fact that holds it. Adding an Observation to a verified Interaction changes no verified fact, so it is applied. This is how a model records something that contradicts a verified fact.
+- **A rule of `intendedAccess`** can have provenance of its own ([ADR 0034](0034-intended-access.md#amendment-2027-01-01-a-rule-can-have-provenance-of-its-own)). It has no id and stays part of its Interaction. Changing or removing one that is verified, or that a person wrote (origin `manual`) or accepted, holds the Interaction, even when the Interaction itself is a model's. A model cannot write a rule as verified, as a person's or as accepted.
 - **The request of an Interaction** (its `representation`, `protocol` and `interfaceRef`) is what its Observations are results of. Changing it is held when one of them is verified or a person's, even if the Interaction itself is not: a verified result of `GET` says nothing about `DELETE`.
 - **Verified** is the fact's own flag, or the one it inherits. Writing out inherited provenance without changing it is not a change.
 - **A person wrote it** when its provenance has origin `manual`, when a changeset with source `explorer` or `manual` changed it, when a person accepted a model's change to it that had to wait, when a person undid a change to it (in the explorer or with `wasms store revert`), or when its `provenance.review` is `accepted`. The changeset that created the application does not count, because copying a model into a store is not writing it.

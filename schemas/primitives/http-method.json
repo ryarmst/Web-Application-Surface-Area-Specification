@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/primitives/http-method.json",
   "title": "HTTP Method",
-  "description": "HTTP request method.",
+  "description": "HTTP request method: a token (RFC 9110) in upper case. `examples` lists the common ones; any other, such as PROPFIND, QUERY or PURGE, is accepted.",
   "type": "string",
-  "enum": [
+  "pattern": "^[A-Z0-9!#$%&'*+.^_`|~-]+$",
+  "examples": [
     "GET",
     "HEAD",
     "POST",

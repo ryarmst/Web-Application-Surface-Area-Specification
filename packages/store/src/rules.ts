@@ -22,6 +22,11 @@
 // `provenance.review` says whether a person has looked at a fact. It is no part of what the fact
 // says: setting it changes nothing else, and only a person may set `rework` or `accepted`.
 //
+// A rule of an Interaction's `intendedAccess` can have provenance of its own (ADR 0034, amendment).
+// It has no id, so it is part of its Interaction, but its provenance is held to the same rules: a
+// language model cannot write one as verified, as a person's or as accepted, and changing or removing
+// one that is verified or that a person wrote or accepted holds the Interaction for review.
+//
 // A fact is a document or an Observation inside one. Its verified flag is its own
 // provenance's, or else the one it inherits. Any other id in a document (in an example, an
 // extension or a link to another system) is part of the fact that holds it.
@@ -142,8 +147,32 @@ export function checkWriteRules(source: ChangeSource, before: WasmsDocument | un
       out.push({ id, path: fact.path, message: "a scan creates it as verified; a scan may verify only facts recorded before it" });
     }
   }
+  // Rules of intended access with provenance of their own: the ones this write adds or changes.
+  const had = new Set(accessRules(before).map((r) => canonicalJson(r)));
+  accessRules(after).forEach((rule, index) => {
+    const p = rule?.provenance;
+    if (!p || had.has(canonicalJson(rule))) return;
+    const say = (message: string) => out.push({ id: after.id, path: `/intendedAccess/${index}`, message });
+    if (source === "scan") {
+      if (p.verified) say("a scan writes this rule of intended access as verified; a scan may verify only facts recorded before it");
+      return;
+    }
+    if (p.origin === "manual") say("a language-model write records this rule of intended access as entered by a person; set its provenance.origin to documented (the application's documentation says so) or inferred");
+    if (p.verified) say("a language-model write leaves this rule of intended access verified; set its provenance.verified to false");
+    if (p.corroboratedBy?.length) say("a language-model write adds a source that corroborates this rule of intended access; leave provenance.corroboratedBy out");
+    if (p.review && p.review.state !== "question") say(`a language model marks this rule of intended access ${p.review.state === "accepted" ? "accepted" : "for rework"}; only a person does that. A question is allowed`);
+  });
   return out;
 }
+
+/** The rules of intended access of a document; none unless it is an Interaction. */
+const accessRules = (doc: WasmsDocument | undefined): NonNullable<Interaction["intendedAccess"]> => {
+  const rules = (doc as Partial<Interaction> | undefined)?.intendedAccess;
+  return Array.isArray(rules) ? rules : [];
+};
+
+/** Why a change to something with this provenance of its own waits for a person, if it does. */
+const reasonOf = (p: Provenance | undefined): ReviewReason | undefined => (p?.verified ? "verified" : p?.origin === "manual" ? "manual" : p?.review?.state === "accepted" ? "accepted" : undefined);
 
 /** Why a language model's change to a fact waits for a person. */
 export type ReviewReason = "verified" | "manual" | "accepted" | "edited";
@@ -175,6 +204,14 @@ export function reviewOf(before: WasmsDocument, after: WasmsDocument | undefined
     const reason: ReviewReason | undefined = fact.verified ? "verified" : fact.origin === "manual" ? "manual" : fact.review?.state === "accepted" ? "accepted" : editedByPerson(id) ? "edited" : undefined;
     if (reason) held.push({ id, doc: before.id, reason });
     else if (next.get(id)?.content !== fact.content) free.push(id);
+  }
+  // A rule of intended access is part of its Interaction. One that is verified, or that a person wrote or
+  // accepted, holds the Interaction when the write changes it or takes it out.
+  const kept = new Set(accessRules(after).map((r) => canonicalJson(r)));
+  const rule = accessRules(before).find((r) => reasonOf(r?.provenance) && !kept.has(canonicalJson(r)));
+  if (rule && !held.some((h) => h.id === before.id)) {
+    held.push({ id: before.id, doc: before.id, reason: reasonOf(rule.provenance)! });
+    if (free.includes(before.id)) free.splice(free.indexOf(before.id), 1);
   }
   // The request is part of the Interaction, which then waits with them.
   if (otherRequest && held.length && free.includes(before.id)) free.splice(free.indexOf(before.id), 1);
