@@ -12,7 +12,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 
 ## Next milestones
 
-- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools and L2 writing are done; next L3 mapping traffic ([design](notes/l3-design.md); the importer, the checks and the mapping tools are done and [tried](notes/m6-plan.md#trial-of-l3-mapping); the review board is next), L4 discovery, L5 protocol definitions
+- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools, L2 writing and L3 mapping traffic ([design](notes/l3-design.md), [trial](notes/m6-plan.md#trial-of-l3-mapping)) are done; next L4 discovery, L5 protocol definitions
 - [ ] **M8** Burp Montoya extension
 - [ ] **Later** Orchestrator (tracked on [its issues board](https://github.com/ryarmst/The-Orchestrator/issues)); decide whether TestCases and a check registry belong in the spec
 

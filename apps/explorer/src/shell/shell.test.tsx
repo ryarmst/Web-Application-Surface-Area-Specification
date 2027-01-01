@@ -123,7 +123,7 @@ describe("workbench shell", () => {
   it("applies a preset and moves to its view", async () => {
     await open("#/app/simple-spa/surface");
     fireEvent.click(screen.getByRole("button", { name: "Layout" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Review/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Validate/ }));
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/app\/simple-spa\/validator/));
     expect(layoutStore.getState().views.validator?.panes.inspector.dock).toBe("bottom");
   });

@@ -471,6 +471,7 @@ kbd {
 .app-shell {
   display: grid;
   grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h);
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -1966,6 +1967,18 @@ kbd {
 .exchange {
   display: grid;
   gap: var(--sp-2);
+}
+
+.exchange-fact {
+  display: contents;
+}
+
+.exchange-parts,
+.exchange-parts > section {
+  display: grid;
+  gap: var(--sp-2);
+  align-content: start;
+  min-width: 0;
 }
 
 .exchange > p {
@@ -3746,6 +3759,34 @@ strong.fail {
 @media (max-width: 1280px) {
   .palette-button > span,
   .topbar .brand > span:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .topbar {
+    gap: var(--sp-2);
+  }
+
+  .topbar .app-picker {
+    flex: none;
+    width: 84px;
+  }
+
+  /* With counts on several tabs they scroll rather than push the page wider. */
+  .view-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .view-tabs > a,
+  .view-tabs > span {
+    padding: 0 var(--sp-1);
+  }
+
+  .topbar .capture-button > span,
+  .topbar .btn kbd {
     display: none;
   }
 }

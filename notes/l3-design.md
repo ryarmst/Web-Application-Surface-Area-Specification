@@ -102,11 +102,13 @@ Code can read what a request says, such as the name of a GraphQL operation. What
 - **Nothing waits for a review.** Unreviewed facts are used like any other, as decided on 2026-12-22.
 - Earlier notes and who said what are in the history of changesets, not in the field.
 
-**The review board** is a tab in the explorer beside Changes, because both are lists of things that want a person. It has one card per document. An Interaction's Observations are on its card, so that accepting 30 Interactions does not take 80 clicks.
+**The review board** is a tab in the explorer beside Changes. Changes lists what is not in the model yet; the board lists what is in it and no person has looked at. It has one card per document. An Interaction's Observations are on its card, so that accepting 30 Interactions does not take 80 clicks.
 
-- **Order:** questions first, then `no-fit` traffic and failed checks, then low confidence, then the rest.
-- **Card:** what identifies the object (for an Interaction: method, path or operation, parameters, and results by State), its source, its confidence, and the requests and responses it came from. An Interface shows one exchange for each of its Interactions.
-- **Buttons:** *Accept*, *Edit* (the existing form; saving it accepts the result), and *Comment* (sets `rework`). Several cards can be accepted at once.
+- **What it asks for.** It opens on the facts that need a person: questions first, then `no-fit` traffic and failed checks, then facts whose source gave a confidence below 0.5, which is what a model gets when it gives none. Every other unreviewed fact is one click away, because nobody should have to confirm each thing that an import or a scan wrote ([decided 2027-01-01](https://github.com/ryarmst/The-Orchestrator/issues/111)). A behaviour is never asked for because of its confidence alone: there can be hundreds.
+- **Card:** what identifies the object (for an Interaction: method, path or operation, parameters, and results by State), its source, and the requests and responses it came from. Each result says who sent the request and what the answer was taken to mean, because no check can judge these. An Interface shows one exchange for each of its Interactions.
+- **Buttons:** *Accept*, *Edit* (the existing form, in the card, with *Accept* below it), and *Comment* (sets `rework`) for the card or for one result. Several cards can be accepted at once.
+- **Accepting** also settles the questions and failed checks on the card. It leaves a comment where it is, which the person can withdraw.
+- **An answer to a question** is a comment that repeats the question, because the note is all that the agent sees.
 - A model finds its comments with `find`, by review status.
 
 ### Checks
@@ -171,7 +173,7 @@ One branch and pull request each:
 1. Recognition in the importer, the renderer fixes, and the checks. Useful without a model.
 2. `ingest_capture`, `map_traffic`, the flags with `provenance.review`, State names on exchanges, and decision 2 in `wasms verify`, with an ADR.
 3. The trial on bookhive and ledgerline, with the results in m6-plan.md. It also compares the flags with the actual mistakes: which mistakes had a question, and which questions were worth asking.
-4. The review board in the explorer. It comes after the trial, which shows what a person needs on a card.
+4. The review board in the explorer. Done 2027-01-01, after the trial, which showed what a person needs on a card.
 
 The first adds the `graphql` package to `@wasms/core`, to parse operations properly. The code that reads requests is there, because the importer and the checks both need it. The checks are in `@wasms/materialize`, beside the renderer that check 4 uses, and their rules are `WASMS-M002` to `WASMS-M007`.
 
