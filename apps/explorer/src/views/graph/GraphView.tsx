@@ -149,10 +149,11 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
     if (!placed || lastFit.current === placed.fitKey) return;
     lastFit.current = placed.fitKey;
     const near = placed.view.nodes.filter((n) => (n.hops ?? 0) <= 1).map((n) => ({ id: n.id }));
+    // Padding is in percent of the canvas; a plain number would be pixels.
     // The drawing says how it was made, so a layout that arrives late is fitted for its own mode.
     requestAnimationFrame(() => {
       if (placed.mode === "overview" || placed.mode === "focus") {
-        void flow.fitView(placed.focused ? { nodes: near, padding: 0.1, maxZoom: 1.1, minZoom: 0.75, duration: 0 } : { padding: 0.08, maxZoom: 1.1, minZoom: 0.5, duration: 0 });
+        void flow.fitView(placed.focused ? { nodes: near, padding: "5%", maxZoom: 1.1, minZoom: 0.75, duration: 0 } : { padding: "4%", maxZoom: 1.1, minZoom: 0.5, duration: 0 });
         return;
       }
       // A view of one object reads left to right: keep the text readable and start at its left end.
@@ -506,7 +507,7 @@ function GraphCanvas({ graph, sel }: { graph: Graph; sel?: string }) {
         <span className="spacer" />
         {status === "laying-out" && <span className="muted">Laying out…</span>}
         {status === "failed" && <span className="v-error">Layout failed</span>}
-        <button className="icon-btn" title="Fit to window" aria-label="Fit to window" onClick={() => void flow.fitView({ padding: 0.12, duration: 200 })}>
+        <button className="icon-btn" title="Fit to window" aria-label="Fit to window" onClick={() => void flow.fitView({ padding: "5%", duration: 200 })}>
           <Maximize size={14} />
         </button>
         <button className="icon-btn" title="Zoom to selection" aria-label="Zoom to selection" disabled={!currentNode} onClick={() => currentNode && void flow.fitView({ nodes: [{ id: currentNode }], maxZoom: 1.4, duration: 200 })}>

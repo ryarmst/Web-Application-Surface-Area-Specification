@@ -79,14 +79,14 @@ test.describe("authoring", () => {
   test("table rows can be ticked for bulk actions and simple cells edited in place", async ({ page }) => {
     await editableCopy(page);
     const grid = page.getByRole("table", { name: "Interactions" });
-    await grid.getByRole("checkbox", { name: /Select POST/ }).first().check();
+    await grid.getByRole("checkbox", { name: "Select Log in" }).check();
     await grid.getByRole("row", { name: /auth\/logout/ }).click({ modifiers: ["Control"] });
     const bar = page.getByRole("toolbar", { name: "Bulk actions" });
     await expect(bar).toContainText("2 Interactions selected");
     await bar.getByRole("button", { name: "Safety" }).click();
     await page.getByRole("menuitem", { name: "external-side-effect" }).click();
     await expect(grid.getByRole("row", { name: /auth\/logout/ })).toContainText("external-side-effect");
-    await expect(grid.getByRole("row", { name: /Select POST/ }).first()).toContainText("external-side-effect");
+    await expect(grid.getByRole("row", { name: /auth\/login/ })).toContainText("external-side-effect");
     await expect(saveButton(page)).toHaveText("Save 2");
     await page.locator(".grid-scroll").focus();
     await page.keyboard.press("Control+a");

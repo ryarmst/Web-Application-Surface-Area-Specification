@@ -259,7 +259,7 @@ describe("wasms serve: applications", () => {
   });
 
   it("keeps explorer settings under .wasms/settings", async () => {
-    expect((await call("/api/settings/explorer-layout")).status).toBe(404);
+    expect((await call("/api/settings/explorer-layout")).status).toBe(204);
     expect((await call("/api/settings/explorer-layout", { method: "PUT", body: { state: { views: {} } } })).status).toBe(204);
     expect((await call("/api/settings/explorer-layout")).json()).toEqual({ state: { views: {} } });
     expect(JSON.parse(await readFile(join(root, "ws", ".wasms", "settings", "explorer-layout.json"), "utf8"))).toEqual({ state: { views: {} } });

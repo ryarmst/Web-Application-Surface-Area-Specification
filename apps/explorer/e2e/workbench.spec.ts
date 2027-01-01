@@ -105,6 +105,7 @@ test.describe("workbench", () => {
 
   test("pane layout is kept per view across reloads", async ({ page }) => {
     await page.goto("./#/app/simple-spa/surface");
+    await expect(page.getByRole("region", { name: "Surface" })).toBeVisible();
     await page.keyboard.press("]");
     await expect(page.getByRole("complementary", { name: "Inspector (collapsed)" })).toBeVisible();
     await page.getByRole("button", { name: "Model options" }).click();

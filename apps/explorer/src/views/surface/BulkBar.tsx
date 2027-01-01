@@ -64,7 +64,7 @@ export function BulkBar({ graph, type, ids, hidden = 0, onClear }: { graph: Grap
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();
               else if (e.key === "Escape") setInput(undefined);
-              e.stopPropagation();
+              if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
             }}
           />
           <datalist id="bulk-groups">

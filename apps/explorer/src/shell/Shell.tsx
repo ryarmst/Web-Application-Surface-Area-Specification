@@ -1,9 +1,11 @@
 import { ListTree, PanelRightOpen } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Inspector } from "../panes/inspector/Inspector";
 import { ModelExplorer } from "../panes/explorer/ModelExplorer";
+import { useExplorer } from "../store/explorer";
 import { appHref, navigate, type AppView, type Route } from "../routing";
-import { layoutStore, useLayout, viewLayout, type PaneId, type PaneLayout } from "../store/layout";
+import { layoutStore, useLayout, useNarrow, viewLayout, type PaneId, type PaneLayout } from "../store/layout";
 import { ViewHost } from "../views/ViewHost";
 import { DetachedRail, Pane } from "./Pane";
 import { closePopout, openPopout } from "./popout";
@@ -31,6 +33,8 @@ export function Shell({ route }: { route: Extract<Route, { page: "app" }> }) {
   const view = route.view;
   const views = useLayout((s) => s.views);
   const detached = useLayout((s) => s.detached);
+  useNarrow();
+  const graph = useExplorer((s) => s.app?.graph);
   const layout = viewLayout(views, view);
   const update = (id: PaneId, change: Partial<PaneLayout>) => layoutStore.getState().updatePane(view, id, change);
 
@@ -84,7 +88,9 @@ export function Shell({ route }: { route: Extract<Route, { page: "app" }> }) {
           if (openPopout(id)) layoutStore.getState().setDetached(id, true);
         }}
       >
-        {meta.body()}
+        <ErrorBoundary what={`The ${meta.title} pane`} retry={[graph, route]}>
+          {meta.body()}
+        </ErrorBoundary>
       </Pane>
     );
   };

@@ -112,6 +112,7 @@ test.describe("E1 core workbench", () => {
   test("the command palette finds objects, switches views and acts on the selection", async ({ page }) => {
     const errors = watchErrors(page);
     await page.goto("./#/app/simple-spa/surface");
+    await expect(surface(page)).toBeVisible();
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await expect(palette).toBeVisible();
@@ -192,5 +193,87 @@ test.describe("E1 core workbench", () => {
     await surface(page).getByRole("button", { name: "Clear filters" }).click();
     await expect(page).not.toHaveURL(/scope=/);
     await expect(surface(page).locator(".grid-body [role=row]")).toHaveCount(8);
+  });
+});
+
+test.describe("bugs found in the review of 2027-01-01 (The-Orchestrator issue 78)", () => {
+  test("the graph overview leaves a margin round the drawing", async ({ page }) => {
+    await page.goto("./#/app/simple-spa/graph");
+    await expect(page.locator(".gnode.operation")).toHaveCount(8);
+    const gaps = () =>
+      page.evaluate(() => {
+        const canvas = document.querySelector(".react-flow")!.getBoundingClientRect();
+        const nodes = [...document.querySelectorAll(".react-flow__node")].map((n) => n.getBoundingClientRect());
+        return [Math.min(...nodes.map((n) => n.left)) - canvas.left, canvas.right - Math.max(...nodes.map((n) => n.right))];
+      });
+    await expect.poll(async () => Math.min(...(await gaps()))).toBeGreaterThan(15);
+    const [left, right] = await gaps();
+    expect(Math.abs(left! - right!)).toBeLessThan(4);
+  });
+
+  test("in a window 1024 pixels wide the Inspector starts as a rail, and the table shows its States", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto("./#/app/simple-spa/surface");
+    const inspector = page.locator('[data-pane="inspector"]');
+    const state = page.getByRole("columnheader", { name: "Customer A" });
+    await expect(state).toBeInViewport({ ratio: 1 });
+    await expect(inspector).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+    // Opened by the user, it stays open.
+    await page.keyboard.press("]");
+    await expect(inspector).toBeVisible();
+    await page.reload();
+    await expect(inspector).toBeVisible();
+    // A view that was not changed follows the window.
+    await page.goto("./#/app/simple-spa/matrix");
+    await expect(page.getByRole("region", { name: "Authorization matrix" })).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(inspector).toBeVisible();
+  });
+
+  test("State columns with similar names can be told apart, and rows are ticked by name", async ({ page }) => {
+    await page.goto("./#/app/simple-spa/surface");
+    const label = (name: string) => page.getByRole("columnheader", { name }).locator(".head-label");
+    for (const name of ["Customer A", "Customer B", "Anonymous"]) {
+      await expect(label(name)).toHaveText(name);
+      expect(await label(name).evaluate((e) => e.scrollWidth <= e.clientWidth && e.firstElementChild!.scrollWidth <= e.firstElementChild!.clientWidth), name).toBe(true);
+    }
+    await page.goto("./#/app/simple-spa/matrix");
+    const cell = page.locator(".matrix tbody tr", { hasText: "Get order" }).locator("td", { hasText: /allowed.*denied/s });
+    for (const disposition of ["denied", "allowed"]) {
+      await cell.getByRole("button", { name: disposition }).click();
+      await expect(cell.getByRole("button", { name: disposition })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator('[data-pane="inspector"] .disp').first()).toContainText(disposition);
+    }
+  });
+
+  test("a definition does not appear once its term has left the page", async ({ page }) => {
+    await page.goto("./#/app/simple-spa/matrix");
+    await page.locator(".matrix .disp", { hasText: "denied" }).first().hover();
+    await page.evaluate(() => (window.location.hash = "#/app/simple-spa/surface"));
+    await expect(surface(page)).toBeVisible();
+    // Longer than the 350 ms after which a definition shows.
+    await page.waitForTimeout(600);
+    await expect(page.locator(".glossary-popover")).toHaveCount(0);
+  });
+
+  test("the JSON editor is legible in both themes", async ({ page }) => {
+    await page.goto(`./#/app/simple-spa/object/${LOGIN}`);
+    await page.getByRole("button", { name: "Switch to Edit Mode" }).first().click();
+    await page.getByRole("group", { name: "Editor layout" }).getByRole("button", { name: "Both" }).click();
+    await expect(page.getByTestId("json-editor").locator(".cm-line span").first()).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+      const lowest = await page.evaluate(() => {
+        const light = (css: string) => {
+          const [r, g, b] = css.match(/[\d.]+/g)!.slice(0, 3).map((c) => Number(c) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const back = light(getComputedStyle(document.querySelector(".cm-editor")!).backgroundColor);
+        return Math.min(...[...document.querySelectorAll(".cm-line span")].map((e) => light(getComputedStyle(e).color)).map((l) => (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05)));
+      });
+      expect(lowest, theme).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

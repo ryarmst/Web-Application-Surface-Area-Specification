@@ -175,16 +175,15 @@ export default function MatrixView({ graph, sel }: { graph: Graph; sel?: string 
                     const first = cell.observationIds[0]!;
                     return (
                       <td key={s.id} className={["observed", cell.observationIds.includes(sel ?? "") && "selected", wrong.length > 0 && "contradicts"].filter(Boolean).join(" ")} onContextMenu={onObjectContextMenu(wrong[0]?.observation.id ?? first)}>
-                        <button
-                          className="cell"
-                          title={wrong.length ? [...new Set(wrong.map((m) => MISMATCH[m.kind]))].join(" ") : "Select the Observation"}
-                          onClick={() => select(wrong[0]?.observation.id ?? first)}
-                        >
-                          {cell.dispositions.map((d, i) => (
-                            <DispositionMark key={i} value={d} />
-                          ))}
-                          {wrong.length > 0 && <Contradiction />}
-                        </button>
+                        {cell.observationIds.map((id, i) => {
+                          const why = wrong.filter((m) => m.observation.id === id).map((m) => MISMATCH[m.kind]);
+                          return (
+                            <button key={id} className="cell" aria-pressed={id === sel} title={why.join(" ") || (graph.observation(id)?.observation.name ?? "Select the Observation")} onClick={() => select(id)}>
+                              <DispositionMark value={cell.dispositions[i]} />
+                              {why.length > 0 && <Contradiction />}
+                            </button>
+                          );
+                        })}
                         <Intended intended={intended} />
                       </td>
                     );

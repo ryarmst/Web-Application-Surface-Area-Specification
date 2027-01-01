@@ -169,7 +169,8 @@ export function interactionColumns(states: State[], groups: string[] = []): Arra
         id: `state:${s.id}`,
         label: s.name,
         title: `State: ${s.name}`,
-        width: 76,
+        // As wide as the name, within limits; 7 pixels a character at this size.
+        width: Math.min(120, Math.max(76, s.name.length * 7 + 20)),
         value: (r) => cellText(r.cells.get(s.id)),
         render: (r) => <StateCell cell={r.cells.get(s.id)!} state={s} contradicts={r.contradicts.has(s.id)} />,
         filter: "select",

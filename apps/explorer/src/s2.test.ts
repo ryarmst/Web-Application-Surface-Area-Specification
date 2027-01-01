@@ -168,6 +168,17 @@ describe("saving to a store and resolving changesets", () => {
     expect(s().changesVersion).toBe(version + 1);
   });
 
+  it("a second save while one is under way waits for it, and then saves only what is left", async () => {
+    const { backend, s, doc } = await open();
+    s().edit("Rename login", { upsert: [{ ...doc(LOGIN), name: "Sign in" }], removed: [] });
+    const first = s().save();
+    s().edit("Rename order lookup", { upsert: [{ ...doc(GET_ORDER), name: "Read order" }], removed: [] });
+    const again = s().save();
+    expect(await Promise.all([first, again])).toEqual([true, true]);
+    expect(backend.saves.map((x) => x.put)).toEqual([[LOGIN], [GET_ORDER]]);
+    expect(s().unsaved.size).toBe(0);
+  });
+
   it("finds the conflict when the server refuses a stale save, although nothing had been reported yet", async () => {
     const { backend, s, doc, slug } = await open();
     const original = doc(LOGIN);

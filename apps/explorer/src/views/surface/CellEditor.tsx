@@ -34,7 +34,8 @@ export function CellEditor<R extends Row>({ row, column, edit, done }: { row: R;
         onBlur={() => finish(draft, false)}
         onKeyDown={(e) => {
           if (e.key === "Escape") finish(draft, false);
-          e.stopPropagation();
+          // Keys with Ctrl or Cmd, such as Save, are for the page.
+          if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
         }}
       >
         <option value="">{edit.empty ?? "not set"}</option>
@@ -59,7 +60,8 @@ export function CellEditor<R extends Row>({ row, column, edit, done }: { row: R;
         onKeyDown={(e) => {
           if (e.key === "Enter") finish(draft, true);
           else if (e.key === "Escape") finish(draft, false);
-          e.stopPropagation();
+          // Keys with Ctrl or Cmd, such as Save, are for the page.
+          if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
         }}
       />
       {options.length > 0 && (

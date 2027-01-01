@@ -23,9 +23,9 @@ export async function loadServerSettings(keys: string[]): Promise<void> {
     await Promise.all(
       keys.map(async (key) => {
         const res = await fetch(`/api/settings/${fileName(key)}`, { credentials: "same-origin" });
-        if (res.ok) cache.set(key, JSON.stringify(await res.json()));
-        // First use with this workspace: start from what this browser had.
-        else if (res.status === 404 && localStorage.getItem(key)) cache.set(key, localStorage.getItem(key)!);
+        // 204: first use with this workspace, so start from what this browser had.
+        if (res.ok && res.status !== 204) cache.set(key, JSON.stringify(await res.json()));
+        else if (res.status === 204 && localStorage.getItem(key)) cache.set(key, localStorage.getItem(key)!);
       }),
     );
   } finally {

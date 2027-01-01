@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { settingsStorage } from "./settings";
@@ -44,7 +45,23 @@ const VIEW_DEFAULTS: Partial<Record<AppView, ViewLayout>> = {
   workflows: { panes: { explorer: pane("open", "left", 260), inspector: pane("rail", "right", 380) }, split: null },
 };
 
-const defaultFor = (view: AppView): ViewLayout => VIEW_DEFAULTS[view] ?? DEFAULT_LAYOUT;
+const NARROW = "(max-width: 1199px)";
+/** A window where the view and two open panes do not fit next to each other. */
+const isNarrow = () => typeof window !== "undefined" && !!window.matchMedia?.(NARROW).matches;
+/** Follows the window as it is resized across that width. */
+export const useNarrow = () =>
+  useSyncExternalStore((changed) => {
+    const query = window.matchMedia?.(NARROW);
+    query?.addEventListener("change", changed);
+    return () => query?.removeEventListener("change", changed);
+  }, isNarrow);
+
+/** In a narrow window the Inspector starts as a rail. A layout the user chose stays as it is. */
+function defaultFor(view: AppView): ViewLayout {
+  const layout = VIEW_DEFAULTS[view] ?? DEFAULT_LAYOUT;
+  if (!isNarrow()) return layout;
+  return { ...layout, panes: { ...layout.panes, inspector: { ...layout.panes.inspector, mode: "rail" } } };
+}
 
 /** Layout presets (plan 4.1). Each applies to one view and moves to it. */
 export const PRESETS: Record<PresetName, { label: string; description: string; view: AppView; layout: ViewLayout }> = {
