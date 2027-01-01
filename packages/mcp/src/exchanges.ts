@@ -41,6 +41,11 @@ async function readingsOf(graph: Graph, exchanges: ReadonlyMap<string, Exchange>
     const reading = said.length === 1 ? said[0]! : at;
     if (!now.some((r) => JSON.stringify(r) === JSON.stringify(reading))) now.push(reading);
   }
+  // The operations of a batch in the order in which it has them.
+  const orderOf = new Map<string, string[]>();
+  for (const { hash, at, batch } of placed) if (batch) (orderOf.get(hash) ?? orderOf.set(hash, []).get(hash)!).push(at.interaction);
+  const last = (n: number) => (n < 0 ? Infinity : n);
+  for (const [hash, order] of orderOf) of.get(hash)!.sort((a, b) => last(order.indexOf(a.interaction)) - last(order.indexOf(b.interaction)) || 0);
   return { graph: new Graph(merged(graph.all(), plan)), of };
 }
 

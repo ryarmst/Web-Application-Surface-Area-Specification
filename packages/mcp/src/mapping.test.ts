@@ -571,6 +571,10 @@ describe("list_exchanges", () => {
     for (const row of await rows({})) expect(row).toMatch(/200 error \| Anonymous \| query Book; 200 allowed \| Anonymous \| query Shelf \|/);
     const shelf = (await byName("query Shelf")).id;
     expect((await rows({ interaction: shelf })).map((r) => r.split(" | ").at(-1))).toEqual(['id="s1"', 'id="s2"', 'id="s3"']);
+    // They come in the order of the batch, not in that of the model.
+    await writeFile(join(captures, "turned.har"), har([{ method: "POST", url: `${S}/graphql`, body: [call("Shelf", "s4"), call("Book", "4")], answer: [{ data: { shelf: 4 } }, odd] }]));
+    await client.call("ingest_capture", { app: "shop", file: "turned.har" });
+    expect((await rows({ text: '"s4"' }))[0]).toMatch(/200 allowed \| Anonymous \| query Shelf; 200 error \| Anonymous \| query Book \|/);
   });
 
   it("lists what is stored but not modelled, and works without write access", async () => {
