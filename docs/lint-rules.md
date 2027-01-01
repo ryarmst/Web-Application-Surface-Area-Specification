@@ -83,18 +83,18 @@ Rule IDs are permanent: a rule may be retired in a future version, but its ID is
 
 ## Mapping Checks (`WASMS-M002` – `WASMS-M007`)
 
-These compare the model with captured traffic. `wasms import` runs them over the capture it reads, and the `check` tool of `wasms mcp` over the stored exchanges. Only exchanges from a capture count: requests that a scanner or a person recorded can be malformed on purpose. A check can show that a mapping is wrong, but never that it is right.
+These compare the model with captured traffic. `wasms import` runs them over the capture it reads, and the `check` and `map_traffic` tools of `wasms mcp` over the stored exchanges. Only exchanges from a capture count: requests that a scanner or a person recorded can be malformed on purpose. A check can show that a mapping is wrong, but never that it is right.
 
 | Id | Level | Rule | Details |
 | --- | --- | --- | --- |
-| WASMS-M002 | error | Exchange belongs to no Interaction, or to several | Matched by path and [signature](protocols.md#interaction-identity-deduplication-signatures). A GraphQL or SOAP operation that a `rest` Interaction for the same address also covers belongs to two. |
+| WASMS-M002 | error | Exchange belongs to no Interaction, or to several | Matched by path and [signature](protocols.md#interaction-identity-deduplication-signatures). A GraphQL or SOAP operation that a `rest` Interaction for the same address also covers belongs to two. Requests that a `no-fit` decision covers are reported here with its reason. |
 | WASMS-M003 | error | Part of a request is not modelled | A path, query, header, body or operation value has no parameter, or its Shape does not fit. Headers that browsers add and session values are ignored. Shapes are compared only for requests that the server accepted. |
 | WASMS-M004 | error | Request cannot be rebuilt from the model | The values are read out of the exchange through the model, rendered, and compared by meaning: key order, XML prefixes, layout and percent-encoding do not count. An Observation that gives a parameter another value than its exchange sent is reported too. Values that the model leaves out, such as passwords, are listed and are not an error. |
 | WASMS-M005 | warning | Response signature does not tell results apart | A signature does not match its own exchange, or matches one with another disposition. |
 | WASMS-M006 | warning | One Interaction may hold several operations | Its requests call several operations, have bodies without a field in common, or have a field such as `action` with several values. |
 | WASMS-M007 | warning | Several Interactions may be one | Their paths differ only in a value that looks like an identifier. |
 
-An exchange passes when it shows no error. One whose request body was cut when it was stored counts as not checked.
+An exchange passes when it shows no error. One whose request body was cut when it was stored counts as not checked. Requests that a `skip` decision covers are left out, and listed with the reason above the results ([ADR 0031](decisions/0031-mapping-decisions.md)).
 
 ---
 

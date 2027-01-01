@@ -98,7 +98,7 @@ const text = (v: unknown) => canonicalJson(v);
  * fact stops being verified, and an unchanged Observation keeps what it inherited although its
  * Interaction's provenance changed.
  */
-function settleProvenance(before: WasmsDocument | undefined, after: Obj): void {
+export function settleProvenance(before: WasmsDocument | undefined, after: Obj): void {
   const observations = (doc: unknown) => ((doc as Partial<Interaction> | undefined)?.observations ?? []) as Observation[];
   const list = Array.isArray(after.observations) ? (after.observations as Obj[]).filter(isObj) : [];
   if (!before) {
@@ -112,6 +112,8 @@ function settleProvenance(before: WasmsDocument | undefined, after: Obj): void {
   if (own?.verified && text(own) === text(old) && without(before) !== without(after)) after.provenance = { ...own, verified: false };
   const now = after.provenance as Provenance | undefined;
   const prior = new Map(observations(before).map((o) => [o.id, o]));
+  // A question can be put on a result that has no provenance of its own.
+  for (const o of list) if (isObj(o.provenance) && Object.keys(o.provenance).join() === "review") o.provenance = { ...holds(undefined, now ?? old), ...o.provenance };
   for (const o of list) {
     const was = prior.get(String(o.id));
     if (!was) {
@@ -262,7 +264,7 @@ function ownerOfNew(put: Map<string, WasmsDocument>, id: string): string {
 const lintKey = (f: LintFinding) => `${f.rule}|${f.id}|${f.message}`;
 
 /** Results of `after` that `before` does not have, however often each occurs. */
-function introduced(before: LintFinding[], after: LintFinding[]): LintFinding[] {
+export function introduced(before: LintFinding[], after: LintFinding[]): LintFinding[] {
   const had = new Map<string, number>();
   for (const f of before) had.set(lintKey(f), (had.get(lintKey(f)) ?? 0) + 1);
   return after.filter((f) => {
@@ -272,9 +274,9 @@ function introduced(before: LintFinding[], after: LintFinding[]): LintFinding[] 
   });
 }
 
-const REASONS: Record<HeldFact["reason"], string> = { verified: "is verified", manual: "was entered by a person", edited: "was edited by a person, or changed with a person's agreement" };
+const REASONS: Record<HeldFact["reason"], string> = { verified: "is verified", manual: "was entered by a person", accepted: "was accepted by a person", edited: "was edited by a person, or changed with a person's agreement" };
 
-const heldLines = (graph: Graph, held: HeldFact[]) => held.slice(0, 30).map((h) => `- ${label(graph, h.id)} ${REASONS[h.reason]}`);
+export const heldLines = (graph: Graph, held: HeldFact[]) => held.slice(0, 30).map((h) => `- ${label(graph, h.id)} ${REASONS[h.reason]}`);
 
 export async function proposeChanges(
   source: ModelSource,

@@ -4,10 +4,15 @@
 // can be applied to a store as one changeset or written to a folder.
 import {
   Graph,
+  IMPORT_EXTENSION,
   canonicalJson,
   capturedRequest,
   carriesDiscriminator,
-  classifyExchange,
+  classifyResult,
+  decidedOperation,
+  decidedSegments,
+  effectiveMethod,
+  dispositionForStatus,
   findInteraction,
   hashText,
   headerValue,
@@ -15,6 +20,7 @@ import {
   interactionSignature,
   isStaticContentType,
   jsonRpcMethod,
+  matchesPattern,
   methodOverride,
   newId,
   normalizeContentType,
@@ -24,10 +30,12 @@ import {
   requestParameters,
   safetyForMethod,
   schemaUrl,
+  scopeDecisions,
   toExchange,
   type Application,
   type AuthScheme,
   type CapturedRequest,
+  type Criterion,
   type Discriminator,
   type Disposition,
   type Exchange,
@@ -49,7 +57,7 @@ import {
   type WasmsDocument,
   type WebsocketRepresentation,
 } from "@wasms/core";
-import { checkMapping, type MappingReport } from "@wasms/materialize";
+import { addressOf, checkMapping, type MappingReport } from "@wasms/materialize";
 import { pageToken } from "./csrf.js";
 import { NOT_FOUND, combineInteractions, fromTraffic, nameWords, untouched, withReplaced, wordValues } from "./combine.js";
 import { findOperation, mergeOperation, operationOf, persistedOperations, resultCriteria, sentFields, withoutSecrets, type Operation } from "./operations.js";
@@ -75,6 +83,33 @@ export interface PlanOptions {
   sourceRef?: string;
   /** The name of the State that sent each entry, by index, where the tool that recorded the traffic says so. */
   states?: ReadonlyArray<string | undefined>;
+  /** The stored exchanges that the entries are of, in the same order. They are planned again as they are, with the State names they have. */
+  stored?: ReadonlyArray<Exchange>;
+  /**
+   * How these exchanges were read before a decision changed the model. What a decision reads otherwise then moves, and
+   * facts that somebody has worked on change too: the store asks a person where it has to.
+   */
+  before?: ReadonlyMap<string, Reading>;
+  /** Only the readings are wanted: leaves the mapping unchecked. */
+  unchecked?: boolean;
+}
+
+/** Where an exchange went: a State and an Interaction, by id when the model had them, and the disposition. */
+export interface Reading {
+  state: string;
+  interaction: string;
+  disposition: Disposition;
+}
+
+/** A session that no State is known for. */
+export interface UnknownSession {
+  /** The start of the hash of its value. */
+  session: string;
+  /** Where it is sent, such as `cookie sid`. */
+  carriedBy: string;
+  requests: number;
+  /** An exchange that carries it. */
+  exchange: string;
 }
 
 export interface ImportReport {
@@ -94,6 +129,9 @@ export interface ImportReport {
   byState: Record<string, number>;
   /** Imported entries whose session matched no State. */
   unattributed: number;
+  sessions: UnknownSession[];
+  /** Entries stored but left out of the model, because they were decided not to be part of it or to fit no protocol. */
+  leftOut: number;
   /** Notes for the person running the import, such as inferred Auth Schemes. */
   notes: string[];
   /** Whether the model explains the requests of this capture. */
@@ -106,11 +144,15 @@ export interface ImportPlan {
   /** Ids of documents to delete, because others in `documents` replace them. Nothing refers to them any more. */
   deleted: string[];
   exchanges: Exchange[];
+  /** How each exchange was read, by hash. */
+  readings: Map<string, Reading>;
+  /** The same with the ids that the objects have in this plan. */
+  placed: Map<string, Reading>;
   report: ImportReport;
 }
 
 /** Where the importer keeps what it needs again: the hashes of session values on a State, and words in paths that are values on a Target Scope. */
-export const EXTENSION = "x-wasms-import";
+export const EXTENSION = IMPORT_EXTENSION;
 interface ScopeExtension {
   /** By the path before them, in which every parameter is `{}`. */
   pathWords?: Record<string, string[]>;
@@ -291,7 +333,7 @@ const maySignIn = (item: Item): boolean =>
 type Identifier = NonNullable<AuthScheme["sessionIdentifiers"]>[number];
 
 /** The session values a request carries for one identifier. */
-function carriedValues(entry: HarEntry, url: URL, id: Identifier): string[] {
+export function carriedValues(entry: HarEntry, url: URL, id: Identifier): string[] {
   let values: string[] = [];
   if (id.location === "cookie") values = requestCookies(entry).filter((c) => c.name === id.name).map((c) => c.value);
   else if (id.location === "header") values = entry.request.headers.filter((h) => h.name.toLowerCase() === id.name.toLowerCase()).map((h) => h.value);
@@ -399,13 +441,18 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     observations: { created: 0, updated: 0, unchanged: 0 },
     byState: {},
     unattributed: 0,
+    sessions: [],
+    leftOut: 0,
     notes: [],
-    mapping: { exchanges: 0, passed: 0, notChecked: 0, leftOut: [], problems: [] },
+    mapping: { exchanges: 0, passed: 0, notChecked: 0, skipped: [], leftOut: [], problems: [] },
   };
 
   // ----- 1. select entries, in time order, and make exchanges -----
   const ordered = entries.map((raw, index) => ({ raw, index })).sort((a, b) => (Date.parse(a.raw.startedDateTime ?? "") || 0) - (Date.parse(b.raw.startedDateTime ?? "") || 0) || a.index - b.index);
-  const items: Item[] = [];
+  let items: Item[] = [];
+  const readings = new Map<string, Reading>();
+  const places = new Map<string, Reading>();
+  const names = options.states ?? options.stored?.map((e) => e.state);
   const emptySockets = new Set<string>();
   for (const { raw, index } of ordered) {
     let url: URL;
@@ -427,18 +474,31 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         report.skipped.other++;
         continue;
       }
-    } else if (!options.keepStatic && isStatic(raw, url)) {
+    } else if (!options.keepStatic && !options.stored && isStatic(raw, url)) {
       report.skipped.static++;
       continue;
     }
-    items.push({ index, raw, url, socket, exchange: await toExchange(socket ? boundMessages(raw) : raw, { source }), sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
+    const state = names?.[index]?.trim();
+    items.push({ index, raw, url, socket, exchange: options.stored?.[index] ?? (await toExchange(socket ? boundMessages(raw) : raw, { source, ...(state && { state }) })), sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
   if (emptySockets.size) report.notes.push(`Skipped the WebSocket at ${[...emptySockets].slice(0, 5).join(", ")}: the capture has no messages of it.`);
   const exchanges = new Map(items.map((i) => [i.exchange.hash, i.exchange]));
   report.exchanges = exchanges.size;
-  if (!items.length) return { documents: [], deleted: [], exchanges: [], report };
+  if (!items.length) return { documents: [], deleted: [], exchanges: [], readings, placed: places, report };
   const first = items[0]!;
+  const setAside = new Set<string>(); // exchanges that are not modelled, by decision
+  const isSetAside = (scope: TargetScope | undefined, method: string, path: string) => {
+    const { skip, noFit } = scopeDecisions(scope);
+    return [...skip, ...noFit].some((d) => matchesPattern(d, method, path));
+  };
+  for (const { exchange, raw, url, socket } of items) {
+    const at = addressOf(graph, socket ? url.href : raw.request.url);
+    if (at && isSetAside(at.scope, raw.request.method, at.path)) setAside.add(exchange.hash);
+  }
+  items = items.filter((i) => !setAside.has(i.exchange.hash));
+  report.leftOut = report.imported - items.length;
+  report.imported = items.length;
 
   // ----- 2. the Application -----
   let app = graph.application;
@@ -469,7 +529,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
 
   // ----- 4. attribute each request to an actor through the session values it carries -----
-  const accountless = graph.states.filter((s) => !s.principalRef && !(s.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes?.length);
+  const accountless = graph.states.filter((s) => !s.principalRef && (ANONYMOUS_NAME.test(s.name) || !(s.extensions?.[EXTENSION] as StateExtension | undefined)?.sessionHashes?.length));
   const anonymousState = accountless.find((s) => s.name.toLowerCase() === "anonymous") ?? accountless.find((s) => ANONYMOUS_NAME.test(s.name)) ?? accountless.find((s) => ANONYMOUS_WORD.test(s.name));
   /** Whether a name given for the recording means nobody. A State of that name in the model decides, before the words do. */
   const meansNobody = (name: string) => {
@@ -524,7 +584,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       }
     }
     item.sessionHashes = await Promise.all([...new Set(carried)].map((v) => hashText(v)));
-    const name = options.states?.[item.index]?.trim();
+    const name = names?.[item.index]?.trim();
     const actorNamed = name && !meansNobody(name) ? `${NAMED}${name}` : undefined;
     if (actorNamed) {
       // The session says whose request it is. Without a known one it is that of the user who signed in last, if any still is.
@@ -740,7 +800,15 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const state = stateFor(item.actor);
     item.stateId = state.id;
     count(report.byState, state.name);
-    if (item.actor === UNATTRIBUTED) report.unattributed++;
+    if (item.actor !== UNATTRIBUTED) continue;
+    report.unattributed++;
+    const session = sessionLabel(item.sessionHashes[0]!);
+    const have = report.sessions.find((s) => s.session === session);
+    if (have) have.requests++;
+    else {
+      const by = schemes.flatMap((s) => s.sessionIdentifiers ?? []).filter((id) => carriedValues(item.raw, item.url, id).length);
+      report.sessions.push({ session, carriedBy: by.map((id) => `${id.location} ${id.name}`).join(", "), requests: 1, exchange: item.exchange.hash });
+    }
   }
   // Keep the hashes of attributed session values on each State, so a later import of traffic without the sign-in still attributes it.
   // Each hash is kept on one State: a session another user signed in with leaves the State that had it.
@@ -820,41 +888,55 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
 
   // ----- 7. words in paths that are values, such as the project in /projects/shop/issues -----
   const wordsOf = new Map<string, PathWords>(); // by Target Scope
+  const decidedOn = (scope: TargetScope) => scopeDecisions(scope).templates;
+  /** The path with the parameters that were decided for it. The words in the rest are looked for as in any path. */
+  const opened = (scope: TargetScope, path: string) => {
+    const names = decidedSegments(decidedOn(scope), path);
+    return names.size ? path.split("/").map((s, i) => (names.has(i) ? `{${names.get(i)}}` : s)).join("/") : path;
+  };
   const replaced = new Map<string, string>(); // Interactions that are now part of another
-  // What the answers call by an id is a value wherever it stands in a path.
-  const named: NamedThings = { ids: new Set(), own: new Set() };
+  const folded = new Map<string, string>(); // and Observations
+  // What the answers call by an id is a value wherever it stands in a path. A path is that of one Target Scope, but pages
+  // and the API that names their things are often on different ones, so the ids count for the whole Application.
+  const ids = new Set<string>();
+  const ownPaths = new Map<TargetScope, Set<string>>();
   for (const { item } of placed) {
     const status = item.raw.response?.status ?? 0;
     if (status < 200 || status >= 300 || !/json/.test(responseMime(item.raw) ?? "")) continue;
     const body = jsonOf(responseText(item.raw));
-    if (body !== undefined) collectIds(body, relativePath(item.url, scopeOf(item.url.toString()).baseUrl ?? item.url.origin), named);
+    if (body === undefined) continue;
+    const scope = scopeOf(item.url.toString());
+    const own = ownPaths.get(scope) ?? ownPaths.set(scope, new Set()).get(scope)!;
+    collectIds(body, opened(scope, relativePath(item.url, scope.baseUrl ?? item.url.origin)), { ids, own });
   }
   for (const scope of graph.targetScopes) {
     const mine = placed.filter((p) => !p.operation && scopeOf(p.item.url.toString()) === scope);
-    if (!mine.length) continue;
+    const decided = decidedOn(scope);
+    if (!mine.length && !decided.length) continue;
     const models = graph.interfacesOn(scope.id).flatMap((i) => graph.interactionsOf(i.id)).filter((i) => i.protocol === "rest" || i.protocol === "document");
     const paths = [
-      ...models.filter((i) => !i.observations?.length || i.observations.some((o) => o.response?.status && !refused(o.response.status))).map((i) => (i.representation as { path?: string }).path ?? ""),
-      ...mine.filter((p) => p.item.raw.response?.status && !refused(p.item.raw.response.status)).map((p) => relativePath(p.item.url, scope.baseUrl ?? p.item.url.origin)),
+      ...models.filter((i) => !i.observations?.length || i.observations.some((o) => o.response?.status && !refused(o.response.status))).map((i) => opened(scope, (i.representation as { path?: string }).path ?? "")),
+      ...mine.filter((p) => p.item.raw.response?.status && !refused(p.item.raw.response.status)).map((p) => opened(scope, relativePath(p.item.url, scope.baseUrl ?? p.item.url.origin))),
     ];
     const extension = scope.extensions?.[EXTENSION] as ScopeExtension | undefined;
     const known: PathWords = new Map(Object.entries(extension?.pathWords ?? {}).map(([prefix, words]) => [prefix, new Set(words)]));
-    const words = findPathWords(paths, known, named);
+    const words = findPathWords(paths, known, { ids, own: ownPaths.get(scope) ?? new Set() });
     for (const [prefix, set] of known) if (!words.has(prefix)) words.set(prefix, set);
     // A value of a parameter that sounds like a secret stays out of the model, so it cannot tell Observations apart.
     for (const prefix of words.keys()) if (SECRET_INPUT.test(inferPathTemplate(`${prefix}/1`).parameters.at(-1)!.name)) words.delete(prefix);
-    if (!words.size) continue;
+    if (!words.size && !decided.length) continue;
     wordsOf.set(scope.id, words);
-    scope.extensions = { ...scope.extensions, [EXTENSION]: { ...extension, pathWords: Object.fromEntries([...words].sort(([a], [b]) => (a < b ? -1 : 1)).map(([prefix, set]) => [prefix, [...set].sort()])) } };
+    if (words.size) scope.extensions = { ...scope.extensions, [EXTENSION]: { ...extension, pathWords: Object.fromEntries([...words].sort(([a], [b]) => (a < b ? -1 : 1)).map(([prefix, set]) => [prefix, [...set].sort()])) } };
     for (const [prefix, set] of words) {
       const fresh = [...set].filter((w) => !known.get(prefix)?.has(w)).sort();
       if (!fresh.length) continue;
       const shown = fresh.length > 5 ? `${fresh.slice(0, 5).join(", ")} and ${fresh.length - 5} more` : fresh.join(", ");
       report.notes.push(`In ${prefix}/{…}, read ${shown} as ${fresh.length === 1 ? "a value" : "values"} of one parameter, because they have the same pages below them or an answer has ${fresh.length === 1 ? "it as an id" : "them as ids"}.`);
     }
-    const combined = combineInteractions(models, words);
+    const combined = combineInteractions(models, words, { decided, all: !!options.before });
     for (const [from, to] of combined.replaced) replaced.set(from, to);
-    if (combined.replaced.size) report.notes.push(`Combined ${combined.replaced.size + new Set(combined.replaced.values()).size} Interactions into ${new Set(combined.replaced.values()).size}, because they differed only in such a value.`);
+    for (const [from, to] of combined.folded) folded.set(from, to);
+    if (combined.replaced.size) report.notes.push(`Combined ${combined.replaced.size + new Set(combined.replaced.values()).size} Interactions into ${new Set(combined.replaced.values()).size}, because they differed only in a value in the path.`);
     if (combined.kept) report.notes.push(`Left ${combined.kept} ${combined.kept === 1 ? "Interaction" : "Interactions"} with such a value in the path as ${combined.kept === 1 ? "it is" : "they are"}, because somebody has worked on ${combined.kept === 1 ? "it" : "them"}.`);
   }
   if (replaced.size) graph = new Graph(graph.all().filter((d) => !replaced.has(d.id)).map((d) => withReplaced(d, replaced)));
@@ -870,6 +952,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     known: PathWords;
     items: Array<{ item: Item; path: string }>;
     shape?: Shape;
+    /** What decided the disposition, when the status alone does not. */
+    when?: Criterion[];
   }
   const groups = new Map<string, Group>();
   const createdInteractions = new Set<string>();
@@ -879,6 +963,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   // Interactions made by an import whose parameter Shapes so far come only from refused requests.
   const shapedByRefusals = new Set<string>(graph.interactions.filter((i) => growing.has(i.id) && i.observations?.length && i.observations.every((o) => (o.response?.status ?? 0) >= 400)).map((i) => i.id));
   const bodyBesideHeaders = new Set(items.filter((i) => i.raw.request.postData?.mimeType && !headerValue(i.raw.request.headers, "content-type")).map((i) => i.exchange.hash));
+  const readingOf = (item: Item, interaction: Interaction, scope: TargetScope, disposition: Disposition): Reading => ({
+    state: before.has(item.stateId!) ? item.stateId! : (graph.get(item.stateId!) as State).name!,
+    interaction: before.has(interaction.id) ? interaction.id : `${scope.id} ${interactionSignature(interaction)}`,
+    disposition,
+  });
+  /** One connection carries messages of several Interactions, so its hash alone is not enough. */
+  const socketReading = (hash: string, interaction: Interaction, disposition: Disposition) => `${hash} ${interactionSignature(interaction)} ${disposition}`;
   const operations = new Map<string, string>(); // exchange hash -> the Interaction of the operation that its request calls
   for (const { item, baseUrl, protocol, ...recognised } of placed) {
     if (item.socket) continue;
@@ -890,14 +981,17 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     const path = relativePath(item.url, scope.baseUrl ?? item.url.origin);
     const words: PathWords = wordsOf.get(scope.id) ?? new Map();
     const status = item.raw.response?.status ?? 0;
-    const scaffold = requestParameters(request, path, { ignoreHeaders, words: wordsIn(path, words).map(([i]) => i) });
+    const names = decidedSegments(decidedOn(scope), path);
+    const found = wordsIn(opened(scope, path), words);
+    const scaffold = withNames(requestParameters(request, path, { ignoreHeaders, words: [...names.keys(), ...found.map(([i]) => i)] }), names);
     // Every item of a list counts, not only the first.
     const fields = bodyFields(item.raw) ?? {};
     for (const p of scaffold.parameters) if (p.in === "body" && fields[p.name] && typeof fields[p.name] === "object") p.shape = shapeOfValue(fields[p.name]);
     const navigationKind = request.method === "POST" ? "form-post" : "page";
     // A form that edits and one that deletes are both sent with POST to one address.
     // So are all calls of a JSON-RPC API.
-    const override = methodOverride(request) ?? jsonRpcMethod(request);
+    const chosen = decidedOperation(scopeDecisions(scope).operations, request, path);
+    const override = chosen ?? methodOverride(request) ?? jsonRpcMethod(request);
     const representationFor = (template: string, discriminator = override) => ({
       method: request.method,
       path: template,
@@ -908,9 +1002,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     // An Interaction fits when its template matches the path and its signature equals the request's under that template.
     const fits = (i: Interaction) => {
       const rep = i.representation as { path?: string; discriminator?: Discriminator };
-      if (rep.path && !NOT_FOUND.has(status) && takesWordForId(i, rep.path, path, words, createdInteractions.has(i.id))) return false;
+      if (rep.path && !NOT_FOUND.has(status) && takesWordForId(i, rep.path, path, words, names, createdInteractions.has(i.id))) return false;
       // One that the model already has counts when the request carries it, also when it is no method override, such as grant_type.
-      const own = rep.discriminator && carriesDiscriminator(request, rep.discriminator) ? rep.discriminator : undefined;
+      const own = !chosen && rep.discriminator && carriesDiscriminator(request, rep.discriminator) ? rep.discriminator : undefined;
       return !!rep.path && interactionSignature(i) === interactionSignature({ protocol: i.protocol, representation: representationFor(rep.path, own) as Interaction["representation"] });
     };
     // Imports used to leave the type out when only postData gave it. Such an Interaction is the same one, and gets its type below.
@@ -927,7 +1021,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       const { namespaces } = (interaction?.representation ?? {}) as { namespaces?: Record<string, string> };
       if (operation.protocol === "soap" && namespaces) operation = (await operationOf(request, path, { ignoreHeaders, persisted, namespaces })) ?? operation;
       const accepted = (item.raw.response?.status ?? 0) < 400;
-      if (interaction) mergeOperation(interaction, operation, { own: isOwn(interaction), accepted, replace: accepted && shapedByRefusals.delete(interaction.id) });
+      if (interaction) mergeOperation(interaction, operation, { own: isOwn(interaction), fresh: createdInteractions.has(interaction.id), accepted, replace: accepted && shapedByRefusals.delete(interaction.id) });
       else {
         const { protocol, representation, name, safety } = operation;
         interaction = add<Interaction>({ $schema: schemaUrl("core/interaction.json"), id: newId("interaction"), interfaceRef: iface.id, name, protocol, representation, safety, provenance: provenance(source, sourceRef, [item.exchange.hash], 0.8) });
@@ -967,30 +1061,36 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         const have = params.find((q) => q.in === p.in && q.name.toLowerCase() === p.name.toLowerCase());
         if (!have) {
           if (p.in === "path") continue;
-          params.push(p);
+          // The requests before this one lack it. Those that were refused may have been refused for that.
+          params.push(isOwn(interaction) && !replace ? { ...p, presence: "optional" } : p);
           changed = true;
           continue;
         }
         if (p.repeatable) have.repeatable ??= true;
         if (isOwn(interaction) && have.shape && p.shape && accepted) have.shape = replace ? p.shape : mergeShapes(have.shape, p.shape);
       }
-      if (isOwn(interaction)) {
-        // A parameter this request lacks is optional.
+      if (isOwn(interaction) && accepted) {
+        // A parameter that the server did without is optional.
         for (const q of params) if (q.in !== "path" && !scaffold.parameters.some((p) => p.in === q.in && p.name.toLowerCase() === q.name.toLowerCase())) q.presence ??= "optional";
       }
       if (changed) rep.parameters = params;
     }
 
-    if (operation || jsonRpcMethod(request)) operations.set(item.exchange.hash, interaction.id);
+    if (operation || chosen || jsonRpcMethod(request)) operations.set(item.exchange.hash, interaction.id);
 
-    let { disposition, reason } = classifyExchange(graph, iface.id, item.raw);
+    let { disposition, reason, when } = classifyResult(graph, interaction, item.raw);
+    // Where the status alone would say something else, the signature of the Interface that said it is part of the result.
+    if (!when && / default signature$/.test(reason) && dispositionForStatus(status) !== disposition) when = iface.defaultSignatures?.[disposition];
     const location = headerValue(item.raw.response?.headers, "location") ?? "";
     if (disposition === "redirected" && reason.startsWith("from status") && LOGIN_PATH.test(location)) disposition = "unauthenticated";
     const named = (interaction.representation as { path?: string }).path?.split("/") ?? [];
-    const values = wordsIn(path, words).flatMap(([i, word]): Array<[string, string]> => (/^\{[^{}]+\}$/.test(named[i] ?? "") ? [[named[i]!.slice(1, -1), word]] : []));
+    const values = found.flatMap(([i, word]): Array<[string, string]> => (/^\{[^{}]+\}$/.test(named[i] ?? "") ? [[named[i]!.slice(1, -1), word]] : []));
+    readings.set(item.exchange.hash, readingOf(item, interaction, scope, disposition));
+    places.set(item.exchange.hash, { state: item.stateId!, interaction: interaction.id, disposition });
     const key = JSON.stringify([interaction.id, item.stateId, disposition, status, values]);
     const group = groups.get(key) ?? groups.set(key, { interaction, stateId: item.stateId!, disposition, status, words: values, known: words, items: [] }).get(key)!;
     group.items.push({ item, path });
+    if (when) group.when = when;
     if (/json/.test(responseMime(item.raw) ?? "")) {
       const body = jsonOf(responseText(item.raw));
       if (body !== undefined) {
@@ -1011,19 +1111,122 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
   for (const g of groups.values()) if (g.shape) g.shape = shapes.get(`${g.interaction.id}|${g.status}`);
 
-  for (const group of groups.values()) {
+  /** The Observation of a group, as an import writes it. */
+  const observe = (group: Group, id: string): Observation => {
     const { interaction, items: members } = group;
-    const hashes = [...new Set(members.map((m) => m.item.exchange.hash))];
-    const firstHash = hashes[0]!;
-    const lastHash = hashes.at(-1)!;
-    const observations = (interaction.observations ??= []);
+    const evidence = linksOf(group);
+    const sample = members[0]!;
+    const inputs: Input[] = readInputs(interaction, capturedRequest(sample.item.raw), sample.path)
+      .filter((i) => !SECRET_INPUT.test(i.parameter ?? "") && !(typeof i.literal === "string" && /\beyJ[A-Za-z0-9_-]{8,}\./.test(i.literal)))
+      .map((i) => ({ ...i, literal: withoutSecrets(i.literal as JsonValue, SECRET_INPUT) }));
+    const raw = sample.item.raw;
+    const mime = responseMime(raw);
+    const location = headerValue(raw.response?.headers, "location");
+    const state = graph.get(group.stateId) as State;
+    const byOperation = interaction.protocol === "graphql" || interaction.protocol === "soap";
+    const criteria = [...(byOperation ? resultCriteria(interaction.protocol, members.map((m) => m.item.raw), topField(interaction)) : []), ...(group.when ?? [])];
+    const observation: Observation = {
+      id,
+      // GraphQL and SOAP can give several results under one status, and so can any result with a decided meaning.
+      name: `${state.name}, ${group.status || "no response"}${(byOperation || group.when) && group.disposition !== "allowed" && group.status < 300 ? ` ${group.disposition}` : ""}`,
+      stateRef: group.stateId,
+      ...(inputs.length ? { inputs } : {}),
+      ...(raw.response
+        ? {
+            response: {
+              status: group.status,
+              ...(mime ? { contentType: mime } : {}),
+              ...(group.shape ? { body: { shape: group.shape } } : {}),
+              ...(location && group.status >= 300 && group.status < 400 ? { redirectLocation: location } : {}),
+              signature: [...new Map([...proposeResponseSignature(group.status, mime), ...criteria].map((c) => [canonicalJson(c), c])).values()],
+            },
+          }
+        : {}),
+      disposition: group.disposition,
+      evidence,
+      provenance: provenance(source, sourceRef, evidence.map((e) => e.ref), 0.9),
+    };
+    nameWords(observation, group.words.map(([, word]) => word));
+    return observation;
+  };
+  const existingFor = (group: Group): Observation | undefined => {
     // One for a word is not the one for an id or for a name that the server does not know, and the other way round.
-    const template = (interaction.representation as { path?: string }).path ?? "";
-    const existingObs = observations.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status && canonicalJson(wordValues(o, template, group.known)) === canonicalJson(group.words));
+    const template = (group.interaction.representation as { path?: string }).path ?? "";
+    return group.interaction.observations?.find((o) => o.stateRef === group.stateId && o.disposition === group.disposition && (o.response?.status ?? group.status) === group.status && canonicalJson(wordValues(o, template, group.known)) === canonicalJson(group.words));
+  };
+
+  const settled = options.before ? moveObservations(options.before) : new Map<Group, Observation>();
+  /**
+   * After a decision: Observations whose exchanges are now read otherwise go where these went, or go away when others
+   * have them. Returns the Observations of the groups that a decision did not touch. Their State or disposition may
+   * have been corrected since the import, and stays as it is.
+   */
+  function moveObservations(earlier: ReadonlyMap<string, Reading>): Map<Group, Observation> {
+    const groupOf = new Map([...groups.values()].flatMap((g) => g.items.map(({ item }) => [item.exchange.hash, g] as const)));
+    const sameAsBefore = (hash: string) => {
+      const [was, is] = [earlier.get(hash), readings.get(hash)];
+      return !!was && !!is && was.state === is.state && was.disposition === is.disposition && (replaced.get(was.interaction) ?? was.interaction) === is.interaction;
+    };
+    const kept = new Map<Group, Observation>();
+    const leaving: Array<{ from: Interaction; o: Observation; hashes: string[] }> = [];
+    for (const from of graph.interactions) {
+      for (const o of from.observations ?? []) {
+        const refs = [...new Set((o.evidence ?? []).map((e) => e.ref))].filter((h) => groupOf.has(h) || setAside.has(h));
+        const go = refs.filter((h) => !sameAsBefore(h));
+        for (const h of refs) if (!go.includes(h) && groupOf.get(h)!.interaction === from && !kept.has(groupOf.get(h)!)) kept.set(groupOf.get(h)!, o);
+        if (!go.length) continue;
+        if (go.length === refs.length) leaving.push({ from, o, hashes: go });
+        else {
+          const stays = groupOf.get(refs.find((h) => !go.includes(h))!)!;
+          relink(o, stays, (e) => !refs.includes(e.ref) || (!!e.pinned && !go.includes(e.ref)));
+          report.observations.updated++;
+        }
+      }
+    }
+    for (const { from, o, hashes } of leaving) {
+      const to = hashes.map((h) => groupOf.get(h)).filter((g) => g !== undefined);
+      // Evidence that is not a stored exchange of a capture any more says nothing against the move.
+      const unseen = (o.evidence ?? []).filter((e) => !hashes.includes(e.ref));
+      const rep = from.representation as { path?: string };
+      if (!to.length && unseen.length && !isSetAside(graph.get((graph.get(from.interfaceRef) as Interface).targetScopeRef) as TargetScope, effectiveMethod(from) ?? "", rep.path ?? "")) {
+        // Only some requests of the Interaction were set aside. Nobody can tell whether the one behind this was.
+        o.evidence = unseen;
+        if (o.provenance?.evidence) o.provenance.evidence = [...new Set(unseen.map((e) => e.ref))];
+        report.observations.updated++;
+        continue;
+      }
+      from.observations = from.observations!.filter((x) => x !== o);
+      const pinnedIn = (g: Group) => (o.evidence ?? []).filter((e) => e.pinned && groupOf.get(e.ref) === g);
+      const free = to.find((g) => !kept.has(g) && !existingFor(g));
+      if (free) {
+        const next = observe(free, o.id);
+        const state = graph.get(o.stateRef) as State | undefined;
+        const { review } = o.provenance ?? {};
+        const links = [...unseen, ...pinnedIn(free)];
+        const moved: Observation = { ...o, ...next, ...(o.name && !o.name.startsWith(`${state?.name}, `) ? { name: o.name } : {}), evidence: [...links, ...next.evidence!.filter((e) => !links.some((l) => l.ref === e.ref))], provenance: { ...next.provenance!, ...(review?.state === "question" && { review }) } };
+        (free.interaction.observations ??= []).push(moved);
+        kept.set(free, moved);
+        report.observations.updated++;
+      } else if (to[0]) {
+        const into = (kept.get(to[0]) ?? existingFor(to[0]))!;
+        folded.set(o.id, into.id);
+        const pinned = pinnedIn(to[0]);
+        into.evidence = [...(into.evidence ?? []).filter((e) => !pinned.some((p) => p.ref === e.ref)), ...pinned];
+        relink(into, to[0], (e) => !groupOf.has(e.ref) || !!e.pinned);
+      }
+    }
+    return kept;
+  }
+
+  const drafted: Array<{ group: Group; observation: Observation }> = [];
+  for (const group of groups.values()) {
+    const [firstHash, lastHash] = [linksOf(group)[0]!.ref, linksOf(group).at(-1)!.ref];
+    const observations = (group.interaction.observations ??= []);
+    const existingObs = settled.get(group) ?? existingFor(group);
     if (existingObs) {
       // Only the newest exchange is linked (as latest); one already linked means this traffic was seen before.
       const linked = new Set((existingObs.evidence ?? []).map((e) => e.ref));
-      if (linked.has(lastHash)) {
+      if (linked.has(lastHash) || (options.before && group.items.some(({ item }) => linked.has(item.exchange.hash)))) {
         report.observations.unchanged++;
         continue;
       }
@@ -1034,43 +1237,12 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       report.observations.updated++;
       continue;
     }
-    const sample = members[0]!;
-    const inputs: Input[] = readInputs(interaction, capturedRequest(sample.item.raw), sample.path)
-      .filter((i) => !SECRET_INPUT.test(i.parameter ?? "") && !(typeof i.literal === "string" && /\beyJ[A-Za-z0-9_-]{8,}\./.test(i.literal)))
-      .map((i) => ({ ...i, literal: withoutSecrets(i.literal as JsonValue, SECRET_INPUT) }));
-    const raw = sample.item.raw;
-    const mime = responseMime(raw);
-    const location = headerValue(raw.response?.headers, "location");
-    const state = graph.get(group.stateId) as State;
-    const evidence = firstHash === lastHash ? [{ ref: firstHash, role: "first" as const }] : [{ ref: firstHash, role: "first" as const }, { ref: lastHash, role: "latest" as const }];
-    const byOperation = interaction.protocol === "graphql" || interaction.protocol === "soap";
-    const criteria = byOperation ? resultCriteria(interaction.protocol, members.map((m) => m.item.raw), topField(interaction)) : [];
-    const observation: Observation = {
-      id: newId("observation"),
-      // GraphQL and SOAP can give several results under one status.
-      name: `${state.name}, ${group.status || "no response"}${byOperation && group.disposition !== "allowed" && group.status < 300 ? ` ${group.disposition}` : ""}`,
-      stateRef: group.stateId,
-      ...(inputs.length ? { inputs } : {}),
-      ...(raw.response
-        ? {
-            response: {
-              status: group.status,
-              ...(mime ? { contentType: mime } : {}),
-              ...(group.shape ? { body: { shape: group.shape } } : {}),
-              ...(location && group.status >= 300 && group.status < 400 ? { redirectLocation: location } : {}),
-              signature: [...proposeResponseSignature(group.status, mime), ...criteria],
-            },
-          }
-        : {}),
-      disposition: group.disposition,
-      evidence,
-      provenance: provenance(source, sourceRef, evidence.map((e) => e.ref), 0.9),
-    };
-    nameWords(observation, group.words.map(([, word]) => word));
+    const observation = observe(group, newId("observation"));
     observations.push(observation);
+    drafted.push({ group, observation });
     report.observations.created++;
   }
-
+  askAboutConflicts([...groups.values()], drafted);
   // One Interaction for each kind of message that a WebSocket carried, with an Observation for each State and result.
   const socketItems = new Map<string, { interaction: Interaction; stateId: string; disposition: Disposition; path: string; hashes: string[]; body?: JsonValue; replies: JsonValue[]; signature?: NonNullable<Observation["response"]>["signature"] }>();
   for (const { item, protocol } of placed) {
@@ -1085,7 +1257,6 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       if (interaction) mergeMessages(interaction, kind, isOwn(interaction));
       else {
         const iface = interfaceFor(scope, protocol, item.exchange.hash);
-        for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
         const representation = socketRepresentation(kind, path, words, subprotocol);
         interaction = add<Interaction>({
           $schema: schemaUrl("core/interaction.json"),
@@ -1099,11 +1270,42 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
         });
         createdInteractions.add(interaction.id);
       }
+      const iface = graph.get(interaction.interfaceRef) as Interface;
+      for (const s of item.schemes) if (!(iface.authSchemeRefs ?? []).includes(s)) iface.authSchemeRefs = [...(iface.authSchemeRefs ?? []), s];
       for (const [disposition, result] of kind.results) {
+        readings.set(socketReading(item.exchange.hash, interaction, disposition), readingOf(item, interaction, scope, disposition));
         const key = JSON.stringify([interaction.id, item.stateId, disposition]);
         const group = socketItems.get(key) ?? socketItems.set(key, { interaction, stateId: item.stateId!, disposition, path, hashes: [], ...(result.body !== undefined ? { body: result.body } : {}), replies: [], ...(result.signature ? { signature: result.signature } : {}) }).get(key)!;
         group.replies.push(...result.replies);
         if (!group.hashes.includes(item.exchange.hash)) group.hashes.push(item.exchange.hash);
+      }
+    }
+  }
+  if (options.before) moveSocketObservations(options.before);
+  /** After a decision about a session: what a WebSocket of that session showed belongs to its new State. */
+  function moveSocketObservations(earlier: ReadonlyMap<string, Reading>): void {
+    for (const interaction of new Set([...socketItems.values()].map((g) => g.interaction))) {
+      for (const o of [...(interaction.observations ?? [])]) {
+        const was = new Map((o.evidence ?? []).map((e) => [e.ref, earlier.get(socketReading(e.ref, interaction, o.disposition!))] as const));
+        const is = new Map([...was.keys()].map((h) => [h, readings.get(socketReading(h, interaction, o.disposition!))] as const));
+        const go = [...was.keys()].filter((h) => was.get(h) && is.get(h) && was.get(h)!.state !== is.get(h)!.state);
+        if (!go.length) continue;
+        report.observations.updated++;
+        const to = placed.find(({ item }) => item.exchange.hash === go[0])!.item.stateId!;
+        if (go.length < was.size) {
+          o.evidence = o.evidence!.filter((e) => !go.includes(e.ref));
+          if (o.provenance?.evidence) o.provenance.evidence = [...new Set(o.evidence.map((e) => e.ref))];
+          continue;
+        }
+        const into = interaction.observations!.find((x) => x !== o && x.stateRef === to && x.disposition === o.disposition);
+        if (into) {
+          folded.set(o.id, into.id);
+          interaction.observations = interaction.observations!.filter((x) => x !== o);
+          continue;
+        }
+        const from = (graph.get(o.stateRef) as State | undefined)?.name;
+        if (from && o.name?.startsWith(`${from}, `)) o.name = `${(graph.get(to) as State).name}${o.name.slice(from.length)}`;
+        o.stateRef = to;
       }
     }
   }
@@ -1113,8 +1315,10 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     if (g.disposition === "other" && ([...socketItems.values()].some((x) => x !== g && x.interaction === g.interaction && x.stateId === g.stateId) || observations.some((o) => o.stateRef === g.stateId && o.disposition !== "other"))) continue;
     const [firstHash, lastHash] = [g.hashes[0]!, g.hashes.at(-1)!];
     const have = observations.find((o) => o.stateRef === g.stateId && o.disposition === g.disposition);
+    // Somebody may have corrected the result since the import. Planning the same messages again does not bring the old one back.
+    if (!have && options.before && !createdInteractions.has(g.interaction.id) && g.hashes.every((h) => options.before!.get(socketReading(h, g.interaction, g.disposition))?.state === readings.get(socketReading(h, g.interaction, g.disposition))!.state)) continue;
     if (have) {
-      if (have.evidence?.some((e) => e.ref === lastHash)) {
+      if (have.evidence?.some((e) => e.ref === lastHash || (options.before && g.hashes.includes(e.ref)))) {
         report.observations.unchanged++;
         continue;
       }
@@ -1139,6 +1343,20 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       provenance: provenance(source, sourceRef, evidence.map((e) => e.ref), 0.9),
     });
     report.observations.created++;
+  }
+  if (folded.size) graph = new Graph(graph.all().map((d) => withReplaced(d, folded)));
+
+  const removed = new Set<string>();
+  if (options.before) {
+    // What a decision left without a request goes, when an import made it.
+    const fromImport = (d: { provenance?: Provenance } | undefined) => /^wasms import (har|burp)$/.test(d?.provenance?.source ?? "");
+    const had = new Map(existing.filter((d) => d.id.startsWith("int_")).map((d) => [d.id, (d as Interaction).observations?.length ?? 0]));
+    for (const i of graph.interactions) if (had.get(i.id) && !i.observations?.length && fromTraffic(i)) removed.add(i.id);
+    const rest = new Graph(graph.all().filter((d) => !removed.has(d.id)));
+    const sent = new Set([...options.before.values()].map((r) => r.state));
+    const sends = new Set([...readings.values()].map((r) => r.state));
+    for (const s of rest.states) if (sent.has(s.id) && !sends.has(s.id) && fromImport(s) && !s.provenance?.verified && !rest.edgesOf(s.id).incoming.some((e) => e.kind === "reference")) removed.add(s.id);
+    if (removed.size) graph = new Graph(graph.all().filter((d) => !removed.has(d.id)));
   }
 
   // A request that found nothing is a guess, not a part of the application, unless the model knew the path before.
@@ -1169,15 +1387,24 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       for (const i of graph.interfaces) if (created.has(i.id) && graph.interactionsOf(i.id).every((x) => gone.has(x.id))) gone.add(i.id);
       for (const s of graph.targetScopes) if (created.has(s.id) && graph.interfacesOn(s.id).every((x) => gone.has(x.id))) gone.add(s.id);
       graph = new Graph(graph.all().filter((d) => !gone.has(d.id)));
-      // What else was made from such a request gets one that stays.
-      for (const id of created) {
-        const { provenance: from } = (graph.get(id) ?? {}) as { provenance?: Provenance };
-        if (!from?.evidence?.some((h) => unlinked.has(h as string))) continue;
-        const doc = graph.get(id)!;
-        const other = items.find((i) => !unlinked.has(i.exchange.hash) && (doc.id.startsWith("st_") ? i.stateId === doc.id : doc.id.startsWith("tgt_") ? scopeOf(i.url.toString())?.id === doc.id : doc.id.startsWith("app_") || doc.id.startsWith("ifc_")));
-        for (const h of from.evidence) if (unlinked.has(h as string) && !other) unlinked.delete(h as string);
-        if (other) from.evidence = [...new Set(from.evidence.map((h) => (unlinked.has(h as string) ? other.exchange.hash : h)))];
+      for (const [hash, at] of places) if (gone.has(at.interaction)) places.delete(hash) && readings.delete(hash);
+      // What else was made from such a request gets one that stays. A State or an Auth Scheme that is in no other request goes too:
+      // its request would be stored without an Interaction.
+      const stays = items.filter((i) => !unlinked.has(i.exchange.hash));
+      const dropped = new Set<string>();
+      for (const prefix of ["st_", "auth_", ""]) {
+        for (const id of created) {
+          const doc = graph.get(id);
+          const from = (doc as { provenance?: Provenance } | undefined)?.provenance;
+          if (!doc || dropped.has(id) || !id.startsWith(prefix) || !from?.evidence?.some((h) => unlinked.has(h as string))) continue;
+          const other = stays.find((i) => (id.startsWith("st_") ? i.stateId === id : id.startsWith("auth_") ? i.schemes.has(id) : id.startsWith("tgt_") ? scopeOf(i.url.toString())?.id === id : true));
+          from.evidence = [...new Set(from.evidence.flatMap((h) => (!unlinked.has(h as string) ? [h] : other ? [other.exchange.hash] : [])))];
+          if (from.evidence.length) continue;
+          delete from.evidence;
+          if (prefix && graph.edgesOf(id).incoming.every((e) => e.kind !== "reference" || dropped.has(e.owner))) dropped.add(id);
+        }
       }
+      if (dropped.size) graph = new Graph(graph.all().filter((d) => !dropped.has(d.id)));
       const names = nothing.map((i) => i.name ?? i.id).sort();
       report.notes.push(`Left out ${nothing.length} ${nothing.length === 1 ? "address" : "addresses"} that answered only 404 or 410: ${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""}. Import the captures of all States together, because another State may have found one.`);
     }
@@ -1187,7 +1414,6 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
 
   // Imports used to put all operations at one address into one Interaction. It goes when this capture holds everything it
   // was made from, nobody has worked on it, and nothing else refers to it.
-  const removed = new Set<string>();
   const covering = [...before.keys()].map((id) => graph.get(id)).filter((d): d is Interaction => !!d && d.id.startsWith("int_") && (d as Interaction).protocol === "rest" && !(d as Interaction & { representation: { discriminator?: unknown } }).representation.discriminator);
   for (const old of covering) {
     const refs = evidenceOf(old);
@@ -1219,8 +1445,70 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
   }
   const deleted = [...replaced.keys(), ...removed];
   for (const id of deleted) count(report.deleted, typeName(existing.find((d) => d.id === id)!));
-  report.mapping = await checkMapping(graph, linkedExchanges);
-  return { documents, deleted, exchanges: linkedExchanges, report };
+  if (!options.unchecked) report.mapping = await checkMapping(graph, linkedExchanges);
+  return { documents, deleted, exchanges: linkedExchanges, readings, placed: places, report };
+}
+
+/** The start of the hash of a session value, by which a person or a model names the session. */
+export const sessionLabel = (hash: string) => hash.slice(7, 15);
+
+/** The first and the last exchange of a group. */
+function linksOf(group: { items: Array<{ item: Item }> }): NonNullable<Observation["evidence"]> {
+  const [first, last] = [group.items[0]!.item.exchange.hash, group.items.at(-1)!.item.exchange.hash];
+  return first === last ? [{ ref: first, role: "first" }] : [{ ref: first, role: "first" }, { ref: last, role: "latest" }];
+}
+
+/** Links an Observation to the first and the last exchange of its group, beside the links to keep. */
+function relink(o: Observation, group: Parameters<typeof linksOf>[0], keep: (e: NonNullable<Observation["evidence"]>[number]) => boolean): void {
+  const kept = (o.evidence ?? []).filter(keep);
+  o.evidence = [...kept, ...linksOf(group).filter((e) => !kept.some((k) => k.ref === e.ref))];
+  if (o.provenance?.evidence) o.provenance.evidence = [...new Set(o.evidence.map((e) => e.ref))];
+}
+
+/** Asks a person when one State got through with a request, and was refused with the same one. */
+function askAboutConflicts(groups: Array<{ interaction: Interaction; stateId: string; disposition: Disposition; items: Array<{ item: Item }> }>, drafted: Array<{ group: (typeof groups)[number]; observation: Observation }>): void {
+  const kindOf = (d: Disposition) => (d === "allowed" ? "in" : d === "denied" || d === "unauthenticated" ? "out" : undefined);
+  const requestOf = ({ raw }: Item) => canonicalJson([raw.request.method, raw.request.url, raw.request.postData?.text ?? ""]);
+  const seen = new Map<string, Array<{ group: (typeof groups)[number]; hash: string }>>();
+  for (const group of groups) {
+    if (!kindOf(group.disposition)) continue;
+    for (const { item } of group.items) {
+      const key = canonicalJson([group.interaction.id, group.stateId, requestOf(item)]);
+      (seen.get(key) ?? seen.set(key, []).get(key)!).push({ group, hash: item.exchange.hash });
+    }
+  }
+  for (const all of seen.values()) {
+    const [a] = all;
+    const b = all.find((x) => kindOf(x.group.disposition) !== kindOf(a!.group.disposition));
+    if (!b) continue;
+    // Asked once, when the result is new.
+    for (const [mine, other] of [[b, a!], [a!, b]] as const) {
+      const fact = drafted.find((d) => d.group === mine.group)?.observation;
+      if (!fact) continue;
+      fact.provenance!.review ??= { state: "question", note: `The same request gave this result (${mine.hash.slice(0, 19)}) and ${other.group.disposition} (${other.hash.slice(0, 19)}). What decides which?` };
+      break;
+    }
+  }
+}
+
+/** A request's parameters with the names that were decided for segments of its path. */
+function withNames(scaffold: ReturnType<typeof requestParameters>, names: Map<number, string>): ReturnType<typeof requestParameters> {
+  if (!names.size) return scaffold;
+  const taken = new Set(names.values());
+  const renamed = new Map<string, string>();
+  const template = scaffold.template
+    .split("/")
+    .map((segment, n) => {
+      const name = /^\{([^{}]+)\}$/.exec(segment)?.[1];
+      if (!name) return segment;
+      let next = names.get(n) ?? name;
+      for (let k = 2; !names.has(n) && taken.has(next); k++) next = `${name}${k}`;
+      taken.add(next);
+      renamed.set(name, next);
+      return `{${next}}`;
+    })
+    .join("/");
+  return { ...scaffold, template, parameters: scaffold.parameters.map((p) => (p.in === "path" ? { ...p, name: renamed.get(p.name) ?? p.name } : p)) };
 }
 
 const evidenceOf = (i: Interaction): string[] => [...new Set([i.provenance, ...(i.observations ?? [])].flatMap((x) => (x?.evidence ?? []).map((e) => (typeof e === "string" ? e : e.ref))))];
@@ -1238,9 +1526,9 @@ const refused = (status: number) => NOT_FOUND.has(status) || status >= 500;
  * Whether a template of an earlier import would take a word for an id, as /issues/{issueId} would the page /issues/gantt.
  * Its ids look like ids, or are among the known words. A template that somebody wrote takes any value.
  */
-function takesWordForId(i: Interaction, template: string, path: string, words: PathWords, isNew: boolean): boolean {
+function takesWordForId(i: Interaction, template: string, path: string, words: PathWords, decided: Map<number, string>, isNew: boolean): boolean {
   if (!fromTraffic(i)) return false;
-  const known = new Map(wordsIn(path, words));
+  const known = new Map([...decided, ...wordsIn(path, words)]);
   const segments = path.split("/");
   return template.split("/").some((t, n) => {
     const name = /^\{([^{}]+)\}$/.exec(t)?.[1];

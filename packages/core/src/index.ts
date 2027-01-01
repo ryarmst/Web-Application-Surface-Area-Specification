@@ -13,6 +13,7 @@ export * from "./criteria.js";
 export * from "./computed.js";
 export * from "./signature.js";
 export * from "./capture.js";
+export * from "./mapping-decisions.js";
 export * from "./graphql.js";
 export * from "./soap.js";
 export { readInputs } from "./inputs.js";

@@ -2,7 +2,7 @@
 // the order of the files, a slash at the end, and WebSockets.
 import { describe, expect, it } from "vitest";
 import { Graph, lintGraph, validateDocument, type HarEntry, type Interaction, type State, type WasmsDocument, type WebsocketRepresentation } from "@wasms/core";
-import { planImport, type ImportPlan, type PlanOptions } from "./index.js";
+import { planDecisions, planImport, type Decision, type ImportPlan, type PlanOptions } from "./index.js";
 
 const HOST = "https://app.test";
 let clock = 0;
@@ -35,7 +35,7 @@ async function run(captures: Capture[], docs: WasmsDocument[] = [], options: Par
   expect(plan.report.mapping.problems.filter((p) => p.level === "error")).toEqual([]);
   // Whatever is referred to is stored.
   const stored = new Set(plan.exchanges.map((e) => e.hash));
-  if (!docs.length) for (const h of JSON.stringify(plan.documents).match(/sha256:[0-9a-f]{64}/g) ?? []) expect(stored).toContain(h);
+  if (!docs.length) for (const h of JSON.stringify(plan.documents, (k, v: unknown) => (k === "sessionHashes" ? undefined : v)).match(/sha256:[0-9a-f]{64}/g) ?? []) expect(stored).toContain(h);
   return { plan, docs: after };
 }
 const interactions = (docs: WasmsDocument[]) => docs.filter((d) => d.id.startsWith("int_")) as Interaction[];
@@ -73,6 +73,26 @@ describe("requests that found nothing", () => {
   });
 });
 
+describe("somebody who found nothing", () => {
+  const signedIn = (sid: string, e: HarEntry): HarEntry => ({ ...e, request: { ...e.request, headers: [...e.request.headers, { name: "Cookie", value: `sid=${sid.repeat(20)}` }] } });
+  it("is no State, because the request would be stored without an Interaction", async () => {
+    const { plan, docs } = await run([["ada", [call("/api/items", 200, [])]], ["bob", [call("/api/nothing", 404)]]]);
+    expect(docs.filter((d) => d.id.startsWith("st_")).map((d) => (d as State).name)).toEqual(["ada"]);
+    expect(plan.exchanges).toHaveLength(1);
+    expect([...plan.placed.keys()]).toEqual(plan.exchanges.map((e) => e.hash));
+  });
+
+  it("is one when something else was found, and planning again brings no guess back", async () => {
+    const login = call("/api/login", 200, {}, { method: "POST" });
+    login.response!.headers.push({ name: "Set-Cookie", value: `sid=${"b".repeat(20)}; HttpOnly` });
+    const { plan, docs } = await run([["ada", [call("/api/items", 200, [])]], ["bob", [login, signedIn("b", call("/api/nothing", 404)), signedIn("b", call("/api/items", 200, []))]]]);
+    expect(names(docs)).toEqual(["GET /api/items", "POST /api/login"]);
+    const all = [...plan.exchanges, ...(await run([["bob", [signedIn("b", call("/api/nothing", 404))]]], [], { keepNotFound: true })).plan.exchanges];
+    const again = await planDecisions(docs, all, []);
+    expect([again.documents, again.deleted, again.report.mapping.problems]).toEqual([[], [], []]);
+  });
+});
+
 describe("ids that look like words", () => {
   const tenant = (t: string) => [call(`/api/t/${t}`, 200, { data: { id: t, name: "X" } }), call(`/api/t/${t}/members`, 200, { data: [{ id: "u_marco" }] })];
 
@@ -86,6 +106,13 @@ describe("ids that look like words", () => {
   it("are no ids because an answer names something alike elsewhere", async () => {
     const { docs } = await run([["olivia", [call("/api/tabs", 200, [{ id: "billing" }, { id: "me" }]), call("/api/account/billing", 200, {}), call("/api/users/me", 200, { id: "me" })]]]);
     expect(names(docs)).toEqual(["GET /api/account/billing", "GET /api/tabs", "GET /api/users/me"]);
+  });
+
+  it("count for a path only on the Target Scope that answered", async () => {
+    const other = call("/api/t/acme", 200, { ok: true });
+    other.request.url = "https://other.test/api/t/acme";
+    const { docs } = await run([["ada", [call("/api/t/acme", 200, { id: "acme" }), other]]]);
+    expect(names(docs)).toEqual(["GET /api/t/acme", "GET /api/t/{tId}"]);
   });
 
   it("change Interactions of an earlier import", async () => {
@@ -109,6 +136,22 @@ describe("the order of the files", () => {
       const { parameters } = named(docs, "POST /api/projects").representation as { parameters: Array<{ name: string; shape: { properties?: Array<{ key: string; presence?: string }> } }> };
       expect(parameters.find((p) => p.name === "data")!.shape.properties!.map((p) => [p.key, p.presence])).toEqual(expect.arrayContaining([["status", "optional"]]));
     }
+  });
+
+  it("does not matter when the same file is imported twice", async () => {
+    const ada: Capture = ["ada", [call("/api/notes", 400, {}, { method: "POST", body: {} }), call("/api/notes", 200, {}, { method: "POST", body: { text: "a" } }), call("/api/notes", 200, {}, { method: "POST", body: { text: "b", pinned: true } }), call("/api/notes", 400, {}, { method: "POST", body: { pinned: 3 } })]];
+    const { docs } = await run([ada]);
+    expect((named(docs, "POST /api/notes").representation as { parameters: Array<{ name: string; presence?: string }> }).parameters.map((p) => `${p.name} ${p.presence ?? ""}`)).toEqual(["text ", "pinned optional"]);
+    expect((await run([ada], docs)).plan.documents).toEqual([]);
+  });
+
+  it("does not matter for GraphQL either", async () => {
+    const query = (variables: object) => call("/graphql", 200, { data: { order: { id: "1" } } }, { method: "POST", body: { operationName: "GetOrder", query: "query GetOrder($id: ID, $note: String) { order(id: $id, note: $note) { id } }", variables } });
+    const ada: Capture = ["ada", [query({ id: "a", note: null })]];
+    const bob: Capture = ["bob", [query({ id: "b" })]];
+    const shapes = async (one: Capture, two: Capture) => JSON.stringify((named((await run([two], (await run([one])).docs)).docs, "query GetOrder").representation as { variables: unknown[] }).variables);
+    expect(JSON.parse(await shapes(ada, bob)).map((v: { name: string; presence?: string }) => v.name).sort()).toEqual(["id", "note"]);
+    expect(JSON.parse(await shapes(ada, bob)).find((v: { name: string }) => v.name === "note").presence).toBe("optional");
   });
 
   it("leaves the Shapes alone that somebody has verified", async () => {
@@ -166,6 +209,69 @@ describe("WebSocket messages", () => {
     expect(seen(again.docs, "Follow an order")).toHaveLength(2);
     const same = await planImport(again.docs, later, { format: "har", states: ["bob"] });
     expect(same.documents).toEqual([]);
+  });
+
+  it("without a type are not those whose type is \"message\"", async () => {
+    const plain: Capture = ["amy", [socket("/chat", [send({ text: "hi" })])]];
+    const typed: Capture = ["amy", [socket("/chat", [send({ type: "message", text: "hi" })])]];
+    for (const [one, two] of [[plain, typed], [typed, plain]] as const) expect(interactions((await run([two], (await run([one])).docs)).docs)).toHaveLength(2);
+  });
+
+  it("keep the names of parameters apart, and record the sign-in of a later State", async () => {
+    const cookie = { name: "cookie", value: `sid=${"c".repeat(20)}` };
+    const login = call("/api/login", 200, {}, { method: "POST" });
+    login.response!.headers.push({ name: "Set-Cookie", value: `${cookie.value}; HttpOnly` });
+    const open = (body: object, headers = [] as Array<typeof cookie>) => { const e = socket("/rooms/42", [send({ type: "say", ...body }), got({ type: "said" })]); e.request.headers.push(...headers); return e; };
+    const { docs } = await run([["amy", [open({ text: "a" })]], ["bob", [login, open({ text: "b", roomId: 7 }, [cookie])]]]);
+    const say = named(docs, "Send say at /rooms/{roomId}");
+    expect((say.representation as WebsocketRepresentation).parameters!.map((p) => p.name)).toEqual(["roomId", "text", "roomIdInMessage"]);
+    const iface = docs.find((d) => d.id === say.interfaceRef) as { authSchemeRefs?: string[] };
+    expect(iface.authSchemeRefs).toHaveLength(1);
+  });
+
+  describe("when the exchanges are planned again", () => {
+    const sid = (c: string) => ({ name: "cookie", value: `sid=${c.repeat(20)}` });
+    const capture = async () => {
+      const login = call("/api/login", 200, {}, { method: "POST" });
+      login.response!.headers.push({ name: "Set-Cookie", value: `${sid("a").value}; HttpOnly` });
+      const list = call("/api/orders", 200, []);
+      const live = socket("/ws/orders", [send(subscribe("ord_1")), got(status("ord_1")), send(subscribe("ord_2")), got({ type: "error", error: "forbidden" })]);
+      for (const e of [list, live]) e.request.headers.push(sid("a"));
+      const plan = await planImport([], [login, list, live], { format: "har" });
+      return { docs: plan.documents, stored: plan.exchanges };
+    };
+    const decide = async (docs: WasmsDocument[], stored: ImportPlan["exchanges"], ...decisions: Decision[]) => {
+      const plan = await planDecisions(docs, stored, decisions);
+      const changed = new Set([...plan.documents.map((d) => d.id), ...plan.deleted]);
+      const after = [...docs.filter((d) => !changed.has(d.id)), ...plan.documents];
+      for (const d of after) expect(validateDocument(d).errors ?? []).toEqual([]);
+      expect(lintGraph(new Graph(after)).filter((f) => f.severity === "error")).toEqual([]);
+      const again = await planDecisions(after, stored, []);
+      expect([again.documents, again.deleted]).toEqual([[], []]);
+      return after;
+    };
+    it("stay as they are, also when somebody corrected a result", async () => {
+      const { docs, stored } = await capture();
+      expect(seen(docs, SEND)).toHaveLength(2);
+      expect(await decide(docs, stored)).toEqual(docs);
+      named(docs, SEND).observations!.find((o) => o.disposition === "denied")!.disposition = "invalid";
+      expect(await decide(docs, stored)).toEqual(docs);
+    });
+    it("go to the State that a session turns out to belong to", async () => {
+      const { docs, stored } = await capture();
+      const before = named(docs, SEND).observations!.map((o) => o.id);
+      const session = (await import("./plan.js")).sessionLabel(await (await import("@wasms/core")).hashText("a".repeat(20)));
+      const after = await decide(docs, stored, { kind: "session", session, state: "Amy" });
+      expect(seen(after, SEND).map((s) => s.split(" ").slice(0, 2).join(" "))).toEqual(["Amy allowed", "Amy denied"]);
+      expect(named(after, SEND).observations!.map((o) => o.id)).toEqual(before);
+      expect(named(after, SEND).observations!.map((o) => o.name)).toEqual(["Amy, answered", "Amy, denied"]);
+    });
+    it("go when they are decided to be skipped, and take no template", async () => {
+      const { docs, stored } = await capture();
+      const after = await decide(docs, stored, { kind: "skip", path: "/ws/*", reason: "not ours" });
+      expect(names(after)).toEqual(["GET /api/orders", "POST /api/login"]);
+      await expect(planDecisions(docs, stored, [{ kind: "template", path: "/ws/{room}" }])).rejects.toThrow("no stored exchange");
+    });
   });
 
   it("do not claim what was not seen", async () => {

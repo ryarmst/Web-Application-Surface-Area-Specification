@@ -112,7 +112,7 @@ describe("evidence links", () => {
     const before = await store.listEvidenceLinks("app");
     await store.close();
     const db = new DatabaseSync(join(dir, "store", "store.sqlite"));
-    db.exec("DROP TABLE evidence_links; PRAGMA user_version = 1;");
+    db.exec("DROP TABLE evidence_links; ALTER TABLE exchanges DROP COLUMN state; PRAGMA user_version = 1;");
     db.close();
 
     store = await SqliteStore.open(join(dir, "store"));
@@ -120,7 +120,7 @@ describe("evidence links", () => {
     expect(await store.listEvidenceLinks("app", e.hash)).toEqual([expect.objectContaining({ pending: pending.changeset!.id })]);
     await store.close();
     const check = new DatabaseSync(join(dir, "store", "store.sqlite"));
-    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
+    expect((check.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
     check.close();
     store = await SqliteStore.open(join(dir, "store"));
   });

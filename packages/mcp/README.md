@@ -1,6 +1,6 @@
 # @wasms/mcp
 
-An MCP server that lets a language model answer questions about WASMS models and change models in a store, from milestone M6, phases L1 and L2 ([notes/m6-plan.md](../../notes/m6-plan.md)). It sends no requests to the applications.
+An MCP server that lets a language model answer questions about WASMS models and change models in a store, from milestone M6, phases L1 to L3 ([notes/m6-plan.md](../../notes/m6-plan.md)). It sends no requests to the applications.
 
 Requires Node.js 22.13 or later. Build first with `npm run build`.
 
@@ -28,7 +28,8 @@ Other clients take the same command and arguments in their configuration.
 
 | Option | Effect |
 | --- | --- |
-| `--read-only` | Leaves out `propose_changes`, so nothing can be changed |
+| `--read-only` | Leaves out the tools that change models |
+| `--captures <folder>` | Adds `ingest_capture`, which imports HAR and Burp XML files from this folder (needs a store) |
 | `--review all` | Every change waits for review, not only those the review rule holds |
 
 Applications served from folders are always read-only. To change one, copy it into a store with `wasms store import`.
@@ -41,7 +42,7 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | --- | --- |
 | `list_apps` | Which applications there are |
 | `overview` | What an application is made of, and how much is tested and verified |
-| `find` | Which objects match some words, a type, a method, a tag, or a path. A real path or URL such as `/orders/42` finds the Interaction that serves it; a URL matches only its own host. |
+| `find` | Which objects match some words, a type, a method, a tag, a path, or a review state. A real path or URL such as `/orders/42` finds the Interaction that serves it; a URL matches only its own host. |
 | `get` | Whole objects as JSON, or a part by JSON Pointer |
 | `matrix` | What each State got from each Interaction, and what was never tested. For one Interaction also its description, each Observation's notes, parameters with no recorded value, the Controls in front of it and the Technologies it runs on. With an `engagement`, pairs it leaves out are marked out of scope. |
 | `data_flow` | Where a Shape or Entity is sent, returned and changed, including inside other Shapes and as a session value |
@@ -50,6 +51,8 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `check` | Lint and analysis results, evidence that contradicts the model, and captured requests that the model does not explain, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
 | `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type. When changes are allowed, also a change that creates one. |
 | `propose_changes` | Creates, edits or deletes objects (see [Changing a model](#changing-a-model)) |
+| `ingest_capture` | Imports a capture and says what is unclear (see [Mapping traffic](#mapping-traffic)) |
+| `map_traffic` | Decides what captured requests mean, applies that to all of them, and checks the result |
 
 Objects can be named by id, slug or exact name. When a name fits several, the answer lists them. `app` can be left out when there is only one application, or when an object is named by its id. Answers are plain text of at most 40,000 characters, evidence included; lists are paged with `limit` and `offset`.
 
@@ -102,6 +105,28 @@ A changed fact stops being verified, and a model cannot verify one: a person doe
 
 In the example above, "Get order" is verified in the Acme Store example, so the call is refused until the edit is sent on its own.
 
+## Mapping traffic
+
+1. **`ingest_capture`** imports a file from the `--captures` folder, and creates the application when there is none of that name. It answers with the Interactions it drafted, samples for `get_evidence`, open points such as a session that belongs to no State, and the [mapping checks](../../docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007).
+2. **`map_traffic`** settles the open points. Each decision applies to every stored exchange and to later imports. Without decisions it checks again, and `dryRun` writes nothing.
+
+| Decision | Example |
+| --- | --- |
+| `operation` | `{ "kind": "operation", "path": "/rpc", "in": "body", "name": "/action" }` |
+| `template` | `{ "kind": "template", "path": "/b/{slug}", "except": ["new"] }` |
+| `session` | `{ "kind": "session", "carriedBy": { "in": "cookie", "name": "sid" } }`, then `{ "kind": "session", "session": "5afb80c1", "state": "Bob" }` |
+| `disposition` | `{ "kind": "disposition", "on": "Get order", "when": [{ "context": "$response.body", "type": "jsonpath", "condition": "$.error == 'Not yours'" }], "means": "denied" }` |
+| `skip` | `{ "kind": "skip", "path": "/telemetry/*", "reason": "Telemetry" }` |
+| `no-fit` | `{ "kind": "no-fit", "path": "/live", "closest": "rest", "reason": "The operation is inside a binary frame" }` |
+
+Paths are whole paths as in the request, or URLs when several hosts have the path. Any decision can have a `question` for a person. It is stored on the facts concerned, and `find` with `review: "question"` lists them.
+
+A decision that changes a fact that is verified, or that a person wrote or accepted, waits in **Changes**. The others in the call are applied. When a decision cannot be applied at all, nothing in the call is written and the answer says why.
+
+The decisions are kept in the model ([ADR 0031](../../docs/decisions/0031-mapping-decisions.md)). What a model maps is not verified by the exchanges it was mapped from.
+
+Only files directly in the folder can be read: no paths and no links.
+
 ## What the model sees
 
 - **Secrets** are `$secrets` handles. The server does not have their values.
@@ -110,8 +135,8 @@ In the example above, "Get order" is verified in the Acme Store example, so the 
 
 ## From code
 
-`createServer(source)` returns the server for a `ModelSource`: `storeSource(store, slugs?, { write?, reviewAll? })` (read-only unless `write` is true), `folderSource(dirs)` or `combineSources([...])`. `serve(source)` runs it over standard input and output.
+`createServer(source)` returns the server for a `ModelSource`: `storeSource(store, slugs?, { write?, reviewAll?, captures? })` (read-only unless `write` is true), `folderSource(dirs)` or `combineSources([...])`. `serve(source)` runs it over standard input and output.
 
 ## Tests
 
-`src/server.test.ts` runs the tools through a real MCP client. Its "questions a person asks" are the fixed question set of phase L1: each lists the calls that answer it and the facts the answers must contain. `src/propose.test.ts` covers changes, and creates one object of every type from the examples `describe_type` shows. `packages/cli/src/mcp.test.ts` starts the built command as a client does.
+`src/server.test.ts` runs the tools through a real MCP client. Its "questions a person asks" are the fixed question set of phase L1: each lists the calls that answer it and the facts the answers must contain. `src/mapping.test.ts` covers captures and mapping. `src/propose.test.ts` covers changes, and creates one object of every type from the examples `describe_type` shows. `packages/cli/src/mcp.test.ts` starts the built command as a client does.

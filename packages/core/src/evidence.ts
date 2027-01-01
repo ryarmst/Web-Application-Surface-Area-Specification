@@ -175,7 +175,7 @@ export async function applyRetention(
 /** Build a stored Exchange from a raw HAR entry: redact (only when rules are given), apply retention, hash. */
 export async function toExchange(
   raw: HarEntry,
-  options: { redaction?: RedactionRules; retention?: RetentionPolicy; source?: string; pinned?: boolean } = {},
+  options: { redaction?: RedactionRules; retention?: RetentionPolicy; source?: string; pinned?: boolean; state?: string } = {},
 ): Promise<Exchange> {
   const { entry: redacted, redactions } = options.redaction ? redactEntry(raw, options.redaction) : { entry: raw, redactions: [] };
   const { entry, truncated, bodyOmitted } = await applyRetention(redacted, options.retention);
@@ -189,6 +189,7 @@ export async function toExchange(
   if (bodyOmitted) exchange.bodyOmitted = true;
   if (options.pinned) exchange.pinned = true;
   if (options.source) exchange.source = options.source;
+  if (options.state) exchange.state = options.state;
   return exchange;
 }
 

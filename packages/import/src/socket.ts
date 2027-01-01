@@ -1,6 +1,7 @@
 // WebSocket messages in a HAR file. HAR 1.2 has no place for them; Chrome's developer tools and
 // wasms-constructor write them as `_webSocketMessages` beside the request that opened the connection.
 import { canonicalJson, inferPathTemplate, inferShape, matchPathTemplate, normalizePathTemplate, type Criterion, type Disposition, type HarEntry, type Input, type Interaction, type JsonValue, type Shape, type WebsocketRepresentation } from "@wasms/core";
+import { fromTraffic } from "./combine.js";
 import { withoutSecrets } from "./operations.js";
 import { mergeShapes, shapeOfValue } from "./shapes.js";
 
@@ -169,6 +170,8 @@ export function isKind(interaction: Interaction, kind: MessageKind, path: string
   if (rep.direction !== kind.direction && rep.direction !== "bidirectional") return false;
   if (normalizePathTemplate(rep.path) !== normalizePathTemplate(path) && !matchPathTemplate(rep.path, path)) return false;
   if (rep.discriminator && kind.discriminator) return canonicalJson(rep.discriminator) === canonicalJson(kind.discriminator);
+  // `{"type": "message"}` is not the same as a message without a type. Somebody who wrote the Interaction may have left the member out.
+  if (rep.discriminator || (kind.discriminator && fromTraffic(interaction))) return false;
   return rep.messageName === kind.messageName;
 }
 
@@ -179,7 +182,12 @@ export function mergeMessages(interaction: Interaction, kind: MessageKind, own: 
   const seen = messageParameters(kind);
   for (const p of seen) {
     const have = list.find((q) => q.bodyPath === p.bodyPath);
-    if (!have) list.push({ ...p, presence: "optional" });
+    if (!have) {
+      // The path may have a parameter of that name.
+      let name = p.name;
+      for (let n = 1; list.some((q) => q.name === name); n++) name = `${p.name}InMessage${n > 1 ? n : ""}`;
+      list.push({ ...p, name, presence: "optional" });
+    }
     else if (own && have.shape && p.shape) {
       have.shape = mergeShapes(have.shape, p.shape);
       if (p.presence === "optional") have.presence ??= "optional";

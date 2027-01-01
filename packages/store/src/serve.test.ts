@@ -48,7 +48,7 @@ describe("settings", () => {
   it("adds the settings table to a schema 2 store", async () => {
     await store.close();
     const db = new DatabaseSync(join(dir, "store", "store.sqlite"));
-    db.exec("DROP TABLE settings; PRAGMA user_version = 2;");
+    db.exec("DROP TABLE settings; ALTER TABLE exchanges DROP COLUMN state; PRAGMA user_version = 2;");
     db.close();
     store = await SqliteStore.open(join(dir, "store"));
     await store.setSetting("x", true);

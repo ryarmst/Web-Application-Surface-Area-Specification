@@ -179,10 +179,11 @@ interface Parameter {
 }
 
 /**
- * Adds what another request of the same operation shows. `own` says that this import made the Interaction, so that its
- * Shapes and presence may still change; `accepted` that the server accepted the request, so that its values say something.
+ * Adds what another request of the same operation shows. `own` says that the Interaction is as an import made it, so that
+ * its Shapes and presence may still change; `fresh` that this import made it, so that no Observation names its parameters
+ * yet; `accepted` that the server accepted the request, so that its values say something.
  */
-export function mergeOperation(interaction: Interaction, operation: Operation, options: { own: boolean; accepted: boolean; replace: boolean }): void {
+export function mergeOperation(interaction: Interaction, operation: Operation, options: { own: boolean; fresh: boolean; accepted: boolean; replace: boolean }): void {
   const merge = <T extends Parameter>(have: T[] | undefined, seen: T[] | undefined, key: (p: T) => string, others: () => Parameter[], rename: (p: T, name: string) => T): T[] | undefined => {
     const list = have ?? [];
     for (const p of seen ?? []) {
@@ -218,7 +219,7 @@ export function mergeOperation(interaction: Interaction, operation: Operation, o
   let seen = (operation.representation as SoapRepresentation).parameters ?? [];
   const under = (p: SoapParameter, q: SoapParameter) => p.in === q.in && (p.elementPath ?? p.name).startsWith(`${q.elementPath ?? q.name}/`);
   // An element sent once in one request and several times in another is one repeated parameter, with its parts inside.
-  const list = (rep.parameters ?? []).filter((p) => !options.own || !seen.some((q) => q.repeatable && under(p, q)));
+  const list = (rep.parameters ?? []).filter((p) => !options.fresh || !seen.some((q) => q.repeatable && under(p, q)));
   // In an earlier model the parts stay, because its Observations name them, and the mapping checks report the element.
   seen = seen.filter((p) => !list.some((q) => ((q.repeatable || q.shape?.kind === "xml-element") && under(p, q)) || (p.repeatable && under(q, p))));
   const namespaces = (operation.representation as SoapRepresentation).namespaces;

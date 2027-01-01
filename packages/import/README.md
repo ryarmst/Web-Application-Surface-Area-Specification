@@ -56,7 +56,7 @@ A `POST` that asks for another method, in a field or query parameter `_method` o
 | | |
 | --- | --- |
 | Two words are values when | They follow the same segment and share at least three names below them, such as `issues` and `wiki`, and at least half of the names of the word that has fewer. If the segment before them is no plural (`admin`, `settings`), five. |
-| A word is a value also when | The answer to its own path has it as an id, as `/t/acme` that answers `{"id": "acme"}`, or it follows a plural and any answer has it as an id, as in `/members/u_marco`. Ids are members such as `id`, `uuid`, `slug`, `sku` or `orderId`, on their own or in `data`. |
+| A word is a value also when | The answer to its own path has it as an id, as `/t/acme` that answers `{"id": "acme"}`, or it follows a plural and any answer has it as an id, as in `/members/u_marco`. Ids are members such as `id`, `uuid`, `slug`, `sku` or `orderId`, on their own or in `data`. An answer counts for its own path on its Target Scope only, and its ids count for paths on every one. |
 | Another word joins them when | Half of the names below it are below them too. |
 | Never values | Names that any collection has (`new`, `edit`, `search`), stand-ins (`me`, `current`) and versions (`v2`). They do not count as shared names either. |
 | Each value has | Its own Observation per State, disposition and status, with the word as an Input and in the name. So the model shows that Rita reads one project and is refused another. |
@@ -65,13 +65,16 @@ The words are kept on the Target Scope, under `extensions["x-wasms-import"].path
 
 Not found: words with fewer pages in common (wiki pages, say), words directly below the base URL, and values with a file extension (`/issues/12.atom`).
 
+**Decisions.** The importer follows the mapping decisions in the model: templates, operations, results, and requests to skip ([ADR 0031](../../docs/decisions/0031-mapping-decisions.md)). `map_traffic` of [`wasms mcp`](../mcp/README.md#mapping-traffic) makes them. From code, `planDecisions(documents, exchanges, decisions)` plans them over stored exchanges.
+
 **WebSockets.** HAR 1.2 has no place for WebSocket messages. Chrome's developer tools and `wasms-constructor` write them as `_webSocketMessages` beside the request that opened the connection, and the importer reads those. They go to a `websocket` Interface on the Target Scope of the pages, since `wss://shop.test` and `https://shop.test` are one server.
 
 - There is one Interaction for each kind of message and direction. The kind is the value of a member such as `type`, `event` or `action`, which becomes the `discriminator`. JSON without one is `message`, and other messages are `text` or `binary`. The other members become parameters.
-- An Interaction in the model is the same one when its path, direction and discriminator agree, whatever its `messageName`.
+- An Interaction in the model is the same one when its path, direction and discriminator agree, whatever its `messageName`. One that somebody wrote without a discriminator is the same when its `messageName` is the kind.
 - A message from the client gets an Observation for each State and result. The result is read from the next message of the server: an error (its type says so, or it has `error`, `ok: false` or `success: false`) is `denied`, `not-found`, `invalid` or `error` by its words, and anything else is `allowed`. That is a guess, since nothing ties an answer to a message. Without an answer it is `other`.
 - A message from the server is `allowed` for each State that received it.
 - The evidence is the request that opened the connection, with up to 256 KB of its messages. Its query, which often holds a ticket, is in the evidence only.
+- Of the mapping decisions, `skip`, `no-fit` and `session` apply to WebSockets too.
 - The mapping checks leave WebSockets out. A connection without messages in the capture, or one that the server refused, is skipped, and the report says so.
 
 **Auth Schemes.** The model's Auth Schemes with `sessionIdentifiers` are used when it has any. Otherwise the importer infers them from the traffic, with lower confidence, for a person to review:
