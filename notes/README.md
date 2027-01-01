@@ -22,6 +22,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Importer: requests that found nothing, ids that look like words, order of the files, WebSocket messages | `claude/rehearsal-fixes` | Claude Code (wasms-constructor session) | In review. |
+| `wasms store revert` counts as a person's edit ([issue 18](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/issues/18)) | `claude/revert-counts-as-person` | Claude | In review |
 | `wasms verify`: imports that follow a language model's word about who asked, or what an answer means, confirm nothing ([ADR 0031](../docs/decisions/0031-mapping-decisions.md)) | `claude/model-named-users` | Claude | In review |
 
 ## Files

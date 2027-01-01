@@ -164,7 +164,8 @@ export async function storeCommand(args: string[], log: (s: string) => void = co
           return 2;
         }
         const force = flags.has("--force");
-        const result = sub === "accept" ? await store.acceptChangeset(id, { force }) : await store.revertChangeset(id, meta("cli", "wasms store revert"), { force });
+        // A person decided to undo it, so it counts as their edit, as a revert in the explorer does (ADR 0030).
+        const result = sub === "accept" ? await store.acceptChangeset(id, { force }) : await store.revertChangeset(id, meta("manual", "wasms store revert"), { force });
         if (result.conflicts.length && !result.changeset) {
           log(`${id} was not ${sub === "accept" ? "accepted" : "reverted"}: these documents changed since. Use --force to overwrite them.`);
           for (const c of result.conflicts) log(`  ${c.id}  expected r${c.expected}, now r${c.current}`);
