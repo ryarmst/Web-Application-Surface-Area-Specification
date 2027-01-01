@@ -267,6 +267,47 @@ All four runs ended in the expected state, checked in the store: what may apply 
 | No way to merge Interactions or move an Observation: it is created again with a new id | Open |
 | No way to attach evidence, so results a tester reports get a lint warning | Open (L3) |
 
+### Trial of L3 (mapping)
+
+Done 2027-01-01. Two new agents, one per application, mapped bookhive (GraphQL) and ledgerline (SOAP and signed REST). Each had one capture and the `wasms mcp` tools, no source code and no generator script. The captures hold ordinary use by every user and the application's smoke test. A second session of ordinary use, recorded after a restart, was held back and imported afterwards without a model. The expected sender and result of each exchange come from its credentials and its answer, and the scoring was written before the agents finished.
+
+**The goal is met, except for four exchanges that no decision can make pass:** two GraphQL batches, and two SOAP requests with a wrong content type. Nothing was skipped. But the importer alone passes the same number, so the checks say little about whether a mapping is right:
+
+| | bookhive: importer | with the agent | ledgerline: importer | with the agent |
+| --- | --- | --- | --- | --- |
+| Exchanges that pass the checks | 82 of 84 | 82 of 84 | 99 of 101 | 99 of 101 |
+| Right sender | 62 of 70 | **70 of 70** | 4 of 94 | 62 of 94 |
+| Right result | 71 of 82 | 76 of 82 | 85 of 101 | **101 of 101** |
+| Held back: pass | 49 of 49 | 49 of 49 | 54 of 54 | 54 of 54 |
+| Held back: right sender | 38 of 44 | **44 of 44** | 1 of 54 | 34 of 54 |
+| Held back: right result | 47 of 49 | 46 of 49 | 46 of 54 | **54 of 54** |
+
+This is how the importer reads each exchange with the decisions in the model. Exchanges whose sender or result cannot be told are left out.
+
+- **Decisions carry over.** The next capture was read with them, without a model.
+- **SOAP users do not.** All wrong senders in ledgerline are SOAP requests, whose user is named in the WS-Security header. The agent set their States by hand, correctly for all it linked, and the next import put new SOAP requests under Anonymous again.
+- **Planted weaknesses:** the agents recorded all 8 of bookhive's that show in the capture, and all 7 of ledgerline's, one of them as a question. The smoke tests exploit them, so this shows reading, not discovery.
+
+**Questions compared with mistakes.** The agents raised ten. Of the six results that differ from the answer key, all in bookhive, four had a question: an API key that is known but told to sign in, read as `denied`. The other two are a matter of wording (`not-found` or `error` instead of `invalid`). Seven of the other nine questions ask what the application is meant to do, which only a person can answer. Two ask about the probes that cannot pass. Both agents replaced questions that code had raised, because the sender already explained the difference.
+
+| Where they struggled | Checked |
+| --- | --- |
+| A session can be carried by a header, a cookie or the query, but not by the body, so SOAP users cannot be told apart. An Auth Scheme with `body` is accepted and does nothing. | Yes |
+| Exchanges cannot be listed. An Observation names its first and latest, so a request by someone else between them stays hidden. One agent applied false dispositions to get at the hashes, and removed them again. | Yes |
+| `get_evidence` takes a short hash and never shows the full one, which `propose_changes` needs | In the calls |
+| The statuses 405, 409, 415, 418 and 423 are drafted as `allowed` | Yes |
+| A GraphQL answer with data and a `FORBIDDEN` field is drafted as `allowed`, and is no open point | Yes |
+| Traffic with an API key in its own header is put under Anonymous, and is no open point | Yes |
+| A refresh token is kept as a literal when the variable is called `t`, and left out when it is called `refreshToken` | Yes |
+| `no-fit` goes by method and path, so one odd request cannot be marked without all others to that address | Yes |
+| No signature can say that a header is absent, and `$.data.loans != null` holds when `data` is null | Yes |
+| One error refuses the whole changeset: about 40 changes were sent again twice | In the calls |
+| One signature per disposition on an Interface | In the calls |
+
+**Limits of the trial.** One run per application, with one language model, through a script instead of Claude Code's own MCP connection. The recordings are small, and leave out bookhive's WebSocket. Each agent once wrote a scratch file against its instructions, one of them empty and the other with tool output. Neither read the source or the captures.
+
+**For step 4:** a card on the review board has to show who sent a request and what the answer was taken to mean, because these are what the checks cannot judge.
+
 ### Decisions for Ryan
 
 Cases in which a model gets past what the review rule or `wasms verify` is for. All were reproduced.

@@ -12,7 +12,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 
 ## Next milestones
 
-- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools and L2 writing are done; next L3 mapping traffic ([design](notes/l3-design.md); steps 1 and 2, the importer, the checks and the mapping tools, are done; the trial needs captures), L4 discovery, L5 protocol definitions
+- [ ] **M6** LLM access ([plan](notes/m6-plan.md)): L1 `wasms mcp` with the query tools and L2 writing are done; next L3 mapping traffic ([design](notes/l3-design.md); the importer, the checks and the mapping tools are done and [tried](notes/m6-plan.md#trial-of-l3-mapping); the review board is next), L4 discovery, L5 protocol definitions
 - [ ] **M8** Burp Montoya extension
 - [ ] **Later** Orchestrator (tracked on [its issues board](https://github.com/ryarmst/The-Orchestrator/issues)). Decided 2027-01-01: test cases (checks) stay outside the spec, in a format of their own that is kept in [Scan-checks](https://github.com/ryarmst/Scan-checks)
 
@@ -23,9 +23,10 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 - [ ] Analysis: per-Interaction authorization coverage (`WASMS-L205` works per Interface; `wasms matrix` shows per-Interaction gaps)
 - [ ] Explorer: split `base.css` by area (deferred from the E5 review)
 - [ ] Store: let `createApp` hold a changeset pending, and drop the importer's workaround for a pending import into a new application
-- [ ] Review rule and verification: three gaps for Ryan to decide on ([m6-plan.md](notes/m6-plan.md#decisions-for-ryan))
+- [ ] Review rule and verification: one gap for Ryan to decide on, edits in a folder ([m6-plan.md](notes/m6-plan.md#decisions-for-ryan))
 - [ ] Store: reverting a changeset over later changes could keep changes to other facts, as accepting now does
 - [ ] `wasms mcp`: show that a person edited an object, and let a model read and withdraw its waiting changes ([trial](notes/m6-plan.md#trial-of-propose_changes))
+- [ ] Mapping, from the [trial](notes/m6-plan.md#trial-of-l3-mapping): tell SOAP users apart by their WS-Security user name; list exchanges with filters and full hashes in `wasms mcp`; no `allowed` for 405, 409, 415 or a GraphQL answer with a refused field; an open point for API keys; keep a refresh token out of the model whatever its variable is called; `no-fit` for one request
 - [ ] Stale saves: accepted analysis results (suppressions) and models kept in the browser are still last write wins
 - [ ] Store: reverting a purge changeset can restore references to evidence files the purge deleted
 - [ ] Scanner integration: redaction vectors, WebSocket materialisation, wire-record retention ([details](TODO-http-engine-integration.md#open))
