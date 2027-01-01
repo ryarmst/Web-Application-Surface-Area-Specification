@@ -21,7 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
-| Importer: five cases that the heuristics get wrong ([The-Orchestrator issue 98](https://github.com/ryarmst/The-Orchestrator/issues/98)) | `claude/importer-cases` | Claude | In review |
+| Mapping with an agent: the trial of the three ways ([The-Orchestrator issue 82](https://github.com/ryarmst/The-Orchestrator/issues/82)) | `claude/agent-mapping-trial` | Claude | In review |
 
 ## Files
 

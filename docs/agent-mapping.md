@@ -1,6 +1,6 @@
 # Map an application with an agent
 
-A language model can explore a running application and build its WASMS model. There are three ways to set this up. Which one gives the best model for the least effort is not measured yet, so all three are offered ([The-Orchestrator issue 95](https://github.com/ryarmst/The-Orchestrator/issues/95) is the comparison).
+A language model can explore a running application and build its WASMS model. There are three ways to set this up. In a [test on one small application](#how-the-three-compare), A and B did equally well, and C depends on what you recorded. With Claude Code, take B, which needs no prompt.
 
 | Way | The agent uses | Fits |
 | --- | --- | --- |
@@ -43,17 +43,19 @@ node <wasms-constructor repository>/dist/cli.js up engagement.yaml
 
 It prints three things: the run folder (`runs/<name>`), the address of its web page, and a `claude mcp add` command that ends in `Bearer <agent token>`. The web page is where you watch, approve and answer. Its address holds the operator token, so keep it from the agent.
 
-**3. Create the store and the captures folder.** `wasms mcp` refuses to start without them, and the constructor creates `captures` only at its first save:
+**3. Create the store and a folder for the agent.** `wasms mcp` refuses to start without the store:
 
 ```bash
 wasms store init --store ./store
 ```
 
 ```bash
-mkdir -p runs/<name>/captures
+mkdir agent
 ```
 
-**4. Connect both servers.** Copy [`agent/mcp.example.json`](../agent/mcp.example.json) to where your client reads its servers. For Claude Code that is `.mcp.json` in the work folder. Fill in the paths, the name of the run and the agent token from step 2:
+Start the agent in that folder, not in the work folder. The work folder holds `secrets.yaml` and, in `runs/<name>/tokens.json`, the operator token, which approves requests. Claude Code reads files below the folder that it starts in without asking. An agent that can run any command can read them from everywhere; the container in the constructor's README prevents that.
+
+**4. Connect both servers.** Copy [`agent/mcp.example.json`](../agent/mcp.example.json) to where your client reads its servers. For Claude Code that is `.mcp.json` in the `agent` folder. Fill in the paths, the name of the run and the agent token from step 2:
 
 ```json
 {
@@ -82,7 +84,7 @@ mkdir -p runs/<name>/captures
 
 A client with another format takes the same values: a command with arguments for `wasms`, and an HTTP address with an `Authorization` header for the constructor. The port is 4747 unless you gave `up` another one. The agent token changes with each run folder.
 
-**5. Start the agent** in the work folder, with this prompt:
+**5. Start the agent** in the `agent` folder, with this prompt:
 
 ```text
 Map the application of this engagement into a WASMS model.
@@ -118,17 +120,17 @@ The setup is way A. The skill replaces the prompt: it holds the method, the orde
 
 **1.** Do steps 1 to 4 of way A.
 
-**2. Install the skill.** Copy the folder [`agent/skills/map-application`](../agent/skills/map-application/SKILL.md) into `.claude/skills/` of the work folder:
+**2. Install the skill.** Copy the folder [`agent/skills/map-application`](../agent/skills/map-application/SKILL.md) into `.claude/skills/` of the `agent` folder:
 
 ```bash
-mkdir -p .claude/skills
+mkdir -p agent/.claude/skills
 ```
 
 ```bash
-cp -r <WASMS repository>/agent/skills/map-application .claude/skills/
+cp -r <WASMS repository>/agent/skills/map-application agent/.claude/skills/
 ```
 
-**3. Start Claude Code** in the work folder and ask:
+**3. Start Claude Code** in the `agent` folder and ask:
 
 ```text
 Map the application of this engagement into the application "shopfront" of the store.
@@ -188,4 +190,24 @@ To go on with a store later, run `wasms store import models/shop --store ./store
 | The method comes from | The prompt and the constructor's `guide` tool | The skill | `AGENTS.model.md` |
 | Needs | An MCP client, the constructor | Claude Code, the constructor | A shell |
 
-No numbers exist yet for how much of an application each way finds, how much of the result `wasms verify` confirms, or what each costs in review, tokens and time. The comparison is planned in [The-Orchestrator issue 95](https://github.com/ryarmst/The-Orchestrator/issues/95).
+Each way mapped the constructor's example shop three times (2027-01-01), with the same language model in Claude Code and without the shop's source. The shop has 37 operations. Its pages and scripts name 20 of them. Finding the others takes a guess.
+
+| Three runs each | A | B | C |
+| --- | --- | --- | --- |
+| Operations seen in traffic, of the 20 | 19, 19, 19 | 19, 19, 18 | 17, 17, 17 |
+| Added from a script, never sent | 1, 1, 1 | 1, 1, 0 | 3, 3, 3 |
+| Pairs of State and operation tried, of 185 | 90, 89, 90 | 95, 90, 85 | 55, 55, 55 |
+| Wrong results in the model | 0, 0, 1 | 1, 1, 0 | 0, 0, 0 |
+| Flaw found: a customer reads another's invoice | 3 of 3 | 3 of 3 | 0 of 3 |
+| Requests waiting for your approval | 0, 0, 0 | 5, 4, 0 | none possible |
+| Minutes | 4.0, 4.6, 3.0 | 3.7, 3.1, 2.9 | 4.2, 4.1, 4.3, after the recording |
+| Tokens read, in millions | 1.6, 3.0, 1.7 | 1.9, 1.7, 2.0 | 2.5, 5.0, 2.8 |
+| Cost in US dollars | 1.12, 1.28, 0.82 | 0.92, 0.90, 0.93 | 1.25, 1.70, 1.34 |
+
+- **A and B differ less than two runs of the same way do.**
+- **C finds what you recorded.** The importer alone had already found its 17. The agent added names, descriptions, Roles, Shapes and Workflows, and what the script names. The recording was made by someone who knew the shop.
+- **`wasms verify` confirms nothing in any of them.** An agent's own traffic is no independent check, so a scan or a person has to confirm. Run it on the store: an exported folder has no history, and there an agent's agreement with the importer counts as a second source.
+- **Read the agent's report.** No agent stored a question in the model. What they wanted to know, such as whether support may see the user list, was only in the report, so the explorer did not ask you.
+- **The provider can interrupt.** In a fourth run of A, a safety filter stopped an answer and the client went on with an older model. That run is not in the table.
+
+One small application and one language model say little about a large application. The comparison goes on in [The-Orchestrator issue 95](https://github.com/ryarmst/The-Orchestrator/issues/95).
