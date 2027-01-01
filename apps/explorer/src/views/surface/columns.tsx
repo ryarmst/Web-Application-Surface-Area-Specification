@@ -1,4 +1,4 @@
-import { technologiesOf, technologyUse, typeOfId, type Engagement, type Graph, type Interaction, type LintFinding, type ObjectType, type State, type Technology, type WasmsDocument } from "@wasms/core";
+import { accessMismatches, isOutbound, operationPhrase, technologiesOf, technologyUse, typeOfId, type Engagement, type Graph, type Interaction, type LintFinding, type ObjectType, type State, type Technology, type WasmsDocument } from "@wasms/core";
 import type { ReactNode } from "react";
 import { DispositionMark, Method, Untested } from "../../components/badges";
 import { setField } from "../../editors/fields";
@@ -53,6 +53,10 @@ export interface InteractionRow extends Row {
   interfaceId: string;
   scopeId: string;
   cells: Map<string, Cell>;
+  /** What it does, from its `operation`: "read Order (instance)". */
+  does: string;
+  /** States whose Observations contradict the intended access. */
+  contradicts: Set<string>;
   untested: number;
   findings: number;
   technologies: string;
@@ -88,6 +92,8 @@ export function interactionRows(graph: Graph, validation: Map<string, LintFindin
       interfaceId: interaction.interfaceRef,
       scopeId: iface?.targetScopeRef ?? "",
       cells,
+      does: operationPhrase(graph, interaction) ?? "",
+      contradicts: new Set(accessMismatches(graph, interaction).map((m) => m.stateRef)),
       untested,
       findings: findingCounts.get(interaction.id) ?? 0,
       technologies: technologiesOf(graph, interaction).map((u) => (u.basis === "seen" ? `${u.technology.name} (seen)` : u.technology.name)).join(", "),
@@ -97,7 +103,7 @@ export function interactionRows(graph: Graph, validation: Map<string, LintFindin
 }
 
 /** Every distinct disposition a State received, so an allowed-and-denied pair (own versus another user's object) shows. */
-export function StateCell({ cell, state }: { cell: Cell; state: State }) {
+export function StateCell({ cell, state, contradicts = false }: { cell: Cell; state: State; contradicts?: boolean }) {
   if (cell.kind === "not-applicable") return <span className="disp d-na" title={`${state.name}: not applicable`} />;
   if (cell.kind === "out-of-scope") return <span className="disp d-na" title={`${state.name}: out of scope${cell.reason ? `. ${cell.reason}` : ""}`} />;
   if (cell.kind === "untested")
@@ -108,10 +114,29 @@ export function StateCell({ cell, state }: { cell: Cell; state: State }) {
     );
   const distinct = [...new Set(cell.dispositions)];
   return (
-    <span className="disp-group" title={`${state.name}: ${cell.dispositions.map((d) => d ?? "no disposition").join(", ")}`}>
+    <span className="disp-group" title={`${state.name}: ${cell.dispositions.map((d) => d ?? "no disposition").join(", ")}${contradicts ? ". Contradicts the intended access" : ""}`}>
       {distinct.map((d, i) => (
         <DispositionMark key={i} value={d} compact />
       ))}
+      {contradicts && <Contradiction />}
+    </span>
+  );
+}
+
+/** Marks a cell whose Observations contradict the Interaction's intended access (`!`, as `wasms matrix` prints it). */
+export function Contradiction() {
+  return (
+    <span className="contradiction" aria-label="contradicts the intended access">
+      !
+    </span>
+  );
+}
+
+/** Marks a request that the application sends (ADR 0036). */
+export function Outbound() {
+  return (
+    <span className="tag outbound" title="Outbound: the application sends this request. No tool sends it.">
+      outbound
     </span>
   );
 }
@@ -121,7 +146,23 @@ const cellText = (cell: Cell | undefined) => (!cell ? "" : cell.kind === "observ
 export function interactionColumns(states: State[], groups: string[] = []): Array<Column<InteractionRow>> {
   return [
     { id: "method", label: "Method", width: 76, value: (r) => r.verb, render: (r) => <Method verb={r.verb} />, filter: "select" },
-    { id: "path", label: "Path or operation", width: 210, value: (r) => r.target, mono: true, filter: "text" },
+    {
+      id: "path",
+      label: "Path or operation",
+      width: 210,
+      value: (r) => r.target,
+      render: (r) =>
+        isOutbound(r.interaction) ? (
+          <>
+            {r.target}
+            <Outbound />
+          </>
+        ) : (
+          r.target
+        ),
+      mono: true,
+      filter: "text",
+    },
     { id: "name", label: "Name", width: 150, value: (r) => r.interaction.name, filter: "text", edit: fieldEdit("name", "text", "name") },
     ...states.map(
       (s): Column<InteractionRow> => ({
@@ -130,13 +171,14 @@ export function interactionColumns(states: State[], groups: string[] = []): Arra
         title: `State: ${s.name}`,
         width: 76,
         value: (r) => cellText(r.cells.get(s.id)),
-        render: (r) => <StateCell cell={r.cells.get(s.id)!} state={s} />,
+        render: (r) => <StateCell cell={r.cells.get(s.id)!} state={s} contradicts={r.contradicts.has(s.id)} />,
         filter: "select",
       }),
     ),
     { id: "untested", label: "Untested", width: 76, value: (r) => r.untested, numeric: true, title: "Applicable States with no Observation" },
     { id: "interface", label: "Interface", width: 150, value: (r) => r.interfaceName, filter: "select" },
     { id: "group", label: "Group", width: 120, value: (r) => r.interaction.group ?? "", filter: "select", edit: fieldEdit("group", "text", "group", () => groups) },
+    { id: "does", label: "What it does", width: 150, value: (r) => r.does, filter: "text", title: "The operation: its action, Entity and scope" },
     { id: "safety", label: "Safety", width: 120, value: (r) => r.interaction.safety ?? "", filter: "select", edit: fieldEdit("safety", "select", "safety", () => SAFETY, "not set") },
     { id: "description", label: "Description", width: 240, value: (r) => r.interaction.description ?? "", filter: "text", edit: fieldEdit("description", "text", "description") },
     { id: "technologies", label: "Technologies", width: 160, value: (r) => r.technologies, filter: "text", title: "Technologies used here, or seen here only" },

@@ -224,6 +224,39 @@ export function ProtocolField({ value, onChange, live = false }: { value: string
   );
 }
 
+/**
+ * A choice from a list that ADR 0037 opened: a listed value, or a custom name that starts
+ * with x-. A custom name is passed on at Enter or when the input loses focus, if it is
+ * well-formed, and the input goes back to the current name if it is not.
+ */
+export function OpenSelectField({ label, value, options, onChange, placeholder = "x-…" }: { label: string; value: string; options: readonly string[]; onChange(value: string): void; placeholder?: string }) {
+  const listed = options.includes(value);
+  const [chosen, setChosen] = useState(false);
+  const name = listed ? "" : value;
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const commit = () => {
+    if (!CUSTOM_PROTOCOL.test(draft)) setDraft(name);
+    else if (draft !== name) onChange(draft);
+  };
+  return (
+    <>
+      <SelectField
+        label={label}
+        value={chosen || !listed ? CUSTOM : value}
+        options={[...options, { value: CUSTOM, label: "Custom (x-…)" }]}
+        onChange={(v) => {
+          setChosen(v === CUSTOM);
+          if (v && v !== CUSTOM && v !== value) onChange(v);
+        }}
+      />
+      {(chosen || !listed) && (
+        <input aria-label={`${label} custom name`} className="mono" placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value.trim())} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      )}
+    </>
+  );
+}
+
 export function CheckField({ checked, onChange, label, disabled = false }: { checked: boolean; onChange(value: boolean): void; label: string; disabled?: boolean }) {
   return (
     <label className="check">

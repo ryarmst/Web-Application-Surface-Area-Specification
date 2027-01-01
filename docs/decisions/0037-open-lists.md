@@ -45,7 +45,7 @@ A misspelt value is still refused: `trailer` and `protobuf` are errors, `x-trail
 
 - Every existing model is still valid: each list accepts what it accepted, and more.
 - Types in `@wasms/core` follow: `HttpParameter.in` also takes `` `x-${string}` ``. `ShapeKind` already took any string.
-- The explorer's selects show a value they do not list, so an `x-` Kind or location survives an edit. Its Shape editor has no fields for an `x-` Kind; the JSON editor does.
+- The explorer's forms take any method, and an `x-` name for a Shape Kind or a parameter location under **Custom (x-…)**. A value they do not list is shown and survives an edit. The Shape editor has no fields for the members of an `x-` Kind; the JSON editor does.
 - A tool that switches on the method must have a default branch. The ones in this repository do.
 
 ## Alternatives considered

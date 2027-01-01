@@ -69,7 +69,6 @@ Every document names `https://wasms.dev/schemas/0.6/…`. Nothing is served ther
 
 ### Smaller questions
 
-- The explorer has no forms for `default`, `intendedAccess`, `operation`, `direction` and `transport`; they are edited as JSON.
 - An outbound Interaction says nothing of retries, source addresses or the order of deliveries.
 - `effect` is closed. Whether it takes `x-` terms later is left open on purpose ([ADR 0037](decisions/0037-open-lists.md)).
 - The importers do not write `operation` or `default`. Both can be derived from traffic in many cases.

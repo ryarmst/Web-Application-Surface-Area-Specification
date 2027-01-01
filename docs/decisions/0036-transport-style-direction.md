@@ -70,7 +70,7 @@ The transport is not part of a signature. The direction is: the signature of an 
 - Still written by hand: the checks for "a plain HTTP request with a method, a path and HTTP parameters" (`rest` or `document`) in lint, `@wasms/materialize` and the explorer. They ask about the shape of the representation, not about the transport, and `graphql` and `soap` are `http` too.
 - The address of a receiver that a tester supplies is a Target Scope placeholder. A variable such as `$listener.url` is not part of the expression grammar.
 - What is not decided: retries, source addresses and the order of deliveries. A `description` holds them for now.
-- The explorer shows `direction`, `triggeredBy` and `transport` in the JSON editor only.
+- The explorer showed `direction`, `triggeredBy` and `transport` in the JSON editor only at first. Its forms edit them now: `transport` is offered where the protocol lists more than one, and `triggeredBy` offers inbound Interactions only.
 
 ## Alternatives considered
 

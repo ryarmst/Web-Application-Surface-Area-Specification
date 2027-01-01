@@ -4,7 +4,7 @@ import { notify } from "../actions/notice";
 import { Dialog, openDialog } from "../components/Dialog";
 import { ObjectLink } from "../components/objects";
 import { TYPE_META } from "../design/objectTypes";
-import { CheckField, ProtocolField, Row, SelectField, TextField } from "../editors/fields";
+import { CheckField, OpenSelectField, ProtocolField, Row, SelectField, TextField } from "../editors/fields";
 import { DISPOSITIONS, FINDING_TARGETS, METHODS } from "../model/vocab";
 import { RefListPicker, RefPicker } from "../editors/RefPicker";
 import { SHAPE_KINDS } from "../editors/ShapeEditor";
@@ -646,7 +646,7 @@ function AddParameter({ interactionId, onClose }: { interactionId: string; onClo
           <input aria-label="Parameter name" className="mono" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </Row>
         <Row label="Location">
-          <SelectField label="Location" value={location} options={["path", "query", "header", "cookie", "body"]} onChange={(v) => setLocation(v ?? "query")} />
+          <OpenSelectField label="Location" value={location} options={["path", "query", "header", "cookie", "body"]} placeholder="x-trailer" onChange={setLocation} />
         </Row>
         <Row label="Presence">
           <SelectField label="Presence" value={presence} empty="not set" options={["required", "optional", "nullable", "empty-allowed", "valueless"]} onChange={setPresence} />
