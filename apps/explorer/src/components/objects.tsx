@@ -23,8 +23,8 @@ export function useSelect(): (id: string | undefined) => void {
   return (id) => navigate(withSelection(route, id), { replace: true });
 }
 
-/** A link to an object: icon and name; clicking selects it in the current view. */
-export function ObjectLink({ graph, id, children }: { graph: Graph; id: string; children?: ReactNode }) {
+/** A link to an object: icon (unless `bare`) and name; clicking selects it in the current view. */
+export function ObjectLink({ graph, id, bare = false, children }: { graph: Graph; id: string; bare?: boolean; children?: ReactNode }) {
   const route = useRoute();
   const exists = graph.has(id);
   const onClick = (event: MouseEvent) => {
@@ -33,7 +33,7 @@ export function ObjectLink({ graph, id, children }: { graph: Graph; id: string; 
   };
   return (
     <a href={withSelection(route, id)} onClick={onClick} className={`object-link${exists ? "" : " missing"}`} title={exists ? id : `${id} does not exist`}>
-      <TypeIcon id={id} />
+      {!bare && <TypeIcon id={id} />}
       <span>{children ?? (exists ? nameOf(graph, id) : id)}</span>
     </a>
   );

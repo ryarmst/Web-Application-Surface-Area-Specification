@@ -1,5 +1,6 @@
 import { WASMS_VERSION } from "@wasms/core";
 import { LayoutPanelTop, Moon, Pencil, Plus, Radio, Redo2, Save, Search, Sun, Undo2 } from "lucide-react";
+import { useMemo } from "react";
 import { exportApp, openCapture, save, switchToEditMode } from "../actions/commands";
 import { openCreate, openPrincipalState } from "../dialogs/lazy";
 import { TYPE_META } from "../design/objectTypes";
@@ -8,6 +9,7 @@ import { openPalette } from "../actions/paletteStore";
 import { Menu, type MenuItem } from "../components/Menu";
 import { appHref, formatRoute, navigate, type AppView, type Route } from "../routing";
 import { explorerStore, useExplorer } from "../store/explorer";
+import { countQuestions } from "../views/review/model";
 import { PRESETS, layoutStore, useLayout, viewLayout, type PresetName } from "../store/layout";
 
 export const VIEW_TABS: Array<{ view: AppView; label: string; key: string }> = [
@@ -17,6 +19,7 @@ export const VIEW_TABS: Array<{ view: AppView; label: string; key: string }> = [
   { view: "matrix", label: "Matrix", key: "m" },
   { view: "composer", label: "Composer", key: "c" },
   { view: "validator", label: "Validator", key: "v" },
+  { view: "review", label: "Review", key: "r" },
 ];
 
 const SPLITTABLE: AppView[] = ["surface", "graph", "matrix", "validator"];
@@ -34,6 +37,9 @@ export function TopBar({ route }: { route: Route }) {
   const sel = route.page === "app" || route.page === "glossary" ? route.query.sel : undefined;
 
   const saved = app && app.summary.slug === slug ? composerItems.filter((i) => i.slug === slug && app.graph.has(i.id)).length : 0;
+
+  const graph = app && app.summary.slug === slug ? app.graph : undefined;
+  const questions = useMemo(() => (graph ? countQuestions(graph) : 0), [graph]);
 
   const layoutItems: Array<MenuItem | "separator"> = [
     ...(Object.keys(PRESETS) as PresetName[]).map((name) => ({
@@ -107,6 +113,7 @@ export function TopBar({ route }: { route: Route }) {
               {t.label}
               {t.view === "validator" && errors > 0 && <span className="tab-count v-error" title={`${errors} errors`}>{errors}</span>}
               {t.view === "composer" && saved > 0 && <span className="tab-count" title={`${saved} saved`}>{saved}</span>}
+              {t.view === "review" && questions > 0 && <span className="tab-count" title={`${questions} with a question for a person`}>{questions}</span>}
             </a>
           ) : (
             <span key={t.view} className="disabled" aria-disabled="true">
@@ -193,8 +200,8 @@ function AuthoringControls() {
   ];
   return (
     <div className="authoring" role="group" aria-label="Editing">
-      <button className="btn small" onClick={openCapture} title="Capture a request from Burp, Caido or the browser (Shift+N)">
-        <Radio size={13} /> Capture
+      <button className="btn small capture-button" aria-label="Capture" onClick={openCapture} title="Capture a request from Burp, Caido or the browser (Shift+N)">
+        <Radio size={13} /> <span>Capture</span>
       </button>
       <Menu icon={<Plus size={15} />} title="New" items={newItems} align="right" />
       {undoRedo}

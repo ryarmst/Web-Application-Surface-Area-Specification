@@ -1,11 +1,12 @@
-import { exportPathFor, scopeOf, technologiesOf, technologyUse, typeOfId, type Engagement, type Exchange, type Graph, type Interaction, type LintFinding, type Observation, type Reference, type SchemaError, type Technology } from "@wasms/core";
+import { exportPathFor, scopeOf, technologiesOf, technologyUse, typeOfId, type Engagement, type Graph, type Interaction, type LintFinding, type Observation, type Provenance, type Reference, type SchemaError, type Technology } from "@wasms/core";
 import { Check, Copy, Flag, GitCompare, Maximize2, Plus } from "lucide-react";
 import { openAddObservation, openAddParameter, openEvidenceDiff, openRaiseFinding } from "../../dialogs/lazy";
 import { CheckField, SelectField, setField, TextField, useWritable } from "../../editors/fields";
 import { DISPOSITIONS, evidenceRefs, groupsOf, SAFETY } from "../../model/vocab";
 import { FINDING_STATUS, type Doc } from "../../model/edit";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { DispositionMark, LevelBadge, Method, SeverityBadge } from "../../components/badges";
+import { ExchangeView } from "../../components/ExchangeView";
 import { EmptyState, ObjectLink, TypeIcon } from "../../components/objects";
 import { TYPE_META } from "../../design/objectTypes";
 import { nameOf, objectOf, operationOf } from "../../model/describe";
@@ -122,7 +123,7 @@ function Field({ label, term, children }: { label: string; term?: string; childr
 function Summary({ graph, id, source }: { graph: Graph; id: string; source?: string }) {
   const writable = useWritable();
   const engagement = useEngagement(graph);
-  const obj = objectOf(graph, id) as Record<string, unknown> & { description?: string; provenance?: { origin: string; verified: boolean; confidence: number } };
+  const obj = objectOf(graph, id) as Record<string, unknown> & { description?: string; provenance?: Provenance };
   const type = typeOfId(id);
   /** The hover definition of one of this type's fields. */
   const f = (name: string) => `field.${type}.${name}`;
@@ -345,6 +346,12 @@ function Summary({ graph, id, source }: { graph: Graph; id: string; source?: str
             )}
           </Field>
         )}
+        {p?.review && (
+          <Field label="Review">
+            {p.review.state === "question" ? "Asks a person" : p.review.state === "rework" ? "Sent back" : "Accepted by a person"}
+            {p.review.note && <span className="review-note">{p.review.note}</span>}
+          </Field>
+        )}
         <Field label="File">{file ? <span className="mono">{file}</span> : undefined}</Field>
       </dl>
     </>
@@ -462,58 +469,6 @@ function EvidenceTab({ app, id }: { app: LoadedApp; id: string }) {
         ))}
       </ul>
       {open && <ExchangeView app={app} hash={open} />}
-    </div>
-  );
-}
-
-/** Loads one exchange from the backend when shown; nothing is cached in the store. */
-function ExchangeView({ app, hash }: { app: LoadedApp; hash: string }) {
-  const [exchange, setExchange] = useState<Exchange | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    setExchange(undefined);
-    app.backend.getExchange(app.summary.slug, hash).then(
-      (e) => live && setExchange(e ?? null),
-      () => live && setExchange(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [app, hash]);
-  if (exchange === undefined) return <p className="muted">Loading exchange…</p>;
-  if (exchange === null) return <p className="v-error">This exchange is not stored with the application.</p>;
-  const { request, response } = exchange.entry;
-  return (
-    <div className="exchange">
-      <p className="mono">
-        <Method verb={request.method} /> {request.url}
-      </p>
-      <dl className="fields">
-        <Field label="Status">{response ? <span className="mono">{response.status}</span> : undefined}</Field>
-        <Field label="Started">{exchange.entry.startedDateTime}</Field>
-        <Field label="Wire record">{exchange.wireRef ? <span className="mono">{exchange.wireRef.slice(0, 19)}…</span> : undefined}</Field>
-        <Field label="Batch">{exchange.batch ? `${exchange.batch.strategy} · ${exchange.batch.position ?? "?"}/${exchange.batch.size ?? "?"}` : undefined}</Field>
-      </dl>
-      <h4>Request headers</h4>
-      <pre className="http">{request.headers.map((h) => `${h.name}: ${h.value}`).join("\n")}</pre>
-      {request.postData?.text && (
-        <>
-          <h4>Request body</h4>
-          <pre className="http">{request.postData.text}</pre>
-        </>
-      )}
-      {response && (
-        <>
-          <h4>Response headers</h4>
-          <pre className="http">{response.headers.map((h) => `${h.name}: ${h.value}`).join("\n")}</pre>
-          {response.content?.text && (
-            <>
-              <h4>Response body</h4>
-              <pre className="http">{response.content.text}</pre>
-            </>
-          )}
-        </>
-      )}
     </div>
   );
 }

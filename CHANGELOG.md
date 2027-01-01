@@ -125,6 +125,7 @@ The explorer became an editor (milestone M7, phases E0 to E5 in [notes/archive/e
 - SOAP representations take `elementForm` (`unqualified` for child elements without a namespace) and `namespaces` (prefixes for `elementPath`). An element with parts has an object as its value, and a repeated one a list ([docs/protocols.md](docs/protocols.md#3-soap-protocol-soap)).
 - `@wasms/materialize` writes values into the inline arguments of a GraphQL document. The diagnostic `graphql-argument-not-applied` now means that the document has no such argument.
 - `wasms import`: a query or form parameter sent more than once is `repeatable`, `null` values of JSON fields are kept, and the Shape of a list covers all its items, not only the first.
+- Explorer: the **Review** board lists facts that no person has looked at, one card per document with the traffic behind it. Questions from agents, failed mapping checks and uncertain facts come first. A person accepts a card, edits it or sends it back with a comment.
 - `@wasms/core` exports `readGraphql`, `readSoap`, `readInputs` and `graphqlDocumentHash`. It now depends on `graphql`.
 
 ## Earlier versions

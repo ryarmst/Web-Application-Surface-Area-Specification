@@ -12,7 +12,7 @@ Last updated: 2027-01-01.
 | Scanner integration | Done 2026-12-17, except the open items in [TODO-http-engine-integration.md](../TODO-http-engine-integration.md). |
 | Explorer as editor (M7) | Done 2026-12-20, live on GitHub Pages. The changeset review queue came with M5. |
 | Store, changesets, importers (M5) | Done 2026-12-22: store core, serve and explorer, evidence retention, HAR and Burp import, OpenAPI and verification. Plan and what it leaves open: [m5-plan.md](m5-plan.md). |
-| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [one decision](m6-plan.md#decisions-for-ryan) is open. Phase L3 (mapping traffic): design accepted, steps 1 and 2 of 4 built, and step 3, the [trial](m6-plan.md#trial-of-l3-mapping), done 2027-01-01 ([l3-design.md](l3-design.md)). L4 and L5 not started. |
+| LLM access (M6) | Plan accepted 2026-12-22: [m6-plan.md](m6-plan.md). Phase L1 (querying through `wasms mcp`) done and tried with language models. Phase L2 (`propose_changes`, the review rule, stale saves) done 2026-12-29, reviewed and tried with language models 2026-12-31; [one decision](m6-plan.md#decisions-for-ryan) is open. Phase L3 (mapping traffic): done 2027-01-01 with its [trial](m6-plan.md#trial-of-l3-mapping) and the review board ([l3-design.md](l3-design.md)). L4 and L5 not started. |
 | Burp extension (M8) | Not started. |
 
 ## Active work
@@ -22,7 +22,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032), and the model changes towards 1.0 (ADRs 0033 to 0038, [roadmap](../docs/roadmap-1.0.md)) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
-| Mapping, after the [trial](m6-plan.md#trial-of-l3-mapping): what refusals and partial answers mean, SOAP users and API keys, and a list of exchanges for agents | `claude/result-defaults`, `claude/soap-users`, `claude/list-exchanges` | Claude | In review |
+| The [review board](l3-design.md#review-by-a-person) in the explorer (M6 L3, step 4) | `claude/review-board` | Claude | In review |
 
 ## Files
 
