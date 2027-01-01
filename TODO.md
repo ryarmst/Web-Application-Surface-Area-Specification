@@ -26,7 +26,7 @@ The open work for WASMS, in one list. The milestone plan is in [notes/plan-0.6.m
 - [ ] Review rule and verification: one gap for Ryan to decide on, edits in a folder ([m6-plan.md](notes/m6-plan.md#decisions-for-ryan))
 - [ ] Store: reverting a changeset over later changes could keep changes to other facts, as accepting now does
 - [ ] `wasms mcp`: show that a person edited an object, and let a model read and withdraw its waiting changes ([trial](notes/m6-plan.md#trial-of-propose_changes))
-- [ ] Mapping, from the [trial](notes/m6-plan.md#trial-of-l3-mapping): list exchanges with filters and full hashes in `wasms mcp`; keep a refresh token out of the model whatever its variable is called; `no-fit` for one request
+- [ ] Mapping, from the [trial](notes/m6-plan.md#trial-of-l3-mapping): keep a refresh token out of the model whatever its variable is called; `no-fit` for one request
 - [ ] Stale saves: accepted analysis results (suppressions) and models kept in the browser are still last write wins
 - [ ] Store: reverting a purge changeset can restore references to evidence files the purge deleted
 - [ ] Scanner integration: redaction vectors, WebSocket materialisation, wire-record retention ([details](TODO-http-engine-integration.md#open))
