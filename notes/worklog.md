@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | M6 phase L3, step 4: the review board in the explorer, with questions, failed mapping checks and uncertain facts first. The explorer fits a window 1024 pixels wide. | (this commit) |
 | 2027-01-01 | `wasms mcp`: `list_exchanges` lists every stored exchange with its full hash, by State, Interaction, result or text. | (this commit) |
 | 2027-01-01 | Importers: SOAP requests go to the user that WS-Security names, and headers that may say who sends an Anonymous request are open points. | (this commit) |
 | 2027-01-01 | Importers: refusals such as 409 and 415 are no longer `allowed`, GraphQL answers with errors and data are `partial`, and WS-Security Faults are `unauthenticated`. | (this commit) |

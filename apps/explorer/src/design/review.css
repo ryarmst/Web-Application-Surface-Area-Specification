@@ -1,0 +1,208 @@
+/* The review board (src/views/review). Cards fold their own rows, because the view is often narrow between the side panes. */
+
+.review-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.review-list {
+  flex: 1;
+  min-height: 0;
+  padding: var(--sp-3);
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.review-card {
+  display: grid;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+
+.review-card.current {
+  border-color: var(--accent);
+}
+
+.review-card > header,
+.review-card > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+.review-card h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.review-card p {
+  margin: 0;
+}
+
+.review-operation {
+  overflow-wrap: anywhere;
+}
+
+.review-ask {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  white-space: pre-line;
+}
+
+.review-note {
+  white-space: pre-line;
+}
+
+.review-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.review-fields > div {
+  display: flex;
+  gap: var(--sp-2);
+  max-width: 100%;
+}
+
+.review-fields > .wide {
+  width: 100%;
+}
+
+.review-fields dt {
+  flex: none;
+  color: var(--fg-3);
+}
+
+.review-fields dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-value {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.review-results {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+
+.review-results > li {
+  padding-top: var(--sp-1);
+}
+
+.review-result {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.review-results[aria-label="Results"] .review-result {
+  display: grid;
+  grid-template-columns: minmax(90px, 180px) 130px 32px minmax(0, 1fr) auto auto;
+}
+
+.review-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-what > .mono {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-exchange {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.review-exchange > .exchange {
+  width: 100%;
+  min-width: 0;
+}
+
+.review-exchange .http {
+  max-height: 280px;
+  overflow: auto;
+}
+
+.review-form {
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.review-comment {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.review-comment textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--sp-1);
+}
+
+@container (max-width: 680px) {
+  .review-results[aria-label="Results"] .review-result {
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  }
+
+  .review-results[aria-label="Results"] .review-what {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@container (min-width: 640px) {
+  .review-exchange .exchange-parts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--sp-3);
+  }
+
+  .review-exchange .fields {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .review-exchange .exchange-fact {
+    display: flex;
+    gap: var(--sp-1);
+  }
+}

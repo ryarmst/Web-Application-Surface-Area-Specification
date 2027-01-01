@@ -317,7 +317,7 @@ The senders that the importer alone still gets wrong are behind an API key, whic
 
 **Limits of the trial.** One run per application, with one language model, through a script instead of Claude Code's own MCP connection. The recordings are small, and leave out bookhive's WebSocket. Each agent once wrote a scratch file against its instructions, one of them empty and the other with tool output. Neither read the source or the captures.
 
-**For step 4:** a card on the review board has to show who sent a request and what the answer was taken to mean, because these are what the checks cannot judge.
+**For step 4:** a card on the review board has to show who sent a request and what the answer was taken to mean, because these are what the checks cannot judge. Done 2027-01-01: of the two models from this trial, the board asks a person for 7 of 55 and 4 of 98 documents.
 
 ### Decisions for Ryan
 
