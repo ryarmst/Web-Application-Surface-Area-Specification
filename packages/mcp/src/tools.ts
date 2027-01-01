@@ -4,6 +4,7 @@ import {
   analyzeGraph,
   applySuppressions,
   authzCells,
+  declaredParameters,
   isStateChanging,
   shapeMismatches,
   effectiveMethod,
@@ -690,7 +691,10 @@ export function renderRequest(app: LoadedApp, args: RenderArgs): string {
       if (observation) notes.push(`This State was never tried on this Interaction${listed ? "" : ", and its Interface does not list the State as one to try"}. The values come from ${label(graph, observation.id)}, recorded as ${oneLine(nameOf(graph, observation.stateRef))}, so they may name that user's data.`);
     }
     if (observation && !notes.length) notes.push(`Values from ${label(graph, observation.id)}, which got ${observation.disposition ?? "no recorded disposition"}.`);
-    if (!observation) notes.push("The Interaction has no Observations, so no working values are known.");
+    if (!observation) {
+      const defaults = declaredParameters<{ default?: unknown }>(interaction).some((p) => p.default !== undefined);
+      notes.push(defaults ? "The Interaction has no Observations. The values are the defaults of its parameters: a request meant to work, which nothing recorded confirms." : "The Interaction has no Observations, so no working values are known.");
+    }
   }
   if (args.observation && stateId && observation!.stateRef !== stateId) notes.push(`The values were recorded as ${oneLine(nameOf(graph, observation!.stateRef))}, not as the State asked for.`);
 

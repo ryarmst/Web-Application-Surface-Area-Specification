@@ -2418,119 +2418,25 @@ export const schemas: Record<string, Record<string, unknown>> = {
     "description": "Inline Shape for a value used only here."
    },
    "literal": {
-    "description": "An observed or fixed JSON value. Never interpolated: ${...} or {$...} inside it are plain text.",
-    "$ref": "../primitives/json-value.json"
+    "$ref": "../meta/value-source.json#/$defs/literal"
    },
    "expression": {
-    "$ref": "../primitives/expression.json",
-    "description": "A runtime expression or template (docs/expressions.md)."
+    "$ref": "../meta/value-source.json#/$defs/expression"
    },
    "computed": {
-    "type": "object",
-    "description": "A value computed per request by a function (docs/expressions.md#computed-values).",
-    "properties": {
-     "fn": {
-      "type": "string",
-      "pattern": "^(x-)?[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "Function from registry/computed-functions.json, or an engine-provided x- function."
-     },
-     "args": {
-      "type": "object",
-      "additionalProperties": {
-       "type": "object",
-       "properties": {
-        "literal": {
-         "$ref": "../primitives/json-value.json"
-        },
-        "expression": {
-         "$ref": "../primitives/expression.json"
-        }
-       },
-       "oneOf": [
-        {
-         "required": [
-          "literal"
-         ]
-        },
-        {
-         "required": [
-          "expression"
-         ]
-        }
-       ],
-       "additionalProperties": false
-      }
-     }
-    },
-    "required": [
-     "fn"
-    ],
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/computed"
    },
    "roleRelative": {
-    "type": "object",
-    "description": "A value owned by the acting Principal (self), by another Principal (other), or by anyone (any); resolved from Principal.owns. Drives IDOR tests.",
-    "properties": {
-     "ownership": {
-      "type": "string",
-      "enum": [
-       "self",
-       "other",
-       "any"
-      ]
-     },
-     "entityRef": {
-      "$ref": "../meta/ids.json#/$defs/entity"
-     },
-     "shapeRef": {
-      "$ref": "../meta/ids.json#/$defs/shape"
-     }
-    },
-    "required": [
-     "ownership"
-    ],
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/roleRelative"
    },
    "generated": {
-    "type": "object",
-    "description": "A fresh value generated at run time.",
-    "properties": {
-     "strategy": {
-      "type": "string",
-      "minLength": 1,
-      "description": "e.g. uuid, random, unique-email, sequence."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/generated"
    },
    "fuzz": {
-    "type": "object",
-    "description": "An injection point; the engine supplies payloads.",
-    "properties": {
-     "payloadSet": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Named payload set, e.g. sqli, xss."
-     },
-     "notes": {
-      "type": "string"
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/fuzz"
    },
    "external": {
-    "type": "object",
-    "description": "Supplied by the tester at run time (e.g. an OTP).",
-    "properties": {
-     "prompt": {
-      "type": "string",
-      "minLength": 1
-     }
-    },
-    "additionalProperties": false
+    "$ref": "../meta/value-source.json#/$defs/external"
    }
   },
   "required": [
@@ -4597,6 +4503,55 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "variable": {
     "$ref": "../primitives/variable-name.json",
     "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
+   },
+   "default": {
+    "type": "object",
+    "description": "The default of a parameter: a value that makes a normal, working request when no Observation supplies one. It is not evidence and says nothing about any State.",
+    "properties": {
+     "literal": {
+      "$ref": "#/$defs/literal"
+     },
+     "expression": {
+      "$ref": "#/$defs/expression"
+     },
+     "computed": {
+      "$ref": "#/$defs/computed"
+     },
+     "roleRelative": {
+      "$ref": "#/$defs/roleRelative"
+     },
+     "generated": {
+      "$ref": "#/$defs/generated"
+     }
+    },
+    "oneOf": [
+     {
+      "required": [
+       "literal"
+      ]
+     },
+     {
+      "required": [
+       "expression"
+      ]
+     },
+     {
+      "required": [
+       "computed"
+      ]
+     },
+     {
+      "required": [
+       "roleRelative"
+      ]
+     },
+     {
+      "required": [
+       "generated"
+      ]
+     }
+    ],
+    "additionalProperties": false
    }
   }
  },
@@ -5151,6 +5106,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
       },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+      },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
       },
@@ -5218,6 +5177,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
       "shape": {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
+      },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
       },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
@@ -5337,6 +5300,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
    "shape": {
     "$ref": "../kinds/inline-shape.json",
     "description": "Inline Shape for a value used only here."
+   },
+   "default": {
+    "$ref": "../meta/value-source.json#/$defs/default",
+    "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
    },
    "semantic": {
     "$ref": "../primitives/vocabulary-term.json"
@@ -5584,6 +5551,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
       },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+      },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"
       },
@@ -5703,6 +5674,10 @@ export const schemas: Record<string, Record<string, unknown>> = {
       "shape": {
        "$ref": "../kinds/inline-shape.json",
        "description": "Inline Shape for a value used only here."
+      },
+      "default": {
+       "$ref": "../meta/value-source.json#/$defs/default",
+       "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
       },
       "semantic": {
        "$ref": "../primitives/vocabulary-term.json"

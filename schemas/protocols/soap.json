@@ -96,6 +96,10 @@
             "$ref": "../kinds/inline-shape.json",
             "description": "Inline Shape for a value used only here."
           },
+          "default": {
+            "$ref": "../meta/value-source.json#/$defs/default",
+            "description": "A value that makes a normal, working request. Used when no Observation supplies the parameter (docs/materialization.md#requests-from-defaults)."
+          },
           "semantic": {
             "$ref": "../primitives/vocabulary-term.json"
           },

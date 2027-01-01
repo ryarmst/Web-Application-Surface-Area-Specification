@@ -39,6 +39,14 @@
               ]
             }
           }
+        },
+        "default": {
+          "literal": [
+            {
+              "sku": "MUG-01",
+              "quantity": 1
+            }
+          ]
         }
       }
     ]

@@ -28,6 +28,9 @@ A clean break from 0.5. `wasms migrate` converts 0.5 graphs ([docs/migration-0.5
 - Evidence: HAR 1.2 exchanges, addressed by sha256 and stored as captured unless the importer asks for redaction ([ADR 0022](docs/decisions/0022-evidence-redaction-optional.md)).
 - Interaction identity is a per-protocol signature; duplicates on one Interface are a lint error.
 
+### On the way to 1.0
+- A parameter can carry a `default`: a value that makes a normal, working request, with exactly one of `literal`, `expression`, `computed`, `roleRelative` and `generated` ([ADR 0033](docs/decisions/0033-parameter-defaults.md)). `materialize` without an Observation fills the parameters from their defaults, marks the template with `source.basis: "defaults"` and reports a required parameter without one as `no-default`. Every template now has `source.basis`. New lint rules `WASMS-L022` (a literal default that does not fit its Shape) and `WASMS-L209` (no working request can be built). `core/variable.json` takes its value sources from `meta/value-source.json` and accepts what it did before.
+
 ### Protocols
 - New `document` protocol for HTML-serving Interfaces, with a `client` block (framework, CSP, routes, storage, postMessage listeners, DOM sinks, bundles).
 - Full GraphQL and SOAP representations; REST gains a `discriminator` for RPC-style endpoints.

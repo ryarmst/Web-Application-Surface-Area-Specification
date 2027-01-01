@@ -35,7 +35,7 @@ Regardless of protocol, every Interaction supports:
 
 ## Parameters (Shared Conventions)
 
-`rest`, `document`, and `soap` representations declare `parameters`; `graphql` declares `variables` and `headers`. Here is a typical HTTP parameter:
+`rest`, `document`, `soap` and `websocket` representations declare `parameters`; `graphql` declares `variables`, `arguments` and `headers`. All of them take `presence`, a Shape, `default`, `semantic`, `hints` and `description`. Here is a typical HTTP parameter:
 
 ```json
 {
@@ -55,6 +55,7 @@ Regardless of protocol, every Interaction supports:
 - **`presence`**: `required`, `optional`, `nullable`, `empty-allowed`, or `valueless`.
 - **Shape**: provide **exactly one** of `shapeRef` (standalone Shape) or `shape` (inline Shape).
 - **`hints`**: scanner insertion-point hints—`reflected`, `injectable`, `doNotFuzz`, `sinks`, and `notes`.
+- **`default`**: a value that makes a normal, working request, used when no Observation supplies the parameter. Exactly one of `literal`, `expression`, `computed`, `roleRelative` or `generated`, as in an Input ([Observations](observations.md)). It is not evidence: `"default": { "roleRelative": { "ownership": "self" } }` says "send an order of the acting user", not that any State was allowed. See [Requests from Defaults](materialization.md#requests-from-defaults).
 - **Optional metadata**: `semantic`, `entityRef`, `repeatable`, `description`.
 
 ---

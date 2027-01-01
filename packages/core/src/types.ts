@@ -102,6 +102,14 @@ export interface ValueSource {
   variable?: string;
 }
 
+/**
+ * The default of a parameter: a value that makes a normal, working request when no Observation
+ * supplies one (schemas/meta/value-source.json#/$defs/default). Exactly one member.
+ */
+export type ParameterDefault = Pick<ValueSource, "literal" | "expression" | "computed" | "roleRelative" | "generated">;
+
+export const PARAMETER_DEFAULT_KEYS = ["literal", "expression", "computed", "roleRelative", "generated"] as const;
+
 export const VALUE_SOURCE_KEYS = [
   "literal",
   "expression",
@@ -227,6 +235,7 @@ export interface HttpParameter extends ShapeRefOrInline {
   bodyPath?: string;
   presence?: Presence;
   repeatable?: boolean;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -264,6 +273,7 @@ export interface GraphqlVariable extends ShapeRefOrInline {
   name: string;
   path?: string;
   presence?: Presence;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -278,6 +288,7 @@ export interface GraphqlArgument extends ShapeRefOrInline {
   /** JSON Pointer inside an input-object or list literal. */
   valuePath?: string;
   presence?: Presence;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -305,6 +316,7 @@ export interface SoapParameter extends ShapeRefOrInline {
   elementPath?: string;
   presence?: Presence;
   repeatable?: boolean;
+  default?: ParameterDefault;
   semantic?: string;
   entityRef?: string;
   hints?: InsertionHints;
@@ -332,7 +344,7 @@ export interface WebsocketRepresentation {
   contentType?: string;
   discriminator?: { bodyPath: string; value: string };
   parameters?: Array<
-    { name: string; bodyPath?: string; presence?: Presence; semantic?: string; hints?: InsertionHints; description?: string } & ShapeRefOrInline
+    { name: string; bodyPath?: string; presence?: Presence; default?: ParameterDefault; semantic?: string; hints?: InsertionHints; description?: string } & ShapeRefOrInline
   >;
 }
 

@@ -8,7 +8,7 @@ The template is engine-neutral. WASMS does not produce an engine's job format, s
 node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W obs_01M8QEDC1D000000000000001D
 ```
 
-In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used. `placeholder` changes how values that are not known yet are written.
+In TypeScript, call `materialize(graph, { interactionId, observationId?, stateId?, values?, scope? })` from `@wasms/materialize`. Without `stateId`, the Observation's State is used. Without `observationId`, the values are the parameters' defaults ([below](#requests-from-defaults)). `placeholder` changes how values that are not known yet are written.
 
 `toRawRequest(template)` writes a template as a raw HTTP request and `toCurl(template)` as a curl command, both for a person to send. Values not known yet stay as placeholders, and `openSlots(template)` lists them. The raw request has no `Content-Length`, because filling in a placeholder changes it. The explorer's Composer is built on these functions. Both leave out a URL fragment, which is never sent, and write a line break in a header or the URL as a space, so that a value cannot start a header of its own.
 
@@ -23,6 +23,7 @@ This is the template for "Customer B reads Alice's order" in the simple-spa exam
   "format": "wasms-request-template/1",
   "source": {
     "interactionRef": "int_01M8QEDC0W000000000000000W",
+    "basis": "observation",
     "observationRef": "obs_01M8QEDC1D000000000000001D",
     "stateRef": "st_01M8QEDC0D000000000000000D",
     "targetScopeRef": "tgt_01M8QEDC020000000000000002",
@@ -82,7 +83,7 @@ This is the template for "Customer B reads Alice's order" in the simple-spa exam
 | Property | Meaning |
 | --- | --- |
 | `format` | `wasms-request-template/1`. A change that would break a reader gets a new number. |
-| `source` | What the template was built from, and the Interaction's `safety`. |
+| `source` | What the template was built from, and the Interaction's `safety`. `basis` is `observation` when the values are those of an Observation, and `defaults` when no Observation was given. |
 | `request` | Method, absolute URL, headers and body with every known base value filled in. A value not known yet appears as a placeholder: the expression text for expressions and session values, otherwise `${parameter}`. Placeholders are not percent-encoded. An expression of which `scope` resolves only a part appears with that part filled in. |
 | `slots` | One entry per value (below). |
 | `session` | What a runner needs to establish and keep the State's session: the establishing and refresh Workflows, session identifiers, companion tokens, `csrf` (how a request without the token is refused), the session check and the unauthenticated signatures ([Auth Schemes](auth-schemes.md)). |
@@ -137,6 +138,7 @@ A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter wh
 | `value.kind` | Meaning |
 | --- | --- |
 | `literal`, `supplied` | A known value: from the spec, or passed in `values`. |
+| any kind with `fromDefault: true` | The value is the parameter's `default`, not one an Observation recorded. |
 | `role-relative` | Chosen from `Principal.owns` according to `roleRelative.ownership`. When more than one value qualifies, `candidates` lists them all in graph order and `value` is the first, so a runner can try each. |
 | `expression` | A template resolved at run time; `needs` lists its expressions. Expressions that could be resolved from `scope` are already filled in. |
 | `session` | An expression in a session identifier or companion token. The runner fills it from the live session. |
@@ -146,6 +148,53 @@ A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter wh
 | `missing` | No value is known. A required parameter appears as a placeholder. So does an input whose source leads nowhere, such as an undeclared variable or a `roleRelative` value that no Principal owns; `reason` says why. |
 
 Secrets are never resolved during materialization: `$secrets.…` stays in `needs` for the runner to resolve at run time.
+
+---
+
+## Requests from Defaults
+
+An Observation is the best source of a request: it records values that were sent and what came back. An Interaction without one can still describe a request. Each parameter can carry a `default`, a value that makes a normal, working request ([Protocols](protocols.md#parameters-shared-conventions), [ADR 0033](decisions/0033-parameter-defaults.md)):
+
+```json
+{
+  "name": "orderId",
+  "in": "path",
+  "presence": "required",
+  "shapeRef": "shp_01M8QEDC0N000000000000000N",
+  "entityRef": "ent_01M8QEDC0H000000000000000H",
+  "default": { "roleRelative": { "ownership": "self" } }
+}
+```
+
+Call `materialize` without `observationId`, usually with a `stateId`:
+
+```bash
+node packages/cli/dist/cli.js materialize examples/simple-spa int_01M8QEDC0W000000000000000W --state st_01M8QEDC0D000000000000000D
+```
+
+- Method, path and content type come from the representation, as always.
+- Each declared parameter is filled from its `default`. A `roleRelative` default is resolved for the State's Principal. An optional parameter without a default is left out.
+- The State supplies its request inputs and the session, as always.
+- `source.basis` is `defaults`, and each slot filled from a default has `value.fromDefault: true`.
+- A required parameter without a default gets a placeholder and a `no-default` diagnostic that names it. A path parameter counts as required. A value passed in `values` counts as a value.
+
+A default is not evidence. A template with `basis: "defaults"` is a request that is meant to work, and nothing recorded says that it does. A runner should send it once and check the answer before it uses that answer as a baseline. Slots from defaults are insertion points under the same rules as other slots.
+
+With an `observationId` the defaults are not used. A parameter that the Observation does not supply stays without a value, because the Observation says what was sent.
+
+`WASMS-L209` lists the Interactions for which no working request can be built, and `WASMS-L022` reports a literal default that does not fit its Shape ([Lint Rules](lint-rules.md)).
+
+### Diagnostics
+
+| `code` | Meaning |
+| --- | --- |
+| `unknown-id` | The Observation or State asked for is not there. |
+| `missing-base-url` | The Target Scope has no `baseUrl`; the URL starts with `${baseUrl}`. |
+| `unsupported-protocol` | The protocol has no renderer. |
+| `unsupported-content-type` | The body's content type has no encoder; the first body value is written as text. |
+| `unknown-parameter` | An input matches no parameter and has no location of its own. |
+| `no-default` | No Observation was given, and a required parameter has no `default`. |
+| `discriminator-not-applied`, `graphql-argument-not-applied`, `persisted-query-without-hash`, `unknown-xml-prefix`, `depth-limit` | The request was built, with the limit the message describes. |
 
 ---
 

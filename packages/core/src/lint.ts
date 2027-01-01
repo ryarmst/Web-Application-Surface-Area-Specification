@@ -5,6 +5,7 @@
 import { criterionError } from "./criteria.js";
 import { ExpressionError, expressionsIn, parseTemplate } from "./expressions.js";
 import { registries } from "./generated/registries.js";
+import { shapeMismatches } from "./fit.js";
 import { Graph } from "./graph.js";
 import { isId, typeOfId } from "./ids.js";
 import { declaredParameters, protocolInfo } from "./protocols.js";
@@ -17,6 +18,7 @@ import type {
   Input,
   Interaction,
   Interface,
+  ParameterDefault,
   Principal,
   Shape,
   ShapeDocument,
@@ -82,6 +84,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L019": { level: "error", title: "Secret value written into the graph" },
   "WASMS-L020": { level: "error", title: "Computation step reads a request, response or session" },
   "WASMS-L021": { level: "error", title: "Custom protocol signature names a missing member" },
+  "WASMS-L022": { level: "error", title: "Parameter default conflicts with its Shape" },
   "WASMS-L101": { level: "mapped", title: "Missing description" },
   "WASMS-L102": { level: "mapped", title: "Term not in registry" },
   "WASMS-L103": { level: "mapped", title: "Inferred assertion not verified" },
@@ -98,6 +101,7 @@ export const LINT_RULES: Record<string, { level: LintLevel; title: string }> = {
   "WASMS-L206": { level: "scan-ready", title: "Observed assertion without evidence" },
   "WASMS-L207": { level: "scan-ready", title: "Target Scope has no baseUrl" },
   "WASMS-L208": { level: "scan-ready", title: "Auth Scheme of a Workflow-established session has no session check" },
+  "WASMS-L209": { level: "scan-ready", title: "No working request: no Observation got through and a required parameter has no default" },
 };
 
 const ORDER: Record<LintLevel, number> = { error: 0, mapped: 1, "scan-ready": 2 };
@@ -126,6 +130,9 @@ function vocabulary(name: string): { terms: Set<string>; aliases: Map<string, st
   for (const e of entries) for (const a of e.aliases ?? []) aliases.set(a.toLowerCase(), e.term);
   return { terms, aliases };
 }
+
+/** Dispositions of a request that did its work, whose inputs are therefore values that work (WASMS-L209). */
+const WORKED = new Set(["allowed", "redirected", "partial"]);
 
 const EVIDENCE_HASH = /^sha256:[0-9a-f]{64}$/;
 const walk = walkModel;
@@ -160,6 +167,9 @@ function pathTokens(path: string): string[] {
 
 export interface ParamInfo {
   name: string;
+  in?: string;
+  presence?: string;
+  default?: ParameterDefault;
   shapeRef?: string;
   shape?: Shape;
 }
@@ -402,6 +412,39 @@ function lintInteraction(graph: Graph, interaction: Interaction, shapes: Map<str
   if (!observations.length) report("WASMS-L201", `Interaction '${interaction.name}' has no Observations`, { id });
   if (rep.method && !["GET", "HEAD", "OPTIONS"].includes(rep.method) && !interaction.safety) {
     report("WASMS-L204", `${rep.method} Interaction has no safety level`, { id, path: "/safety" });
+  }
+  // Parameter defaults: a value for a request that no Observation describes (docs/materialization.md#requests-from-defaults).
+  const info = protocolInfo(interaction.protocol);
+  const members = info?.parameters.map((p) => p.member) ?? ["parameters"];
+  const lists = interaction.representation as unknown as Record<string, unknown>;
+  for (const member of members) {
+    if (!Array.isArray(lists[member])) continue;
+    (lists[member] as ParamInfo[]).forEach((param, pi) => {
+      const def = param?.default;
+      if (!def || typeof def !== "object") return;
+      const path = `/representation/${member}/${pi}/default`;
+      const shape = param.shape ?? (param.shapeRef ? shapes.get(param.shapeRef) : undefined);
+      if (def.literal !== undefined) {
+        if (isSecret(param.shape, shapes) || shape?.tracking === "secret") {
+          report("WASMS-L011", "literal default for a secret Shape; use an expression ($secrets…)", { id, path: `${path}/literal` });
+        } else if (shape) {
+          const wrong = shapeMismatches(graph, shape, def.literal)[0];
+          if (wrong) report("WASMS-L022", `default of '${param.name}' does not fit its Shape${wrong.path ? ` at ${wrong.path}` : ""}: ${wrong.reason}`, { id, path: `${path}/literal` });
+        }
+      }
+      // A default is used without an Observation, so it has no Variables.
+      if (typeof def.expression === "string") checkVars(def.expression, new Set(), id, `${path}/expression`, report);
+      for (const [name, arg] of Object.entries(def.computed?.args ?? {})) {
+        const expression = argumentExpression(arg);
+        if (expression !== undefined) checkVars(expression, new Set(), id, `${path}/computed/args/${name}/expression`, report);
+      }
+    });
+  }
+  if (info?.sendable && !observations.some((o) => WORKED.has(o.disposition ?? ""))) {
+    const open = [...params.values()].filter((p) => (p.presence === "required" || p.in === "path") && !p.default).map((p) => p.name);
+    if (open.length) {
+      report("WASMS-L209", `Interaction '${interaction.name}' has no Observation that got through, and ${open.length === 1 ? "its required parameter" : "its required parameters"} ${open.join(", ")} ${open.length === 1 ? "has" : "have"} no default, so no working request can be built`, { id, path: "/representation" });
+    }
   }
   observations.forEach((o, oi) => {
     const base = `/observations/${oi}`;

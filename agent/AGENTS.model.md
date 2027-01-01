@@ -236,6 +236,12 @@ Interaction, `interactions/int_….json`, with two Observations. Required: `inte
 }
 ```
 
+## More that an Interaction can say
+
+These members are optional. Write them when you know the fact; leave them out when you would guess.
+
+- `default` on a parameter: a value that makes a normal, working request, for an Interaction that has no Observation that got through. Exactly one of `literal`, `expression`, `computed`, `roleRelative` or `generated`: `"default": { "literal": "MUG-01" }`. It is not an Observation and claims nothing about who is allowed. A literal must fit the parameter's Shape (`WASMS-L022`). No secret values.
+
 ## Rules that fail most often
 
 These are error-level lint rules ([docs/lint-rules.md](../docs/lint-rules.md)). `wasms lint` names the rule and the file.

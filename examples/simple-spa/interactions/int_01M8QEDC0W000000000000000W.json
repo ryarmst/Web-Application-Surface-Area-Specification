@@ -14,6 +14,11 @@
         "in": "path",
         "presence": "required",
         "shapeRef": "shp_01M8QEDC0N000000000000000N",
+        "default": {
+          "roleRelative": {
+            "ownership": "self"
+          }
+        },
         "entityRef": "ent_01M8QEDC0H000000000000000H"
       }
     ],
