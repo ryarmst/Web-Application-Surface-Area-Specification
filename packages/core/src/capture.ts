@@ -334,7 +334,8 @@ const GRAPHQL_CODES: Record<string, Disposition> = {
   GRAPHQL_VALIDATION_FAILED: "invalid",
 };
 
-function responseText(entry: HarEntry): string {
+/** The body of the answer as text. */
+export function responseText(entry: HarEntry): string {
   const { text = "", encoding } = entry.response?.content ?? {};
   if (encoding !== "base64") return text;
   try {

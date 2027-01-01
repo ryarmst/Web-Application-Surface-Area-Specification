@@ -98,7 +98,7 @@ These compare the model with captured traffic. `wasms import` runs them over the
 
 | Id | Level | Rule | Details |
 | --- | --- | --- | --- |
-| WASMS-M002 | error | Exchange belongs to no Interaction, or to several | Matched by path and [signature](protocols.md#interaction-identity-deduplication-signatures). A GraphQL or SOAP operation that a `rest` Interaction for the same address also covers belongs to two. Requests that a `no-fit` decision covers are reported here with its reason. |
+| WASMS-M002 | error | Exchange belongs to no Interaction, or to several | Matched by path and [signature](protocols.md#interaction-identity-deduplication-signatures). A GraphQL or SOAP operation that a `rest` Interaction for the same address also covers belongs to two. Each operation of a GraphQL batch is matched on its own. Requests that a `no-fit` decision covers are reported here with its reason. |
 | WASMS-M003 | error | Part of a request is not modelled | A path, query, header, body or operation value has no parameter, or its Shape does not fit. Headers that browsers add and session values are ignored. Shapes are compared only for requests that the server accepted. |
 | WASMS-M004 | error | Request cannot be rebuilt from the model | The values are read out of the exchange through the model, rendered, and compared by meaning: key order, XML prefixes, layout and percent-encoding do not count. An Observation that gives a parameter another value than its exchange sent is reported too. Values that the model leaves out, such as passwords, are listed and are not an error. |
 | WASMS-M005 | warning | Response signature does not tell results apart | A signature does not match its own exchange, or matches one with another disposition. |

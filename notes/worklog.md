@@ -4,6 +4,7 @@ One entry per finished piece of work, newest first. The commit messages carry th
 
 | Date | Work | Commits |
 | --- | --- | --- |
+| 2027-01-01 | Importer, from the recording of a GitLab: every operation of a GraphQL batch is modelled with its own answer (`graphqlBatch`, `entriesOf`), in the mapping checks, `wasms verify` and `list_exchanges` too; and a `template` decision no longer leaves several Interactions with one signature when an earlier import had read words below it as values. | (this commit) |
 | 2027-01-01 | Changes: a changeset is summarised in the model's terms, and a person can accept, reject or edit single documents and Observations in it (The-Orchestrator issue 80). | (this commit) |
 | 2027-01-01 | A rule of `intendedAccess` can carry `provenance`: schema and type, `WASMS-L103` on an inferred rule, the store's write and review rules for a rule's own provenance, `propose_changes` marking the rules it adds, and the explorer showing it (ADR 0034 amendment). | (this commit) |
 | 2027-01-01 | Importers write `operation` where a path parameter has an Entity: read, update and delete of an instance, read and create in its collection; never over one that is there (`inferOperation`, ADR 0035 amendment). No import snapshot changed, because no importer writes an `entityRef`. | (this commit) |

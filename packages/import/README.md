@@ -162,7 +162,7 @@ const { report, changeset } = await importIntoStore(store, "shop", entries, { fo
 
 - WebSocket messages that are not JSON objects are told apart by direction only, as `text` or `binary`. That includes the packets of Socket.IO.
 - A Burp XML export has no WebSocket messages.
-- Several GraphQL operations in one request (a batch) are stored but not modelled, and the mapping checks report them.
+- The operations of a GraphQL batch become Interactions of their own, with the exchange as evidence for each. That they were sent together is not in the model. An operation that cannot be read is reported by the mapping checks.
 - GraphQL file uploads, `application/graphql` bodies and SOAP attachments are not recognised. They become `rest` Interactions.
 - When an earlier import modelled the parts of a SOAP element and a later capture repeats the element, the parts stay and the mapping checks report it. Model it as one repeatable parameter by hand.
 - WS-Security tells users apart by `wsse:Username` only, not by a certificate or a SAML assertion. Observations that an earlier version gave to Anonymous stay there; import the capture into a new application to correct them.

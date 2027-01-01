@@ -6,8 +6,9 @@ import {
   capturedRequest,
   carriesDiscriminator,
   classifyResult,
+  entriesOf,
   evaluateCriteria,
-  graphqlBatchSize,
+  graphqlBatch,
   graphqlDocumentHash,
   headerValue,
   inferPathTemplate,
@@ -154,11 +155,17 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
       notChecked++;
       continue;
     }
-    const batch = graphqlBatchSize(request);
-    if (batch) {
-      add("WASMS-M002", `${request.method} ${new URL(request.url).pathname} sends ${batch} GraphQL operations as one batch, which cannot be modelled yet`, [hash]);
-      continue;
+    // Each operation of a batch has an Interaction of its own, and is compared as if it was sent alone.
+    const batch = graphqlBatch(exchange.entry);
+    for (const [n, entry] of (batch ?? [exchange.entry]).entries()) {
+      const part = batch ? { ...exchange, entry } : exchange;
+      if (batch && !readGraphql(capturedRequest(entry))) add("WASMS-M002", `${request.method} ${new URL(request.url).pathname}: operation ${n + 1} of a batch of ${batch.length} cannot be read`, [hash]);
+      else await place(part, capturedRequest(entry));
     }
+  }
+
+  async function place(exchange: Exchange, request: CapturedRequest): Promise<void> {
+    const { hash } = exchange;
     const graphql = readGraphql(request);
     const read: Read = { exchange, request, url: new URL(request.url), ...(graphql ? { graphql } : {}) };
     if (graphql) {
@@ -171,7 +178,7 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
       const what = `${request.method} ${read.url.pathname}${graphql ? ` (${graphql.operationType} ${graphql.operationName ?? "without a name"})` : ""}`;
       if (!matches.length) add("WASMS-M002", `${what} belongs to no Interaction`, [hash]);
       else add("WASMS-M002", `${what} belongs to ${matches.map((m) => `${m.interaction.name} (${m.interaction.id})`).join(" and to ")}`, [hash]);
-      continue;
+      return;
     }
     const match = matches[0]!;
     const { interaction, path } = match;
@@ -191,10 +198,18 @@ export async function checkMapping(graph: Graph, exchanges: Iterable<Exchange>):
   }
 
   for (const [interaction, reads] of members) {
-    const byHash = new Map(reads.map((r) => [r.exchange.hash, r]));
     for (const o of interaction.observations ?? []) {
-      const first = byHash.get((o.evidence?.find((e) => e.role === "first") ?? o.evidence?.[0])?.ref ?? "");
-      if (first) compareObservation(graph, interaction, o, first, add, leftOut);
+      const ref = (o.evidence?.find((e) => e.role === "first") ?? o.evidence?.[0])?.ref;
+      // A batch can call the operation several times. The Observation is about one of them, and nothing says which.
+      const compared = reads.filter((r) => r.exchange.hash === ref).map((r) => {
+        const found: Array<Parameters<Add>> = [];
+        const left = new Set<string>();
+        compareObservation(graph, interaction, o, r, (...problem) => void found.push(problem), left);
+        return { found, left };
+      });
+      const best = compared.find((c) => !c.found.length) ?? compared[0];
+      for (const problem of best?.found ?? []) add(...problem);
+      for (const l of best?.left ?? []) leftOut.add(l);
     }
     checkSignatures(interaction, all, add);
     checkMerged(interaction, reads, add);
@@ -549,9 +564,11 @@ type Add = (rule: MappingRule, message: string, hashes: string[], i?: Interactio
 
 function checkSignatures(interaction: Interaction, exchanges: Map<string, Exchange>, add: Add): void {
   const observations = interaction.observations ?? [];
-  const holds = (o: Observation, e: Exchange) => {
+  /** Whether the signature holds for the exchange: of a batch, for one of the calls of the operation, or for every one. */
+  const holds = (o: Observation, e: Exchange, calls: "some" | "every") => {
     try {
-      return evaluateCriteria(o.response!.signature!, scopeFromExchange(e.entry)).matched;
+      const entries = entriesOf(interaction, e.entry);
+      return entries.length > 0 && entries[calls]((entry) => evaluateCriteria(o.response!.signature!, scopeFromExchange(entry)).matched);
     } catch {
       return undefined; // the linter reports a signature that does not parse
     }
@@ -559,11 +576,11 @@ function checkSignatures(interaction: Interaction, exchanges: Map<string, Exchan
   const evidence = (o: Observation) => (o.evidence ?? []).flatMap((e) => exchanges.get(e.ref) ?? []);
   for (const o of observations) {
     if (!o.response?.signature?.length) continue;
-    const own = evidence(o).filter((e) => holds(o, e) === false);
+    const own = evidence(o).filter((e) => holds(o, e, "some") === false);
     if (own.length) add("WASMS-M005", `The signature of ${o.name ?? o.id} does not match its own exchange`, own.map((e) => e.hash), interaction);
     for (const other of observations) {
       if (other === o || !o.disposition || !other.disposition || other.disposition === o.disposition) continue;
-      const loose = evidence(other).filter((e) => holds(o, e));
+      const loose = evidence(other).filter((e) => holds(o, e, "every"));
       if (loose.length) add("WASMS-M005", `The signature of ${o.name ?? o.id} (${o.disposition}) also matches ${other.name ?? other.id} (${other.disposition})`, loose.map((e) => e.hash), interaction);
     }
   }

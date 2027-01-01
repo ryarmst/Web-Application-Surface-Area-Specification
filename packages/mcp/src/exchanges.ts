@@ -1,6 +1,6 @@
 // list_exchanges: every stored exchange, since an Observation links only the first and the latest of its own.
-import { Graph, capturedRequest, nameOf, readInputs, type Disposition, type Exchange, type Interaction } from "@wasms/core";
-import { planImport, type Reading } from "@wasms/import";
+import { Graph, capturedRequest, entriesOf, nameOf, readInputs, type Disposition, type Exchange, type Interaction } from "@wasms/core";
+import { hashOfKey, planImport, type Reading } from "@wasms/import";
 import { merged, readExchanges } from "./mapping.js";
 import type { LoadedApp, ModelSource } from "./source.js";
 import { MAX_ANSWER, captured, count, oneLine } from "./text.js";
@@ -16,7 +16,7 @@ export interface ListExchangesArgs {
   offset?: number;
 }
 
-/** Where each exchange belongs. One that opens a WebSocket can belong to several Interactions. */
+/** Where each exchange belongs. One that opens a WebSocket, or sends a GraphQL batch, can belong to several Interactions. */
 async function readingsOf(graph: Graph, exchanges: ReadonlyMap<string, Exchange>): Promise<{ graph: Graph; of: Map<string, Reading[]> }> {
   // As in map_traffic: what a scan or a person recorded is where its Observation says, and nowhere else.
   const captures = [...exchanges.values()].filter((e) => /^wasms import (har|burp)$/.test(e.source ?? "") && URL.canParse(e.entry.request.url));
@@ -29,12 +29,17 @@ async function readingsOf(graph: Graph, exchanges: ReadonlyMap<string, Exchange>
   }
   // Somebody may have corrected an Observation. That holds for the exchanges like the ones it links, too.
   const key = (hash: string, at: Reading) => JSON.stringify([at, exchanges.get(hash)?.entry.response?.status]);
+  // A batch is in an Observation of each Interaction whose operation it calls, and each says something about that one only.
+  const placed = [...plan.placed].map(([k, at]) => ({ hash: hashOfKey(k), at, batch: k !== hashOfKey(k) }));
+  const linked = new Map(placed.map((p) => [p, (of.get(p.hash) ?? []).filter((r) => !p.batch || r.interaction === p.at.interaction)]));
   const corrected = new Map<string, Map<string, Reading>>();
-  for (const [hash, at] of plan.placed) for (const r of of.get(hash) ?? []) (corrected.get(key(hash, at)) ?? corrected.set(key(hash, at), new Map()).get(key(hash, at))!).set(JSON.stringify(r), r);
-  for (const [hash, at] of plan.placed) {
-    if (of.has(hash)) continue;
+  for (const [{ hash, at }, readings] of linked) for (const r of readings) (corrected.get(key(hash, at)) ?? corrected.set(key(hash, at), new Map()).get(key(hash, at))!).set(JSON.stringify(r), r);
+  for (const [{ hash, at }, readings] of linked) {
+    if (readings.length) continue;
     const said = [...(corrected.get(key(hash, at))?.values() ?? [])];
-    of.set(hash, [said.length === 1 ? said[0]! : at]);
+    const now = of.get(hash) ?? of.set(hash, []).get(hash)!;
+    const reading = said.length === 1 ? said[0]! : at;
+    if (!now.some((r) => JSON.stringify(r) === JSON.stringify(reading))) now.push(reading);
   }
   return { graph: new Graph(merged(graph.all(), plan)), of };
 }
@@ -46,7 +51,7 @@ function sentValues(interaction: Interaction | undefined, { entry }: Exchange): 
   if (!interaction || !entry.request.postData) return "";
   const rep = interaction.representation as { parameters?: Array<{ name: string; in?: string }>; headers?: Array<{ name: string }> };
   const elsewhere = new Set([...(rep.parameters ?? []).filter((p) => IN_THE_URL_OR_HEADERS.has(p.in ?? "")), ...(rep.headers ?? [])].map((p) => p.name));
-  const inputs = readInputs(interaction, capturedRequest(entry), new URL(entry.request.url).pathname).filter((i) => !elsewhere.has(i.parameter ?? ""));
+  const inputs = readInputs(interaction, capturedRequest(entriesOf(interaction, entry)[0] ?? entry), new URL(entry.request.url).pathname).filter((i) => !elsewhere.has(i.parameter ?? ""));
   return oneLine(inputs.map((i) => `${i.parameter}=${oneLine(JSON.stringify(i.literal), 80)}`).join(", "), 300);
 }
 

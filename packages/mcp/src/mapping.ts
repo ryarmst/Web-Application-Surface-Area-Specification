@@ -1,7 +1,7 @@
 // ingest_capture and map_traffic (notes/l3-design.md; ADR 0031): a model decides what captured requests mean, and code
 // applies each decision to every stored exchange and checks the result.
 import { Graph, classifyResult, criteriaMatch, graphqlError, isSoapFault, lintGraph, nameOf, scopeFromExchange, typeOfId, type Exchange, type HarEntry, type Interaction, type Interface, type LintFinding, type WasmsDocument } from "@wasms/core";
-import { ImportError, describeCredential, planDecisions, type Decision, type ImportReport, type MappingPlan, type Reading } from "@wasms/import";
+import { ImportError, describeCredential, hashOfKey, keysOf, planDecisions, type Decision, type ImportReport, type MappingPlan, type Reading } from "@wasms/import";
 import { describeMapping } from "@wasms/materialize";
 import { MODEL_NAMED_STATE, StoreError, type ApplyOptions, type ApplyResult, type HeldFact } from "@wasms/store";
 import { readFrom } from "./captures.js";
@@ -20,14 +20,14 @@ function openPoints(graph: Graph, exchanges: Iterable<Exchange>, placed: Readonl
   if (report.sessions.length > 20) out.push(`${report.sessions.length - 20} more sessions belong to no State.`);
   for (const c of report.credentials.slice(0, 10)) out.push(`${describeCredential({ ...c, name: oneLine(c.name, 80) }, short(c.exchange))} If each user has a value of their own, it carries the session: Decide with session. Leave it when it names the client application.`);
   const unclear = new Map<string, string[]>();
-  for (const e of exchanges) {
-    const at = placed.get(e.hash);
-    if (at?.disposition !== "error" || !(graphqlError(e.entry) || isSoapFault(e.entry))) continue;
+  for (const [hash, { key, entry }] of [...exchanges].flatMap((e) => keysOf(e).map((k) => [e.hash, k] as const))) {
+    const at = placed.get(key);
+    if (at?.disposition !== "error" || !(graphqlError(entry) || isSoapFault(entry))) continue;
     // A Fault comes with status 500, whatever it means. Somebody may have decided that it is an error.
     const interaction = graph.get(at.interaction) as Interaction | undefined;
-    if (!interaction || classifyResult(graph, interaction, e.entry).when) continue;
+    if (!interaction || classifyResult(graph, interaction, entry).when) continue;
     const known = (graph.get(interaction.interfaceRef) as Interface | undefined)?.defaultSignatures?.error;
-    if (!known || criteriaMatch(known, scopeFromExchange(e.entry)) !== true) (unclear.get(at.interaction) ?? unclear.set(at.interaction, []).get(at.interaction)!).push(e.hash);
+    if (!known || criteriaMatch(known, scopeFromExchange(entry)) !== true) (unclear.get(at.interaction) ?? unclear.set(at.interaction, []).get(at.interaction)!).push(hash);
   }
   for (const [id, hashes] of [...unclear].slice(0, 20)) out.push(`${label(graph, id)}: ${count(hashes.length, "answer")} with an error that no known code explains, such as ${short(hashes[0]!)}, read as error. If it means denied or invalid, decide with disposition.`);
   const asked = questions(graph);
@@ -43,7 +43,8 @@ function questions(graph: Graph): Array<{ id: string; note: string }> {
 /** The requests by the Interaction they belong to, the most frequent first. */
 function groups(graph: Graph, exchanges: ReadonlyMap<string, Exchange>, placed: ReadonlyMap<string, Reading>, max: number): string[] {
   const by = new Map<string, Array<{ hash: string; result: string }>>();
-  for (const [hash, at] of placed) {
+  for (const [key, at] of placed) {
+    const hash = hashOfKey(key);
     const status = exchanges.get(hash)?.entry.response?.status;
     (by.get(at.interaction) ?? by.set(at.interaction, []).get(at.interaction)!).push({ hash, result: `${at.disposition} ${status ?? "no response"}` });
   }
@@ -80,7 +81,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
   } else out.push(`Drafted as ${changeset.id}. Created: ${tally(report.created) || "nothing"}. Updated: ${tally(report.updated) || "nothing"}.`);
   const app = await source.load(args.app);
   if (!app) return out.join("\n");
-  const stored = await readExchanges(source, args.app, [...placed.keys()]);
+  const stored = await readExchanges(source, args.app, [...new Set([...placed.keys()].map(hashOfKey))]);
   if (placed.size) out.push("Exchanges by Interaction, with samples for get_evidence (list_exchanges has them all):", ...groups(app.graph, stored, placed, 60));
   const open = openPoints(app.graph, stored.values(), placed, report);
   if (open.length) out.push("Open points:", ...open.map((o) => `- ${o}`));
