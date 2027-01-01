@@ -58,7 +58,7 @@ const edited = async (name: string, change: (graph: Graph) => void): Promise<Loa
 describe("the server", () => {
   it("offers read-only tools, each described", async () => {
     const { tools } = await shared.client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["list_apps", "overview", "find", "get", "matrix", "data_flow", "render_request", "get_evidence", "check", "describe_type"]);
+    expect(tools.map((t) => t.name)).toEqual(["list_apps", "overview", "find", "get", "matrix", "data_flow", "render_request", "get_evidence", "list_exchanges", "check", "describe_type"]);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(true);
       expect(t.description, t.name).toBeTruthy();

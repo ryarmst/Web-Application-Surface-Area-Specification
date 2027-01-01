@@ -48,6 +48,7 @@ Changes made elsewhere, such as in `wasms serve`, show in the next answer. Chang
 | `data_flow` | Where a Shape or Entity is sent, returned and changed, including inside other Shapes and as a session value |
 | `render_request` | A sample request for an Interaction as a State, raw or as curl, with what to fill in, where each value comes from, and how the State signs in. Covers `rest`, `document`, `graphql` and `soap`. |
 | `get_evidence` | A recorded request and response |
+| `list_exchanges` | Every stored exchange with its full hash, result, State, Interaction and the values it sent, by any of these or by a text in it |
 | `check` | Lint and analysis results, evidence that contradicts the model, and captured requests that the model does not explain, most serious first and counted by rule. `rule` keeps one rule. Above 1,000 exchanges it says so and compares evidence only when asked about one Interaction. |
 | `describe_type` | The JSON Schema with the members it inherits, registered terms and an example for a type. When changes are allowed, also a change that creates one. |
 | `propose_changes` | Creates, edits or deletes objects (see [Changing a model](#changing-a-model)) |
@@ -107,7 +108,7 @@ In the example above, "Get order" is verified in the Acme Store example, so the 
 
 ## Mapping traffic
 
-1. **`ingest_capture`** imports a file from the `--captures` folder, and creates the application when there is none of that name. It answers with the Interactions it drafted, samples for `get_evidence`, open points such as a session that belongs to no State, and the [mapping checks](../../docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007).
+1. **`ingest_capture`** imports a file from the `--captures` folder, and creates the application when there is none of that name. It answers with the Interactions it drafted, samples for `get_evidence`, open points such as a session that belongs to no State or a header that looks like an API key, and the [mapping checks](../../docs/lint-rules.md#mapping-checks-wasms-m002--wasms-m007).
 2. **`map_traffic`** settles the open points. Each decision applies to every stored exchange and to later imports. Without decisions it checks again, and `dryRun` writes nothing.
 
 | Decision | Example |

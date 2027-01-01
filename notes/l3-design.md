@@ -175,7 +175,7 @@ One branch and pull request each:
 
 The first adds the `graphql` package to `@wasms/core`, to parse operations properly. The code that reads requests is there, because the importer and the checks both need it. The checks are in `@wasms/materialize`, beside the renderer that check 4 uses, and their rules are `WASMS-M002` to `WASMS-M007`.
 
-Building step 1 showed two limits that the design did not list: users who sign in with WS-Security in a SOAP header are not told apart, and two requests with one GraphQL operation name but different fields share one document (a warning).
+Building step 1 showed two limits that the design did not list: users who sign in with WS-Security in a SOAP header were not told apart (fixed after the trial), and two requests with one GraphQL operation name but different fields share one document (a warning).
 
 Building step 2 changed these details:
 

@@ -81,7 +81,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
   const app = await source.load(args.app);
   if (!app) return out.join("\n");
   const stored = await readExchanges(source, args.app, [...placed.keys()]);
-  if (placed.size) out.push("Exchanges by Interaction, with samples for get_evidence:", ...groups(app.graph, stored, placed, 60));
+  if (placed.size) out.push("Exchanges by Interaction, with samples for get_evidence (list_exchanges has them all):", ...groups(app.graph, stored, placed, 60));
   const open = openPoints(app.graph, stored.values(), placed, report);
   if (open.length) out.push("Open points:", ...open.map((o) => `- ${o}`));
   if (report.notes.length) out.push("Notes:", ...report.notes.slice(0, 15).map((n) => `- ${oneLine(n, 400)}`));
@@ -89,7 +89,7 @@ export async function ingestCapture(source: ModelSource, args: { app: string; fi
   return capped(out.join("\n"), "");
 }
 
-async function readExchanges(source: ModelSource, slug: string, hashes: string[]): Promise<Map<string, Exchange>> {
+export async function readExchanges(source: ModelSource, slug: string, hashes: string[]): Promise<Map<string, Exchange>> {
   const out = new Map<string, Exchange>();
   for (let i = 0; i < hashes.length; i += 64) for (const e of await Promise.all(hashes.slice(i, i + 64).map((h) => source.exchange(slug, h)))) if (e) out.set(e.hash, e);
   return out;
@@ -98,7 +98,7 @@ async function readExchanges(source: ModelSource, slug: string, hashes: string[]
 /** What a client sends: as Decision, but `on` can also be a name. */
 export type DecisionRequest = Decision;
 
-const merged = (documents: WasmsDocument[], plan: MappingPlan): WasmsDocument[] => {
+export const merged = (documents: WasmsDocument[], plan: Pick<MappingPlan, "documents" | "deleted">): WasmsDocument[] => {
   const changed = new Set([...plan.documents.map((d) => d.id), ...plan.deleted]);
   return [...documents.filter((d) => !changed.has(d.id)), ...plan.documents];
 };
