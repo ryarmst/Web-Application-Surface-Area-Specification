@@ -246,6 +246,16 @@ function emptiesScope(graph: Graph, id: string, gone: Set<string>): boolean {
   return !rules.some((r) => hasSelector({ ...r, targetScopeRefs: left(r.targetScopeRefs), interfaceRefs: left(r.interfaceRefs), interactionRefs: left(r.interactionRefs) } as ScopeRule));
 }
 
+/**
+ * Whether a delete would take the last target of a Finding. A Finding needs one,
+ * so the reference is left pointing at nothing, for the user to change or to
+ * delete the Finding.
+ */
+function emptiesTargets(graph: Graph, id: string, gone: Set<string>): boolean {
+  const finding = graph.findings.find((f) => f.id === id);
+  return !!finding && !(finding.targetRefs ?? []).some((t) => !gone.has(t));
+}
+
 export function planDelete(graph: Graph, ids: string[], options: { cascade?: boolean; dependents?: boolean } = {}): DeletePlan {
   const cascade = options.cascade ?? true;
   const gone = new Set(ids);
@@ -272,7 +282,13 @@ export function planDelete(graph: Graph, ids: string[], options: { cascade?: boo
   const isGone = (r: Reference) => gone.has(r.from) || gone.has(r.owner);
   const refs: Reference[] = [];
   for (const id of gone) for (const r of graph.edgesOf(id).incoming) if (r.kind !== "derived" && !isGone(r) && !(r.kind === "containment" && r.from !== r.owner)) refs.push(r);
-  const canClean = (r: Reference) => cleanable(r) && !(pointerSegments(r.path)[0] === "inScope" && emptiesScope(graph, r.owner, gone));
+  const canClean = (r: Reference) => {
+    if (!cleanable(r)) return false;
+    const top = pointerSegments(r.path)[0];
+    if (top === "inScope") return !emptiesScope(graph, r.owner, gone);
+    if (top === "targetRefs") return !emptiesTargets(graph, r.owner, gone);
+    return true;
+  };
   return { ids, contained, dependents, cleanable: refs.filter(canClean), broken: refs.filter((r) => !canClean(r)) };
 }
 

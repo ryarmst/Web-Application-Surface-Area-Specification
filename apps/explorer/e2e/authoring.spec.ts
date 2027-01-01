@@ -274,6 +274,42 @@ test.describe("authoring", () => {
     await expect(page.getByRole("row", { name: /Customer A/ }).first()).toBeVisible();
   });
 
+  test("an Interface can have a custom protocol, typed as x- and a name", async ({ page }) => {
+    const errors = watchErrors(page);
+    await editableCopy(page, "surface", "?type=targetScope");
+    await page.locator(".grid-body [role=row]").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Add Interface…" }).click();
+    const create = page.getByRole("dialog", { name: "New Interface" });
+    await create.getByLabel("Name").fill("Order stream");
+    await expect(create.getByLabel("Protocol")).toHaveValue("rest");
+    await expect(create.getByLabel("Custom name")).toHaveCount(0);
+    await create.getByLabel("Protocol").selectOption({ label: "Custom (x-…)" });
+    await expect(create.getByRole("button", { name: "Create" })).toBeDisabled();
+    await create.getByLabel("Custom name").fill("x-gRPC");
+    await expect(create.getByRole("button", { name: "Create" })).toBeDisabled();
+    await create.getByLabel("Custom name").fill("x-grpc");
+    await create.getByRole("button", { name: "Create" }).click();
+    await expect(create).toHaveCount(0);
+
+    // The form shows the custom name, and takes another only when it is well-formed.
+    await expect(pane(page, "inspector").getByRole("heading", { name: "Order stream" })).toBeVisible();
+    await pane(page, "inspector").getByRole("link", { name: "Open the expanded view" }).click();
+    const form = page.getByRole("region", { name: "Object", exact: true });
+    const custom = form.getByLabel("Custom name");
+    await expect(custom).toHaveValue("x-grpc");
+    await custom.fill("grpc");
+    await custom.press("Enter");
+    await expect(custom).toHaveValue("x-grpc");
+    await custom.fill("x-grpc-web");
+    await custom.press("Enter");
+    await page.keyboard.press("Control+z");
+    await expect(custom).toHaveValue("x-grpc");
+    await form.getByLabel("Protocol").selectOption("graphql");
+    await expect(custom).toHaveCount(0);
+    await expect(form.getByLabel("Protocol")).toHaveValue("graphql");
+    expect(errors).toEqual([]);
+  });
+
   test("a detached Inspector shows unsaved edits made in the main window", async ({ page, context }) => {
     await editableCopy(page, "surface", `?sel=${GET_ORDER}`);
     const [popup] = await Promise.all([

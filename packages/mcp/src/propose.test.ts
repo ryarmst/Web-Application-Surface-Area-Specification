@@ -75,6 +75,16 @@ describe("propose_changes", () => {
     expect(await latest("empty")).toMatchObject({ source: "llm", tool: "wasms mcp", message: "Test", status: "applied" });
   });
 
+  it("writes an Interface and Interactions of a custom protocol, and reports a signature that names no member", async () => {
+    const { propose } = await connect();
+    const iface: ChangeRequest = { action: "create", type: "interface", id: "new:rpc", document: { name: "Orders RPC", targetScopeRef: "tgt_01M8QEDC010000000000000001", protocol: "x-grpc" } };
+    const call = (method: string, signature: string[]): ChangeRequest => ({ action: "create", type: "interaction", document: { interfaceRef: "new:rpc", name: method, protocol: "x-grpc", safety: "safe", representation: { service: "shop.Orders", method, signature } } });
+    const bad = await propose([iface, call("Get", ["service", "rpc"])]);
+    expect(bad.text).toContain("WASMS-L021");
+    const r = await propose([iface, call("Get", ["service", "method"]), call("List", ["service", "method"])]);
+    expect(r.text).toMatch(/^Applied as chg_/);
+  });
+
   it("adds an Observation to a verified Interaction at once, and leaves the rest of it alone", async () => {
     const { propose } = await connect();
     const before = await doc<Interaction>(GET_ORDER);
@@ -168,6 +178,28 @@ describe("propose_changes", () => {
     expect(after.extensions).toEqual({ "x-note": { by: "llm" } });
     expect(after.observations![0]!.description).toBe("Seen once.");
     expect(after.observations!.some((o) => o.id === second!.id)).toBe(false);
+  });
+
+  it("gives a rule of intended access that it adds provenance of its own, and a person's rule waits (ADR 0034, amendment)", async () => {
+    const PROFILE = "int_01M8QEDC0T000000000000000T";
+    await unverify(PROFILE);
+    const mine = { who: { authenticated: true }, access: "allowed", provenance: { origin: "manual", verified: false, confidence: 1, source: "wasms-explorer" } };
+    await store.apply("simple-spa", { put: [{ ...(await doc(PROFILE)), intendedAccess: [mine] } as unknown as WasmsDocument] }, { source: "import" });
+    const { propose } = await connect();
+    const llm = { origin: "inferred", verified: false, confidence: 0.5, source: "llm" };
+    const documented = { origin: "documented", verified: false, confidence: 0.8, source: "docs/api.md" };
+    // Added beside it: applied, and marked as the model's unless it says where it is from.
+    const r = await propose([{ action: "edit", id: PROFILE, set: [{ path: "/intendedAccess/-", value: { who: { anyone: true }, access: "denied" } }, { path: "/intendedAccess/-", value: { who: { roleRef: "rol_01M8QEDC070000000000000007" }, access: "allowed", basis: "stated", provenance: documented } }] }]);
+    expect(r.text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess).toEqual([mine, { who: { anyone: true }, access: "denied", provenance: llm }, { who: { roleRef: "rol_01M8QEDC070000000000000007" }, access: "allowed", basis: "stated", provenance: documented }]);
+    expect(lintGraph(new Graph((await store.listDocuments("simple-spa")).map((d) => d.document))).filter((f) => f.rule === "WASMS-L103" && f.id === PROFILE).map((f) => f.path)).toEqual(["/intendedAccess/1/provenance"]);
+    // Its own rule changes at once. The person's rule does not.
+    expect((await propose([{ action: "edit", id: PROFILE, set: [{ path: "/intendedAccess/1/access", value: "allowed" }] }])).text).toMatch(/^Applied/);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess![1]).toEqual({ who: { anyone: true }, access: "allowed", provenance: llm });
+    const held = await propose([{ action: "edit", id: PROFILE, remove: ["/intendedAccess/0"] }]);
+    expect(held.text).toMatch(/wait/i);
+    expect((await doc<Interaction>(PROFILE)).intendedAccess).toHaveLength(3);
+    expect((await latest()).status).toBe("pending");
   });
 
   it("takes the README's example, whose edit has to wait", async () => {

@@ -28,6 +28,9 @@
     ],
     "operationId": "login"
   },
+  "operation": {
+    "action": "authenticate"
+  },
   "safety": "state-changing",
   "group": "Authentication",
   "observations": [

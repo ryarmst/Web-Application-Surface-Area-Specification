@@ -1,0 +1,80 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/core/interaction.json",
+  "id": "int_01M8T0T3100000000000000010",
+  "interfaceRef": "ifc_01M8T0T30Z000000000000000Z",
+  "name": "Book added webhook",
+  "description": "After a book is added, Bookshelf posts the event to the receiver, signed with a shared secret.",
+  "protocol": "rest",
+  "representation": {
+    "method": "POST",
+    "path": "/books",
+    "requestContentType": "application/json",
+    "parameters": [
+      {
+        "name": "X-Bookshelf-Signature",
+        "in": "header",
+        "presence": "required",
+        "shape": {
+          "kind": "string",
+          "pattern": "^sha256=[0-9a-f]{64}$"
+        },
+        "description": "HMAC-SHA256 of the body with the receiver's secret."
+      },
+      {
+        "name": "event",
+        "in": "body",
+        "bodyPath": "/event",
+        "presence": "required",
+        "shape": {
+          "kind": "enum",
+          "values": [
+            {
+              "value": "book.added"
+            }
+          ]
+        }
+      },
+      {
+        "name": "bookId",
+        "in": "body",
+        "bodyPath": "/bookId",
+        "presence": "required",
+        "shapeRef": "shp_01M8T0T30C000000000000000C",
+        "entityRef": "ent_01M8T0T30B000000000000000B"
+      }
+    ]
+  },
+  "direction": "outbound",
+  "triggeredBy": [
+    "int_01M8T0T30G000000000000000G"
+  ],
+  "operation": {
+    "action": "side-effect",
+    "entityRef": "ent_01M8T0T30B000000000000000B"
+  },
+  "group": "Webhooks",
+  "observations": [
+    {
+      "id": "obs_01M8T0T3110000000000000011",
+      "name": "Delivered after a Librarian adds a book",
+      "description": "Seen on a test listener. The State is the one whose request caused the delivery.",
+      "stateRef": "st_01M8T0T30A000000000000000A",
+      "inputs": [
+        {
+          "parameter": "event",
+          "literal": "book.added"
+        }
+      ],
+      "response": {
+        "status": 204
+      },
+      "disposition": "allowed"
+    }
+  ],
+  "provenance": {
+    "origin": "manual",
+    "verified": true,
+    "confidence": 1,
+    "source": "example-author"
+  }
+}

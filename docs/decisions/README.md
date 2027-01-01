@@ -35,3 +35,10 @@ Accepted architecture decisions. Each record names the review findings it resolv
 | [0029](0029-technologies.md) | Technology is an object |
 | [0030](0030-review-rule.md) | Which language-model writes wait for review |
 | [0031](0031-mapping-decisions.md) | Mapping decisions live in the model, and review status is separate from `verified` |
+| [0032](0032-protocol-registry.md) | Protocols are entries of a registry, and a custom protocol names its signature |
+| [0033](0033-parameter-defaults.md) | A parameter can carry a default value |
+| [0034](0034-intended-access.md) | Intended access is part of the model |
+| [0035](0035-operations.md) | An Interaction says what it does |
+| [0036](0036-transport-style-direction.md) | Transport, style and direction |
+| [0037](0037-open-lists.md) | Which closed lists are opened |
+| [0038](0038-addresses-and-scope-rules.md) | The model describes the application at a reference address |

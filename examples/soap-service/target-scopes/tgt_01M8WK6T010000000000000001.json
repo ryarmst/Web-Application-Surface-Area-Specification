@@ -2,7 +2,7 @@
   "$schema": "https://wasms.dev/schemas/0.6/core/target-scope.json",
   "id": "tgt_01M8WK6T010000000000000001",
   "applicationRef": "app_01M8WK6T0D000000000000000D",
-  "name": "Billing host",
+  "name": "Billing service",
   "description": "Reachable from the corporate network only.",
   "urlRegex": "^https://billing\\.acme-corp\\.test/ws/",
   "baseUrl": "https://billing.acme-corp.test",

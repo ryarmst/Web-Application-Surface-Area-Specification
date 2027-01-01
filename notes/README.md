@@ -21,6 +21,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
+| Review fixes: a Finding's last target, the `wasms` command on first install, custom protocols in the docs, `wasms init` and the agent quick start, the protocol registry (ADR 0032), and the model changes towards 1.0 (ADRs 0033 to 0038, [roadmap](../docs/roadmap-1.0.md)) ([PR 22](https://github.com/ryarmst/Web-Application-Surface-Area-Specification/pull/22)) | `claude/wonderful-cori-swho0c` | Claude | In review |
 | The [review board](l3-design.md#review-by-a-person) in the explorer (M6 L3, step 4) | `claude/review-board` | Claude | In review |
 
 ## Files
@@ -42,4 +43,4 @@ Add a row before starting a piece of work, and remove it once the work is merged
 - **Reviews by other models** (Gemini) are written to `gemini/` at the repository root, which `.git/info/exclude` keeps out of git. Assess each finding on its merits. Record what was adopted or declined in the plan or the commit message.
 - **Record finished work** in [worklog.md](worklog.md) in one or two lines. The details belong in the commit message.
 - **Move finished plans to [archive/](archive/)** and point any links at the new path.
-- **Related repositories:** `~/projects/http-engine` (the scanning engine) and [The-Orchestrator](https://github.com/ryarmst/The-Orchestrator) (the orchestrator, with its [issues board](https://github.com/ryarmst/The-Orchestrator/issues)). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).
+- **Related repositories:** [http-scan-engine](https://github.com/ryarmst/http-scan-engine) (the scanning engine, `http-engine` in older notes) and [The-Orchestrator](https://github.com/ryarmst/The-Orchestrator) (the orchestrator, with its [issues board](https://github.com/ryarmst/The-Orchestrator/issues), where the issues of every repository are kept, WASMS included). WASMS does not depend on either ([ADR 0019](../docs/decisions/0019-testing-boundary.md)).

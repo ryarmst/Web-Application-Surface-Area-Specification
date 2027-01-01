@@ -1,17 +1,18 @@
-import { hasSelector, parametersOf, typeOfId, type Criterion, type Graph, type Interaction, type ObjectType, type SchemaError, type ScopeRule } from "@wasms/core";
+import { hasSelector, isOutbound, parametersOf, protocolInfo, typeOfId, type Criterion, type Graph, type Interaction, type ObjectType, type SchemaError, type ScopeRule } from "@wasms/core";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ObjectLink } from "../components/objects";
 import { objectOf } from "../model/describe";
-import { DISPOSITIONS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, SAFETY, evidenceRefs } from "../model/vocab";
-import { FINDING_STATUS, newObservation, setFindingKind, type Doc } from "../model/edit";
+import { DISPOSITIONS, EFFECTS, FINDING_TARGETS, groupsOf, METHODS, NAVIGABLE, PRESENCE, SAFETY, evidenceRefs } from "../model/vocab";
+import { FINDING_STATUS, manualProvenance, newObservation, setFindingKind, type Doc } from "../model/edit";
 import { useExplorer } from "../store/explorer";
 import { openRecordTechnology } from "../dialogs/lazy";
 import { CriterionEditor } from "./CriterionEditor";
 import { RefListPicker, RefPicker } from "./RefPicker";
 import { InlineShape, ShapeEditor } from "./ShapeEditor";
-import { CheckField, editWith, Row, SelectField, setField, TagsField, TextField, useSchemaErrors } from "./fields";
-import { JsonText, ProvenanceEditor, ValueSourceEditor, VocabCombobox, sourceKind } from "./values";
+import { completeRule, patchOf, whoOf } from "./patch";
+import { CheckField, editWith, OpenSelectField, ProtocolField, Row, SelectField, setField, TagsField, TextField, useSchemaErrors } from "./fields";
+import { DEFAULT_SOURCES, JsonText, ProvenanceEditor, ValueSourceEditor, VocabCombobox, sourceKind } from "./values";
 
 const IN = ["path", "query", "header", "cookie", "body"];
 const INPUT_LOCATIONS = ["path", "query", "header", "cookie", "body", "variable"];
@@ -69,13 +70,6 @@ const move = <T,>(items: T[], from: number, to: number) => {
   const next = [...items];
   const [x] = next.splice(from, 1);
   next.splice(to, 0, x!);
-  return next;
-};
-
-const patchOf = (obj: Doc, key: string, value: unknown): Doc => {
-  const next = { ...obj };
-  if (value === undefined || value === "" || (Array.isArray(value) && !value.length)) delete next[key];
-  else next[key] = value;
   return next;
 };
 
@@ -201,9 +195,14 @@ function InteractionForm({ id, obj, set, errorsAt }: FormProps & { id: string })
   const params = (rep.parameters as Doc[] | undefined) ?? [];
   const observations = (obj.observations as Doc[] | undefined) ?? [];
   const graph = useExplorer((s) => s.app?.graph)!;
+  const operation = (obj.operation as Doc | undefined) ?? {};
+  const outbound = obj.direction === "outbound";
+  const triggeredBy = (obj.triggeredBy as string[] | undefined) ?? [];
+  // Only a request to the application can cause one that the application sends (WASMS-L023).
+  const notCauses = [id, ...graph.interactions.filter(isOutbound).map((i) => i.id)];
   return (
     <>
-      <Section title="Operation">
+      <Section title="Request">
         <dl className="fields form">
           <Row label="Interface" errors={errorsAt?.("/interfaceRef")}>
             <RefPicker label="Interface" types={["interface"]} required value={obj.interfaceRef as string} onChange={(v) => v && set(["interfaceRef"], v, "Move to Interface")} />
@@ -231,6 +230,14 @@ function InteractionForm({ id, obj, set, errorsAt }: FormProps & { id: string })
               <JsonText label="Representation" multiline value={obj.representation} onCommit={(v) => v && set(["representation"], v)} />
             </Row>
           )}
+          <Row label="Direction" errors={errorsAt?.("/direction")} hint={outbound ? "The application sends this request. No tool sends it." : undefined}>
+            <SelectField label="Direction" value={(obj.direction as string | undefined) ?? "inbound"} options={["inbound", "outbound"]} onChange={(v) => set(["direction"], v === "outbound" ? v : undefined, "Set direction")} />
+          </Row>
+          {(outbound || triggeredBy.length > 0) && (
+            <Row label="Triggered by" errors={errorsAt?.("/triggeredBy")} hint="The inbound Interactions that cause it.">
+              <RefListPicker label="Triggered by" types={["interaction"]} exclude={notCauses} value={triggeredBy} onChange={(v) => set(["triggeredBy"], v, "Edit what triggers it")} />
+            </Row>
+          )}
           <Row label="Safety">
             <SelectField label="Safety" value={obj.safety as string | undefined} empty="not set" options={SAFETY} onChange={(v) => set(["safety"], v, "Set safety")} />
           </Row>
@@ -238,6 +245,26 @@ function InteractionForm({ id, obj, set, errorsAt }: FormProps & { id: string })
             <CheckField label="Do not fuzz" checked={obj.doNotFuzz === true} onChange={(v) => set(["doNotFuzz"], v || undefined, v ? "Exclude from fuzzing" : "Allow fuzzing")} />
           </Row>
         </dl>
+      </Section>
+      <Section title="Operation">
+        <dl className="fields form">
+          <Row label="Action" errors={errorsAt?.("/operation")} hint="What it does, as you state it. Observations record what happened.">
+            <SelectField label="Action" value={operation.action as string | undefined} empty="not set" options={EFFECTS} onChange={(v) => (v ? set(["operation", "action"], v, "Set action") : set(["operation"], undefined, "Remove operation"))} />
+          </Row>
+          {!!operation.action && (
+            <>
+              <Row label="Entity">
+                <RefPicker label="Operation Entity" types={["entity"]} value={operation.entityRef as string | undefined} onChange={(v) => set(["operation", "entityRef"], v, "Set operation Entity")} />
+              </Row>
+              <Row label="Scope">
+                <SelectField label="Scope" value={operation.scope as string | undefined} empty="not set" options={["instance", "collection"]} onChange={(v) => set(["operation", "scope"], v, "Set operation scope")} />
+              </Row>
+            </>
+          )}
+        </dl>
+      </Section>
+      <Section title={`Intended access (${((obj.intendedAccess as Doc[] | undefined) ?? []).length})`}>
+        <IntendedAccessRules rules={(obj.intendedAccess as Doc[] | undefined) ?? []} errors={errorsAt?.("/intendedAccess") ?? []} onChange={(next) => set(["intendedAccess"], next, "Edit intended access")} />
       </Section>
       {http && (
         <Section title={`Parameters (${params.length})`}>
@@ -254,6 +281,72 @@ function InteractionForm({ id, obj, set, errorsAt }: FormProps & { id: string })
           render={(o) => <ObservationSummary graph={graph} obs={o} />}
         />
       </Section>
+    </>
+  );
+}
+
+const WHO = [
+  { value: "role", label: "Role" },
+  { value: "anyone", label: "Anyone" },
+  { value: "authenticated", label: "Signed in" },
+];
+
+/** Who wrote a rule, when it says so: "Written by: inferred · llm · unverified". A change to the rule makes it the person's, and anything else is edited as JSON. */
+const ruleProvenance = (p: Doc) => `Written by: ${[p.origin, p.source, p.verified === true ? "verified" : "unverified"].filter(Boolean).join(" · ")}`;
+
+/** Who should be able to use an Interaction (ADR 0034). A rule that names no Role yet stays here, out of the model. */
+function IntendedAccessRules({ rules, onChange, errors }: { rules: Doc[]; onChange(next: Doc[]): void; errors: SchemaError[] }) {
+  const list = useDrafts(rules, completeRule, onChange);
+  return (
+    <>
+      <p className="muted">What each Role should get. The matrix marks an Observation that says otherwise. A State that no rule covers has no stated intention.</p>
+      <ListEditor
+        items={list.items}
+        addLabel="Rule"
+        add={(): Doc => ({ who: { anyone: true }, access: "denied", provenance: manualProvenance() })}
+        onChange={list.change}
+        render={(rule, i, update) => {
+          const who = whoOf(rule);
+          // Who changes what a rule says has written it. A note only explains it.
+          const say = (next: Doc) => update({ ...next, provenance: manualProvenance() });
+          const n = `Rule ${i + 1}`;
+          return (
+            <div className="access-rule">
+              <div className="shape-line">
+                <SelectField label={`${n} who`} value={who.kind} options={WHO} onChange={(v) => v && v !== who.kind && say({ ...rule, who: v === "role" ? {} : { [v]: true } })} />
+                {who.kind === "role" && <RefPicker label={`${n} Role`} types={["role"]} required value={who.roleRef} onChange={(v) => v && say({ ...rule, who: { roleRef: v } })} />}
+                <SelectField label={`${n} access`} value={rule.access as string | undefined} options={["allowed", "denied"]} onChange={(v) => v && say(patchOf(rule, "access", v))} />
+                {(rule.access === "allowed" || rule.objects !== undefined) && (
+                  <SelectField
+                    label={`${n} objects`}
+                    value={rule.objects as string | undefined}
+                    empty="objects: any (default)"
+                    options={[
+                      { value: "own", label: "own objects only" },
+                      { value: "any", label: "any object" },
+                    ]}
+                    onChange={(v) => say(patchOf(rule, "objects", v))}
+                  />
+                )}
+                <SelectField
+                  label={`${n} basis`}
+                  value={rule.basis as string | undefined}
+                  empty="basis: assumed (default)"
+                  options={[
+                    { value: "stated", label: "stated by the owner" },
+                    { value: "assumed", label: "assumed" },
+                  ]}
+                  onChange={(v) => say(patchOf(rule, "basis", v))}
+                />
+              </div>
+              <TextField label={`${n} note`} placeholder="Note, e.g. where it is stated" value={rule.note as string | undefined} onCommit={(v) => update(patchOf(rule, "note", v.trim()))} />
+              {!!rule.provenance && <small className="muted">{ruleProvenance(rule.provenance as Doc)}</small>}
+              {!completeRule(rule) && <span className="muted">Not saved until it names a Role.</span>}
+            </div>
+          );
+        }}
+      />
+      {errors.length > 0 && <span className="field-error">{errors.map((e) => `${e.path}: ${e.message}`).join("; ")}</span>}
     </>
   );
 }
@@ -278,7 +371,7 @@ export function ParameterList({ id, params, onChange, errorsAt }: { id: string; 
         <div className="parameter">
           <div className="shape-line">
             <TextField label={`Parameter ${i + 1} name`} mono value={String(p.name ?? "")} onCommit={(v) => update(patchOf(p, "name", v.trim()))} />
-            <SelectField label={`Parameter ${i + 1} location`} value={String(p.in ?? "query")} options={IN} onChange={(v) => update(patchOf(p, "in", v ?? "query"))} />
+            <OpenSelectField label={`Parameter ${i + 1} location`} value={String(p.in ?? "query")} options={IN} placeholder="x-trailer" onChange={(v) => update(patchOf(p, "in", v))} />
             <SelectField label={`Parameter ${i + 1} presence`} value={p.presence as string | undefined} empty="presence" options={PRESENCE} onChange={(v) => update(patchOf(p, "presence", v))} />
             {p.in === "body" && <TextField label={`Parameter ${i + 1} body path`} mono placeholder="/json/pointer" value={p.bodyPath as string | undefined} onCommit={(v) => update(patchOf(p, "bodyPath", v.trim()))} />}
           </div>
@@ -286,6 +379,16 @@ export function ParameterList({ id, params, onChange, errorsAt }: { id: string; 
           <span className="inline">
             <span className="muted">Entity</span> <RefPicker label={`Parameter ${i + 1} entity`} types={["entity"]} value={p.entityRef as string | undefined} onChange={(v) => update(patchOf(p, "entityRef", v))} />
           </span>
+          <div className="parameter-default">
+            <span className="muted" title="A value that makes a normal, working request. Used when no Observation gives one.">Default</span>
+            <ValueSourceEditor
+              label={`Parameter ${i + 1} default`}
+              holder={(p.default as Doc | undefined) ?? {}}
+              kinds={DEFAULT_SOURCES}
+              empty="no default"
+              onChange={(next) => update(patchOf(p, "default", Object.keys(next).length ? next : undefined))}
+            />
+          </div>
           {errorsAt && errorsAt(`/representation/parameters/${i}`).length > 0 && <span className="field-error">{errorsAt(`/representation/parameters/${i}`).map((e) => e.message).join("; ")}</span>}
         </div>
       )}
@@ -420,6 +523,9 @@ function InterfaceForm({ obj, set, errorsAt }: FormProps) {
   const defaults = (obj.defaultSignatures as Record<string, Criterion[]> | undefined) ?? {};
   const [adding, setAdding] = useState<string>();
   const unused = DISPOSITIONS.filter((d) => !(d in defaults));
+  // Offered where the protocol's registry entry lists more than one; a value already there is always shown.
+  const info = protocolInfo(String(obj.protocol));
+  const transports: readonly string[] = info?.transports ?? [];
   return (
     <>
       <Section title="Interface">
@@ -428,8 +534,13 @@ function InterfaceForm({ obj, set, errorsAt }: FormProps) {
             <RefPicker label="Target Scope" types={["targetScope"]} required value={obj.targetScopeRef as string} onChange={(v) => v && set(["targetScopeRef"], v)} />
           </Row>
           <Row label="Protocol" errors={errorsAt?.("/protocol")}>
-            <SelectField label="Protocol" value={obj.protocol as string} options={["rest", "document", "graphql", "soap", "websocket"]} onChange={(v) => v && set(["protocol"], v)} />
+            <ProtocolField value={obj.protocol as string} onChange={(v) => set(["protocol"], v)} />
           </Row>
+          {(transports.length > 1 || obj.transport !== undefined) && (
+            <Row label="Transport" errors={errorsAt?.("/transport")} hint="How its messages travel. A GraphQL operation can name its own.">
+              <SelectField label="Transport" value={obj.transport as string | undefined} empty={`default${info ? ` (${info.transport})` : ""}`} options={transports} onChange={(v) => set(["transport"], v, "Set transport")} />
+            </Row>
+          )}
           <Row label="Auth Schemes">
             <RefListPicker label="Auth Schemes" types={["authScheme"]} value={(obj.authSchemeRefs as string[] | undefined) ?? []} onChange={(v) => set(["authSchemeRefs"], v)} />
           </Row>

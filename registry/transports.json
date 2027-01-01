@@ -1,0 +1,15 @@
+{
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "transports",
+  "description": "How the messages of an Interface travel (Interface.transport, and `transport` and `transports` of an entry in registry/protocols.json). scripts/generate.mjs derives schemas/primitives/transport.json from this file. Other transports use an x- prefix.",
+  "entries": [
+    {
+      "term": "http",
+      "description": "One HTTP request and its response."
+    },
+    {
+      "term": "websocket",
+      "description": "Messages on a WebSocket connection, in either direction."
+    }
+  ]
+}

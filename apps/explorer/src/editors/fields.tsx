@@ -1,4 +1,4 @@
-import type { SchemaError } from "@wasms/core";
+import { CUSTOM_PROTOCOL, PROTOCOLS, type SchemaError } from "@wasms/core";
 import { X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Changeset } from "../model/edit";
@@ -176,6 +176,84 @@ export function SelectField({
         );
       })}
     </select>
+  );
+}
+
+const CUSTOM = "custom";
+
+/**
+ * The protocol of an Interface: a registered one (registry/protocols.json), or a custom
+ * name that starts with x-. `live` passes on every keystroke, for a dialog that checks the
+ * name itself. Otherwise a custom name is passed on at Enter or when the input loses focus,
+ * if it is well-formed, and the input goes back to the current name if it is not.
+ */
+export function ProtocolField({ value, onChange, live = false }: { value: string; onChange(value: string): void; live?: boolean }) {
+  const registered = (PROTOCOLS as readonly string[]).includes(value);
+  const [chosen, setChosen] = useState(false);
+  const name = registered ? "" : value;
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const commit = () => {
+    if (!CUSTOM_PROTOCOL.test(draft)) setDraft(name);
+    else if (draft !== name) onChange(draft);
+  };
+  return (
+    <>
+      <SelectField
+        label="Protocol"
+        value={chosen || !registered ? CUSTOM : value}
+        options={[...PROTOCOLS, { value: CUSTOM, label: "Custom (x-…)" }]}
+        onChange={(v) => {
+          setChosen(v === CUSTOM);
+          if (v === CUSTOM) live && onChange("x-");
+          else if (v) onChange(v);
+        }}
+      />
+      {(chosen || !registered) && (
+        <input
+          aria-label="Custom name"
+          className="mono"
+          placeholder="x-grpc"
+          value={live ? name : draft}
+          onChange={(e) => (live ? onChange(e.target.value.trim()) : setDraft(e.target.value.trim()))}
+          onBlur={live ? undefined : commit}
+          onKeyDown={(e) => !live && e.key === "Enter" && commit()}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * A choice from a list that ADR 0037 opened: a listed value, or a custom name that starts
+ * with x-. A custom name is passed on at Enter or when the input loses focus, if it is
+ * well-formed, and the input goes back to the current name if it is not.
+ */
+export function OpenSelectField({ label, value, options, onChange, placeholder = "x-…" }: { label: string; value: string; options: readonly string[]; onChange(value: string): void; placeholder?: string }) {
+  const listed = options.includes(value);
+  const [chosen, setChosen] = useState(false);
+  const name = listed ? "" : value;
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]);
+  const commit = () => {
+    if (!CUSTOM_PROTOCOL.test(draft)) setDraft(name);
+    else if (draft !== name) onChange(draft);
+  };
+  return (
+    <>
+      <SelectField
+        label={label}
+        value={chosen || !listed ? CUSTOM : value}
+        options={[...options, { value: CUSTOM, label: "Custom (x-…)" }]}
+        onChange={(v) => {
+          setChosen(v === CUSTOM);
+          if (v && v !== CUSTOM && v !== value) onChange(v);
+        }}
+      />
+      {(chosen || !listed) && (
+        <input aria-label={`${label} custom name`} className="mono" placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value.trim())} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+      )}
+    </>
   );
 }
 

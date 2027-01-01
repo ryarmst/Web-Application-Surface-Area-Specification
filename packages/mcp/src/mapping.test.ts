@@ -319,6 +319,16 @@ describe("map_traffic", () => {
     }
   });
 
+  it("takes a custom protocol as the closest of a no-fit, and no other unregistered name", async () => {
+    const { map } = await ingested();
+    const noFit = { kind: "no-fit", method: "POST", path: "/telemetry/{id}", reason: "A binary frame" };
+    const bad = await map([{ ...noFit, closest: "beacon" }]);
+    expect(bad.error, bad.text).toBe(true);
+    const r = await map([{ ...noFit, closest: "x-beacon" }]);
+    expect(r.error, r.text).toBe(false);
+    expect(JSON.stringify((await model()).all("targetScope"))).toContain('"closest":"x-beacon"');
+  });
+
   it("asks about a key in a header of its own, until a decision says that it carries the session", async () => {
     const capture = JSON.parse(har([{ url: `${S}/me` }, { url: `${S}/me?b=1` }, { url: `${S}/open` }]));
     for (const n of [0, 1]) capture.log.entries[n].request.headers.push({ name: "X-Shop-Key", value: `KEY-${n}` });

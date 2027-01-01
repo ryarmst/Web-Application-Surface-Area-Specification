@@ -1,6 +1,6 @@
 # Authoring a Model
 
-Most of a model can come from importers: `wasms import har`, `burp` and `openapi` write into a store or a folder ([packages/import](../packages/import/README.md)). A language model can query a model through `wasms mcp`, and create or edit objects of a model in a store ([packages/mcp](../packages/mcp/README.md)). You author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve`, on folders or on a store (see Step 6).
+Most of a model can come from importers: `wasms import har`, `burp` and `openapi` write into a store or a folder ([packages/import](../packages/import/README.md)). A language model can query a model through `wasms mcp`, and create or edit objects of a model in a store ([packages/mcp](../packages/mcp/README.md)). To have an agent do the mapping, see [Map an application with an agent](agent-mapping.md). You author or refine models as JSON files with the `wasms` CLI, or in the Explorer under `wasms serve`, on folders or on a store (see Step 6).
 
 Because WASMS schemas validate **structure only** ([Validation](validation.md)), you can start small—with rough drafts and zero Observations—and build up coverage iteratively using `wasms lint` and `wasms matrix`.
 
@@ -12,16 +12,25 @@ Build the workspace once from the repository root:
 
 ```bash
 npm install && npm run build
+```
+
+```bash
 npx wasms --help
 ```
 
-*(You can also run `node packages/cli/dist/cli.js` directly in place of `npx wasms`.)*
+*(From another directory, run `node <repository>/packages/cli/dist/cli.js` in place of `npx wasms`.)*
 
 ---
 
 ## Step 1: Create the Application & Target Scope
 
-Mint IDs first, then create `application.json` and one `target-scopes/tgt_….json` file per reachable origin:
+`wasms init` writes the first files: the Application, one Target Scope, one Interface and an Anonymous State, with ids of their own. It refuses a folder that is not empty.
+
+```bash
+npx wasms init my-model --name "My App" --url https://api.example.test
+```
+
+To write them by hand instead, or to add a Target Scope for another origin, mint IDs first, then create `application.json` and one `target-scopes/tgt_….json` file per reachable origin:
 
 ```bash
 npx wasms new-id application
@@ -113,6 +122,28 @@ As you map each Interaction:
 - **Keep Shapes inline by default**; promote to a standalone `shapes/shp_….json` only when a value is shared across endpoints, tracked as `essential`/`secret`, or used on an Entity ([Shapes](shapes.md)).
 - **Set `safety`** on every non-GET/HEAD/OPTIONS Interaction (`WASMS-L204`) and `doNotFuzz: true` on risky endpoints.
 - **Add Observations** for each State you test, including `response.signature` (if different from the Interface default) and `disposition`.
+- **Name a Target Scope by its role** ("Shop API"), not by its host. The address in `baseUrl` is the one you mapped; tools rebind it by name for another deployment ([Engagements](engagements.md#addresses-and-scope-rules)).
+- **Use the real method and an `x-` name for what the lists lack**: `"method": "PROPFIND"` is valid, and a Shape Kind or an HTTP parameter location that WASMS does not have is written `x-…` ([ADR 0037](decisions/0037-open-lists.md)).
+- **Model what the application sends** (a webhook, a callback) as an Interaction with `"direction": "outbound"` on an Interface of the receiving side, and name what causes it in `triggeredBy` ([Protocols](protocols.md#direction-requests-the-application-sends)).
+- **Say what it does** with `operation`: `{ "action": "read", "entityRef": "ent_01J…", "scope": "instance" }`. Tests are chosen by it ([Protocols](protocols.md#operation)).
+- **State who should get in** with `intendedAccess` when you know it: `{ "who": { "roleRef": "rol_01J…" }, "access": "allowed", "objects": "own", "basis": "stated" }`. `wasms analyze` then reports Observations that contradict it ([Roles & Principals](roles-and-principals.md#intended-access)).
+- **Give required parameters a `default`** when the Interaction has no Observation that got through, for example when it comes from documentation: `"default": { "literal": "MUG-01" }` or `"default": { "roleRelative": { "ownership": "self" } }`. A request can then be built without an Observation ([Materialization](materialization.md#requests-from-defaults), `WASMS-L209`).
+
+An Observation is an entry in the Interaction's `observations` list, not a file. It needs an id of its own (`npx wasms new-id observation`) and the State that sent the request:
+
+```json
+"observations": [
+  {
+    "id": "obs_01J…",
+    "name": "Owner reads an order",
+    "stateRef": "st_01J…",
+    "disposition": "allowed",
+    "response": { "status": 200 }
+  }
+]
+```
+
+See [Observations](observations.md) for inputs, signatures, outputs and evidence.
 
 ---
 

@@ -127,6 +127,50 @@
       "type": "object",
       "description": "Wire representation; its schema is selected by protocol."
     },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "inbound",
+        "outbound"
+      ],
+      "default": "inbound",
+      "description": "inbound: a client sends the request to the Application. outbound: the Application sends it to another party (a webhook delivery, a callback, a fetch of a user-supplied URL). Tools never send an outbound Interaction (docs/protocols.md#direction-requests-the-application-sends)."
+    },
+    "triggeredBy": {
+      "type": "array",
+      "items": {
+        "$ref": "../meta/ids.json#/$defs/interaction"
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "description": "For an outbound Interaction: the inbound Interactions that make the Application send it."
+    },
+    "operation": {
+      "type": "object",
+      "description": "What the Interaction is for, as the modeller states it. The outcomes of its Observations are the evidence of what happened (docs/protocols.md#operation).",
+      "properties": {
+        "action": {
+          "$ref": "../primitives/effect.json",
+          "description": "The same vocabulary as Outcome.effect."
+        },
+        "entityRef": {
+          "$ref": "../meta/ids.json#/$defs/entity",
+          "description": "The Entity it acts on."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "instance",
+            "collection"
+          ],
+          "description": "instance: one object, which a parameter identifies. collection: the set of objects, as in a list, a search or a create."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
     "safety": {
       "type": "string",
       "enum": [
@@ -140,6 +184,70 @@
     "doNotFuzz": {
       "type": "boolean",
       "description": "Automated tools must not mutate this Interaction's inputs."
+    },
+    "intendedAccess": {
+      "type": "array",
+      "description": "Who should be able to use this Interaction, as the owner states or the modeller assumes. Observations record what happened; this records what is meant to happen. A State that no rule covers has no stated intention (docs/roles-and-principals.md#intended-access).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "who": {
+            "type": "object",
+            "description": "Exactly one of: a Role, anyone (with or without a session), or anyone with a session.",
+            "properties": {
+              "roleRef": {
+                "$ref": "../meta/ids.json#/$defs/role"
+              },
+              "anyone": {
+                "const": true
+              },
+              "authenticated": {
+                "const": true
+              }
+            },
+            "minProperties": 1,
+            "maxProperties": 1,
+            "additionalProperties": false
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "denied"
+            ]
+          },
+          "objects": {
+            "type": "string",
+            "enum": [
+              "own",
+              "any"
+            ],
+            "default": "any",
+            "description": "For an allowed rule on an Interaction that addresses one Entity instance: own means only instances the acting Principal owns; any means every instance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "stated",
+              "assumed"
+            ],
+            "default": "assumed",
+            "description": "stated: the owner of the application or its documentation says so. assumed: the modeller concluded it."
+          },
+          "note": {
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "../meta/provenance.json",
+            "description": "Who wrote this rule and whether it is verified, when that differs from the Interaction's provenance: a person, the application's documentation (origin documented) or a tool (origin inferred)."
+          }
+        },
+        "required": [
+          "who",
+          "access"
+        ],
+        "additionalProperties": false
+      }
     },
     "preconditions": {
       "$ref": "precondition.json"

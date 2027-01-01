@@ -4,7 +4,7 @@ import { navigate, useRoute, withSelection } from "../routing";
 import { locate, promoteShape, type Doc } from "../model/edit";
 import { explorerStore } from "../store/explorer";
 import { RefPicker } from "./RefPicker";
-import { SelectField, TextField } from "./fields";
+import { OpenSelectField, SelectField, TextField } from "./fields";
 import { JsonText } from "./values";
 import { PRESENCE } from "../model/vocab";
 
@@ -112,7 +112,7 @@ export function InlineShape({ shape, onChange, objectId, path }: { shape: Doc; o
   return (
     <div className="inline-shape">
       <div className="shape-line">
-        <SelectField label="Kind" value={kind} options={SHAPE_KINDS} onChange={(k) => k && onChange({ kind: k, ...(shape.description ? { description: shape.description } : {}) , ...(k === "enum" ? { values: [] } : {}), ...(k === "json-array" ? { items: { shape: { kind: "string" } } } : {}) })} />
+        <OpenSelectField label="Kind" value={kind} options={SHAPE_KINDS} placeholder="x-protobuf" onChange={(k) => k && onChange({ kind: k, ...(shape.description ? { description: shape.description } : {}) , ...(k === "enum" ? { values: [] } : {}), ...(k === "json-array" ? { items: { shape: { kind: "string" } } } : {}) })} />
         {kind === "string" && (
           <>
             <TextField label="Format" placeholder="format" value={shape.format as string | undefined} options={["email", "uri", "date", "hostname", "ipv4", "ipv6"]} onCommit={(v) => patch("format", v)} />

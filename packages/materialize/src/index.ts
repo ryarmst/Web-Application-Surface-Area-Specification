@@ -12,6 +12,9 @@ import {
   canonicalJson,
   expressionsIn,
   isCompleteDiscriminator,
+  isOutbound,
+  protocolInfo,
+  transportOf,
   renderTemplate,
   withGraphqlArguments,
   type AuthScheme,
@@ -26,6 +29,7 @@ import {
   type Interaction,
   type JsonValue,
   type Observation,
+  type ParameterDefault,
   type Presence,
   type RestRepresentation,
   type SentArgument,
@@ -90,6 +94,8 @@ export interface SlotValue {
   reason?: string;
   /** For role-relative values: every value that qualified, in graph order, when more than one did. value is the first. */
   candidates?: JsonValue[];
+  /** True when the value is the parameter's `default`, not one an Observation recorded. */
+  fromDefault?: true;
 }
 
 export interface Slot {
@@ -134,8 +140,12 @@ export interface Diagnostic {
     | "unknown-id"
     | "missing-base-url"
     | "unsupported-protocol"
+    | "unsupported-transport"
+    | "outbound"
+    | "no-default"
     | "unsupported-content-type"
     | "unknown-parameter"
+    | "unknown-location"
     | "discriminator-not-applied"
     | "unknown-xml-prefix"
     | "graphql-argument-not-applied"
@@ -145,16 +155,29 @@ export interface Diagnostic {
   target?: string;
 }
 
+/** The address of a request that couldn't be built. It isn't an HTTP address, so sending it fails. */
+export const NOT_MATERIALISED = "about:invalid#not-materialised";
+
 export interface RequestTemplate {
   format: typeof TEMPLATE_FORMAT;
   source: {
     interactionRef: string;
+    /**
+     * Where the parameter values come from. `observation`: an Observation's inputs, a request that was seen.
+     * `defaults`: no Observation was given, so the parameters' `default` values; nothing says that this request works.
+     */
+    basis: "observation" | "defaults";
     observationRef?: string;
     stateRef?: string;
     targetScopeRef?: string;
     protocol: string;
     safety?: string;
   };
+  /**
+   * False when there is no request to send: the Interaction is outbound, or its protocol or transport isn't materialised.
+   * `request` is then a stand-in with the address NOT_MATERIALISED, which no client can send. A diagnostic says why.
+   */
+  sendable: boolean;
   request: {
     method: string;
     url: string;
@@ -282,8 +305,18 @@ interface Context {
   diagnostics: Diagnostic[];
 }
 
+/**
+ * The value of a parameter that no Observation input supplies. With an Observation it has none: the
+ * Observation says what was sent. Without one it is the parameter's `default`.
+ */
+function parameterValue(ctx: Context, p: { name: string; default?: ParameterDefault; shapeRef?: string; entityRef?: string }): SlotValue {
+  if (ctx.observation || !p.default) return resolveValue(ctx, {}, p.name);
+  const value = resolveValue(ctx, p.default, p.name, 0, { ref: p.shapeRef, entity: p.entityRef });
+  return value.kind === "supplied" ? value : { ...value, fromDefault: true };
+}
+
 /** Base value and its kind for a value source. */
-function resolveValue(ctx: Context, source: Input | Variable, name: string, depth = 0, shape?: { ref?: string; entity?: string }): SlotValue {
+function resolveValue(ctx: Context, source: Input | Variable | ParameterDefault, name: string, depth = 0, shape?: { ref?: string; entity?: string }): SlotValue {
   const supplied = ctx.options.values?.[name];
   if (supplied !== undefined) return { kind: "supplied", value: supplied };
   if (source.literal !== undefined) return { kind: "literal", value: source.literal as JsonValue };
@@ -324,8 +357,8 @@ function resolveValue(ctx: Context, source: Input | Variable, name: string, dept
     return { kind: "computed", computed: source.computed, afterInsertion: reads };
   }
   if (source.generated) return { kind: "generated", generated: source.generated };
-  if (source.external) return { kind: "external", external: source.external };
-  if (source.fuzz) return { kind: "fuzz", fuzz: source.fuzz };
+  if ("external" in source && source.external) return { kind: "external", external: source.external };
+  if ("fuzz" in source && source.fuzz) return { kind: "fuzz", fuzz: source.fuzz };
   return { kind: "missing" };
 }
 
@@ -520,11 +553,23 @@ function httpParts(
     parts.push({ slot, location: input.location as HttpPart["location"], name, bodyPath: input.bodyPath });
   }
   const consumed = new Set<string>();
+  // A location with an `x-` name is one this renderer does not know: the parameter is left out and reported once.
+  const reported = new Set<string>();
+  const unknownLocation = (parameter: HttpParameter): boolean => {
+    if (["path", "query", "header", "cookie", "body"].includes(parameter.in)) return false;
+    if (!reported.has(parameter.name)) ctx.diagnostics.push({ code: "unknown-location", message: `Parameter ${parameter.name} is sent in ${parameter.in}, which is not a location this renderer knows. It is left out of the request.`, target: parameter.name });
+    reported.add(parameter.name);
+    return true;
+  };
   for (const input of ctx.observation?.inputs ?? []) {
     if (input.parameter && skip.has(input.parameter)) continue;
     const parameter = input.parameter ? byName.get(input.parameter) : undefined;
     const name = input.parameter ?? input.name ?? "";
     const location = parameter?.in ?? input.location;
+    if (parameter && unknownLocation(parameter)) {
+      consumed.add(parameter.name);
+      continue;
+    }
     if (!location || !["path", "query", "header", "cookie", "body"].includes(location)) {
       ctx.diagnostics.push({ code: "unknown-parameter", message: `Observation input ${name} matches no parameter and has no HTTP location.`, target: name });
       continue;
@@ -537,9 +582,9 @@ function httpParts(
     parts.push({ slot, location: location as HttpPart["location"], name, bodyPath, repeatable: parameter?.repeatable });
   }
   for (const parameter of parameters) {
-    if (consumed.has(parameter.name)) continue;
-    const slot = pushSlot(ctx, parameter.name, "parameter", locatorFor(parameter.in, parameter.name, parameter.bodyPath), resolveValue(ctx, {}, parameter.name), parameter);
-    parts.push({ slot, location: parameter.in, name: parameter.name, bodyPath: parameter.bodyPath, repeatable: parameter.repeatable });
+    if (consumed.has(parameter.name) || unknownLocation(parameter)) continue;
+    const slot = pushSlot(ctx, parameter.name, "parameter", locatorFor(parameter.in, parameter.name, parameter.bodyPath), parameterValue(ctx, parameter), parameter);
+    parts.push({ slot, location: parameter.in as HttpPart["location"], name: parameter.name, bodyPath: parameter.bodyPath, repeatable: parameter.repeatable });
   }
   return parts;
 }
@@ -663,7 +708,7 @@ function materializeGraphql(ctx: Context, rep: GraphqlRepresentation, scheme: Au
   for (const v of rep.variables ?? []) {
     const pointer = v.path ?? `/${pointerToken(v.name)}`;
     const input = inputs.get(v.name);
-    const value = input ? resolveValue(ctx, input, v.name, 0, { ref: v.shapeRef, entity: v.entityRef }) : resolveValue(ctx, {}, v.name);
+    const value = input ? resolveValue(ctx, input, v.name, 0, { ref: v.shapeRef, entity: v.entityRef }) : parameterValue(ctx, v);
     const slot = pushSlot(ctx, v.name, input ? "observation" : "parameter", varLocator(pointer), value, v);
     const w = sentValue(ctx, slot);
     if (w !== undefined) setPointer(variables, pointer, w as JsonValue);
@@ -673,7 +718,9 @@ function materializeGraphql(ctx: Context, rep: GraphqlRepresentation, scheme: Au
   for (const a of rep.arguments ?? []) {
     const input = inputs.get(a.name);
     const supplied = ctx.options.values?.[a.name];
-    const value: SlotValue = input || supplied !== undefined ? resolveValue(ctx, input ?? {}, a.name, 0, { ref: a.shapeRef, entity: a.entityRef }) : { kind: "in-document" };
+    // Without an Observation, a default replaces the value written in the document.
+    const byDefault = !input && supplied === undefined && !ctx.observation && a.default !== undefined;
+    const value: SlotValue = byDefault ? parameterValue(ctx, a) : input || supplied !== undefined ? resolveValue(ctx, input ?? {}, a.name, 0, { ref: a.shapeRef, entity: a.entityRef }) : { kind: "in-document" };
     const slot = pushSlot(ctx, a.name, input ? "observation" : "parameter", [...docLocator, { decode: "graphql-argument", fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}) }], value, a);
     const w = value.kind === "in-document" ? undefined : sentValue(ctx, slot);
     if (w !== undefined) written.push({ fieldPath: a.fieldPath, argument: a.argument, ...(a.valuePath ? { valuePath: a.valuePath } : {}), value: w });
@@ -747,7 +794,7 @@ function materializeSoap(ctx: Context, rep: SoapRepresentation, scheme: AuthSche
   for (const p of rep.parameters ?? []) {
     if (consumed.has(p.name)) continue;
     const path = p.elementPath ?? p.name;
-    const slot = pushSlot(ctx, p.name, "parameter", locator(p.in, path), resolveValue(ctx, {}, p.name), p);
+    const slot = pushSlot(ctx, p.name, "parameter", locator(p.in, path), parameterValue(ctx, p), p);
     place(p.in, path, slot, p.repeatable);
   }
 
@@ -806,20 +853,43 @@ export function materializeInteraction(graph: Graph, interaction: Interaction, o
   const ctx: Context = { graph, options, interaction, observation, state, slots: [], diagnostics };
   let request: RequestTemplate["request"];
   const rep = interaction.representation;
-  switch (interaction.protocol) {
-    case "rest":
-    case "document":
-      request = materializeHttp(ctx, rep as RestRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    case "graphql":
-      request = materializeGraphql(ctx, rep as GraphqlRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    case "soap":
-      request = materializeSoap(ctx, rep as SoapRepresentation, scheme, targetScope?.baseUrl);
-      break;
-    default:
-      diagnostics.push({ code: "unsupported-protocol", message: `Protocol ${interaction.protocol} is not materialised.`, target: interaction.id });
-      request = { method: "GET", url: targetScope?.baseUrl ?? "${baseUrl}", headers: [] };
+  const transport = transportOf(interaction, iface);
+  // A stand-in must never reach the Application, so it doesn't carry the Target Scope's address.
+  const none = (): RequestTemplate["request"] => ({ method: "GET", url: NOT_MATERIALISED, headers: [] });
+  // The Application sends an outbound request. No tool does, so there is nothing to build.
+  if (isOutbound(interaction)) {
+    diagnostics.push({ code: "outbound", message: `${interaction.name} is a request that the Application sends (direction: outbound). It is not materialised.`, target: interaction.id });
+    request = none();
+  } else if (protocolInfo(interaction.protocol) && transport !== "http" && interaction.protocol !== "websocket") {
+    diagnostics.push({ code: "unsupported-transport", message: `${interaction.protocol} over ${transport} is not materialised.`, target: interaction.id });
+    request = none();
+  } else {
+    switch (interaction.protocol) {
+      case "rest":
+      case "document":
+        request = materializeHttp(ctx, rep as RestRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      case "graphql":
+        request = materializeGraphql(ctx, rep as GraphqlRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      case "soap":
+        request = materializeSoap(ctx, rep as SoapRepresentation, scheme, targetScope?.baseUrl);
+        break;
+      default:
+        diagnostics.push({ code: "unsupported-protocol", message: `Protocol ${interaction.protocol} is not materialised.`, target: interaction.id });
+        request = none();
+    }
+  }
+
+  // Without an Observation the values are the defaults, and a required parameter without one leaves a gap.
+  if (!observation && !isOutbound(interaction)) {
+    for (const slot of ctx.slots) {
+      const first = slot.locator[0];
+      const required = slot.presence === "required" || (!!first && "in" in first && first.in === "path");
+      if (slot.origin === "parameter" && required && slot.value.kind === "missing") {
+        diagnostics.push({ code: "no-default", message: `Parameter ${slot.parameter} is required and has no default, and no Observation was given.`, target: slot.parameter });
+      }
+    }
   }
 
   const session: SessionPlan | undefined = state
@@ -843,12 +913,14 @@ export function materializeInteraction(graph: Graph, interaction: Interaction, o
     format: TEMPLATE_FORMAT,
     source: {
       interactionRef: interaction.id,
+      basis: observation ? "observation" : "defaults",
       ...(observation ? { observationRef: observation.id } : {}),
       ...(state ? { stateRef: state.id } : {}),
       ...(targetScope ? { targetScopeRef: targetScope.id } : {}),
       protocol: interaction.protocol,
       ...(interaction.safety ? { safety: interaction.safety } : {}),
     },
+    sendable: request.url !== NOT_MATERIALISED,
     request,
     slots: ctx.slots,
     ...(session ? { session } : {}),

@@ -9,20 +9,7 @@
       "type": "string"
     },
     "effect": {
-      "type": "string",
-      "enum": [
-        "create",
-        "read",
-        "update",
-        "delete",
-        "search",
-        "side-effect",
-        "authenticate",
-        "deauthenticate",
-        "authorize",
-        "state-change",
-        "other"
-      ]
+      "$ref": "../primitives/effect.json"
     },
     "entityRef": {
       "$ref": "../meta/ids.json#/$defs/entity"
@@ -39,6 +26,10 @@
     },
     "clearsState": {
       "$ref": "../meta/ids.json#/$defs/state"
+    },
+    "outboundRef": {
+      "$ref": "../meta/ids.json#/$defs/interaction",
+      "description": "An outbound Interaction: the request that the Application sent as a consequence."
     }
   },
   "required": [

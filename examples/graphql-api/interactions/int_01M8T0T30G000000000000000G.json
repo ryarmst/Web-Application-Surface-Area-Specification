@@ -107,6 +107,11 @@
         {
           "effect": "create",
           "entityRef": "ent_01M8T0T30B000000000000000B"
+        },
+        {
+          "description": "Bookshelf notifies the registered receiver.",
+          "effect": "side-effect",
+          "outboundRef": "int_01M8T0T3100000000000000010"
         }
       ],
       "disposition": "allowed"

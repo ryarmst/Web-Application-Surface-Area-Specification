@@ -679,6 +679,271 @@ export const registries: Record<string, { $schema?: string; name: string; descri
    }
   ]
  },
+ "protocol-styles": {
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "protocol-styles",
+  "description": "The API style of a protocol, apart from how its messages travel (`style` of an entry in registry/protocols.json).",
+  "entries": [
+   {
+    "term": "rest",
+    "description": "A method and a path address a resource or a procedure."
+   },
+   {
+    "term": "graphql",
+    "description": "Named operations in a query language, sent to one address."
+   },
+   {
+    "term": "soap",
+    "description": "XML envelopes with an operation element."
+   },
+   {
+    "term": "document",
+    "description": "Pages, redirects and form posts that a browser navigates."
+   },
+   {
+    "term": "messages",
+    "description": "Named messages on a connection, without a request and a response for each."
+   }
+  ]
+ },
+ "protocols": {
+  "$schema": "https://wasms.dev/schemas/0.6/registry/protocols.json",
+  "name": "protocols",
+  "description": "The protocols of an Interface: the representation schema, its API style and how its messages travel, what makes an Interaction's signature, where its parameters are, how it is labelled, and whether a request is rendered from it. scripts/generate.mjs derives schemas/protocols/protocol.json, the protocol branches of schemas/core/interaction.json and packages/core/src/generated/protocols.ts from this file.",
+  "entries": [
+   {
+    "name": "rest",
+    "title": "REST",
+    "description": "HTTP APIs, including RPC-style endpoints.",
+    "schema": "protocols/rest.json",
+    "style": "rest",
+    "transport": "http",
+    "transports": [
+     "http"
+    ],
+    "signature": [
+     {
+      "field": "method",
+      "rule": "uppercase"
+     },
+     {
+      "field": "path",
+      "rule": "path-template"
+     },
+     {
+      "rule": "rest-content-type"
+     },
+     {
+      "rule": "http-discriminator"
+     }
+    ],
+    "parameters": [
+     {
+      "member": "parameters",
+      "in": [
+       "path",
+       "query",
+       "header",
+       "cookie",
+       "body"
+      ]
+     }
+    ],
+    "operationLabel": {
+     "verb": {
+      "field": "method"
+     },
+     "target": {
+      "field": "path"
+     }
+    },
+    "sendable": true
+   },
+   {
+    "name": "graphql",
+    "title": "GraphQL",
+    "description": "GraphQL operations over HTTP or WebSocket.",
+    "schema": "protocols/graphql.json",
+    "style": "graphql",
+    "transport": "http",
+    "transports": [
+     "http",
+     "websocket"
+    ],
+    "signature": [
+     {
+      "field": "path",
+      "rule": "path-template"
+     },
+     {
+      "field": "operationType"
+     },
+     {
+      "firstOf": [
+       "operationName",
+       "documentHash"
+      ]
+     }
+    ],
+    "parameters": [
+     {
+      "member": "variables"
+     },
+     {
+      "member": "arguments"
+     },
+     {
+      "member": "headers",
+      "in": [
+       "header",
+       "cookie"
+      ]
+     }
+    ],
+    "operationLabel": {
+     "verb": {
+      "field": "operationType",
+      "default": "graphql"
+     },
+     "target": {
+      "field": "operationName",
+      "default": "(persisted)"
+     }
+    },
+    "sendable": true
+   },
+   {
+    "name": "soap",
+    "title": "SOAP",
+    "description": "SOAP 1.1 and 1.2 web services.",
+    "schema": "protocols/soap.json",
+    "style": "soap",
+    "transport": "http",
+    "transports": [
+     "http"
+    ],
+    "signature": [
+     {
+      "field": "path",
+      "rule": "path-template"
+     },
+     {
+      "field": "soapAction"
+     },
+     {
+      "rule": "soap-qualified-operation"
+     }
+    ],
+    "parameters": [
+     {
+      "member": "parameters",
+      "in": [
+       "soap-body",
+       "soap-header",
+       "http-header"
+      ]
+     }
+    ],
+    "operationLabel": {
+     "verb": {
+      "default": "SOAP"
+     },
+     "target": {
+      "field": "operation"
+     }
+    },
+    "sendable": true
+   },
+   {
+    "name": "document",
+    "title": "Document",
+    "description": "Browser HTML navigations, redirects, form posts and callbacks.",
+    "schema": "protocols/document.json",
+    "style": "document",
+    "transport": "http",
+    "transports": [
+     "http"
+    ],
+    "signature": [
+     {
+      "field": "method"
+     },
+     {
+      "field": "path",
+      "rule": "path-template"
+     },
+     {
+      "field": "navigationKind"
+     },
+     {
+      "rule": "http-discriminator"
+     }
+    ],
+    "parameters": [
+     {
+      "member": "parameters",
+      "in": [
+       "path",
+       "query",
+       "header",
+       "cookie",
+       "body"
+      ]
+     }
+    ],
+    "operationLabel": {
+     "verb": {
+      "field": "method"
+     },
+     "target": {
+      "field": "path"
+     }
+    },
+    "sendable": true
+   },
+   {
+    "name": "websocket",
+    "title": "WebSocket",
+    "description": "Individual WebSocket message types.",
+    "schema": "protocols/websocket.json",
+    "style": "messages",
+    "transport": "websocket",
+    "transports": [
+     "websocket"
+    ],
+    "signature": [
+     {
+      "field": "path",
+      "rule": "path-template"
+     },
+     {
+      "field": "direction"
+     },
+     {
+      "field": "messageName"
+     },
+     {
+      "rule": "websocket-discriminator"
+     }
+    ],
+    "parameters": [
+     {
+      "member": "parameters"
+     }
+    ],
+    "operationLabel": {
+     "verb": {
+      "field": "direction",
+      "prefix": "WS "
+     },
+     "target": {
+      "field": "messageName"
+     }
+    },
+    "sendable": false
+   }
+  ]
+ },
  "semantics": {
   "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
   "name": "semantics",
@@ -1266,6 +1531,21 @@ export const registries: Record<string, { $schema?: string; name: string; descri
    {
     "term": "platform",
     "description": "Hosted platform or packaged product."
+   }
+  ]
+ },
+ "transports": {
+  "$schema": "https://wasms.dev/schemas/0.6/registry/vocabulary.json",
+  "name": "transports",
+  "description": "How the messages of an Interface travel (Interface.transport, and `transport` and `transports` of an entry in registry/protocols.json). scripts/generate.mjs derives schemas/primitives/transport.json from this file. Other transports use an x- prefix.",
+  "entries": [
+   {
+    "term": "http",
+    "description": "One HTTP request and its response."
+   },
+   {
+    "term": "websocket",
+    "description": "Messages on a WebSocket connection, in either direction."
    }
   ]
  }

@@ -39,9 +39,22 @@
               ]
             }
           }
+        },
+        "default": {
+          "literal": [
+            {
+              "sku": "MUG-01",
+              "quantity": 1
+            }
+          ]
         }
       }
     ]
+  },
+  "operation": {
+    "action": "create",
+    "entityRef": "ent_01M8QEDC0H000000000000000H",
+    "scope": "collection"
   },
   "safety": "state-changing",
   "group": "Orders",

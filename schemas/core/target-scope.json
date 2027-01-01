@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://wasms.dev/schemas/0.6/core/target-scope.json",
   "title": "Target Scope",
-  "description": "A network origin where the Application is reachable.",
+  "description": "A network origin where the Application is reachable, or one that the Application calls (the receiver of its outbound Interactions).",
   "type": "object",
   "allOf": [
     {

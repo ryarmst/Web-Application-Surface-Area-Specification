@@ -143,12 +143,23 @@ export function sourceKind(holder: Doc): ValueSourceKind | undefined {
   return VALUE_SOURCES.find((k) => k in holder);
 }
 
+/** The sources a parameter's default is edited with here. The others a default may have are shown and kept. */
+export const DEFAULT_SOURCES: readonly ValueSourceKind[] = ["literal", "expression", "roleRelative"];
+
 /**
  * Where an Input's value comes from (plan 6.1): a switch between the eight
  * value sources, each with its own fields. Switching replaces the old source.
+ * With `kinds`, only those are offered, and a source outside them is shown as JSON and kept
+ * until another is chosen. With `empty`, the source can be removed.
  */
-export function ValueSourceEditor({ holder, onChange }: { holder: Doc; onChange(next: Doc): void }) {
+export function ValueSourceEditor({ holder, onChange, kinds = VALUE_SOURCES, empty, label = "Value source" }: { holder: Doc; onChange(next: Doc): void; kinds?: readonly ValueSourceKind[]; empty?: string; label?: string }) {
   const kind = sourceKind(holder);
+  const editable = !kind || kinds.includes(kind);
+  const clear = () => {
+    const next: Doc = { ...holder };
+    for (const s of VALUE_SOURCES) delete next[s];
+    onChange(next);
+  };
   const with_ = (k: ValueSourceKind, value: unknown) => {
     const next: Doc = { ...holder };
     for (const s of VALUE_SOURCES) delete next[s];
@@ -166,11 +177,21 @@ export function ValueSourceEditor({ holder, onChange }: { holder: Doc; onChange(
   return (
     <div className="value-source">
       <SelectField
-        label="Value source"
+        label={label}
         value={kind}
-        options={VALUE_SOURCES.map((k) => ({ value: k, label: SOURCE_LABEL[k] }))}
-        onChange={(k) => k && k !== kind && with_(k as typeof kind & string, structuredClone(DEFAULTS[k as keyof typeof DEFAULTS]))}
+        empty={empty}
+        options={[...kinds.map((k) => ({ value: k, label: SOURCE_LABEL[k] })), ...(kind && !editable ? [{ value: kind, label: `${SOURCE_LABEL[kind]} (edit as JSON)` }] : [])]}
+        onChange={(k) => (k ? k !== kind && with_(k as typeof kind & string, structuredClone(DEFAULTS[k as keyof typeof DEFAULTS])) : kind && clear())}
       />
+      {kind && !editable && <code className="mono muted source-json">{JSON.stringify(value)}</code>}
+      {editable && <SourceFields kind={kind} value={value} obj={obj} with_={with_} patch={patch} />}
+    </div>
+  );
+}
+
+function SourceFields({ kind, value, obj, with_, patch }: { kind: ValueSourceKind | undefined; value: unknown; obj: Doc; with_(k: ValueSourceKind, value: unknown): void; patch(key: string, v: unknown): void }) {
+  return (
+    <>
       {kind === "literal" && <LiteralEditor value={value} onChange={(v) => with_("literal", v)} />}
       {kind === "expression" && <TextField label="Expression" mono value={String(value ?? "")} options={EXPRESSION_HINTS} onCommit={(v) => with_("expression", v)} />}
       {kind === "variable" && <TextField label="Variable name" mono value={String(value ?? "")} onCommit={(v) => with_("variable", v)} />}
@@ -189,7 +210,7 @@ export function ValueSourceEditor({ holder, onChange }: { holder: Doc; onChange(
       {kind === "generated" && <TextField label="Strategy" value={String(obj.strategy ?? "")} options={["uuid", "random", "unique-email", "sequence"]} onCommit={(v) => patch("strategy", v)} />}
       {kind === "fuzz" && <TextField label="Payload set" value={obj.payloadSet as string | undefined} placeholder="e.g. sqli" options={["sqli", "xss", "path-traversal", "command-injection", "ssti", "ssrf"]} onCommit={(v) => patch("payloadSet", v)} />}
       {kind === "external" && <TextField label="Prompt" value={obj.prompt as string | undefined} placeholder="Shown to the tester, e.g. Enter the OTP" onCommit={(v) => patch("prompt", v)} />}
-    </div>
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { OBJECT_TYPES, type Graph, type ObjectType } from "@wasms/core";
+import { OBJECT_TYPES, SCHEMA_BASE, schemas, type Graph, type ObjectType } from "@wasms/core";
 import { DISPOSITION_GLYPH } from "./describe";
 import type { Doc } from "./edit";
 
@@ -6,6 +6,8 @@ import type { Doc } from "./edit";
 export const DISPOSITIONS = Object.keys(DISPOSITION_GLYPH);
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 export const SAFETY = ["safe", "state-changing", "destructive", "external-side-effect"];
+/** What an Interaction does: the list that `operation.action` and an outcome's `effect` share (primitives/effect.json). */
+export const EFFECTS = (schemas[`${SCHEMA_BASE}primitives/effect.json`]?.enum ?? []) as string[];
 export const PRESENCE = ["required", "optional", "nullable", "empty-allowed", "valueless"];
 
 /** Types that carry a group (meta/navigation.json). */

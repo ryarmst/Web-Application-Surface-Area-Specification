@@ -1,0 +1,320 @@
+{
+  "description": "Interaction signatures (docs/protocols.md#interaction-identity-deduplication-signatures). `vectors`: a protocol and a representation, and the signature they must give. `examples`: the signature of every Interaction in examples/, by folder and id; they were computed before the signature parts moved to registry/protocols.json and must not change. An entry added later, for an Interaction added later, follows the same rule: once written it must not change. `direction` is given where it is part of the signature.",
+  "vectors": [
+    {
+      "name": "rest: method is uppercased, parameter names and the trailing slash are erased",
+      "protocol": "rest",
+      "representation": {
+        "method": "get",
+        "path": "/users/{id}/"
+      },
+      "signature": "rest GET /users/{}"
+    },
+    {
+      "name": "rest: a body parameter adds the content type, without its parameters",
+      "protocol": "rest",
+      "representation": {
+        "method": "POST",
+        "path": "/orders",
+        "requestContentType": "Application/JSON; charset=utf-8",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "body",
+            "bodyPath": "/sku"
+          }
+        ]
+      },
+      "signature": "rest POST /orders application/json"
+    },
+    {
+      "name": "rest: a content type on a GET adds nothing",
+      "protocol": "rest",
+      "representation": {
+        "method": "GET",
+        "path": "/orders",
+        "requestContentType": "application/json"
+      },
+      "signature": "rest GET /orders"
+    },
+    {
+      "name": "rest: a body parameter without a content type leaves an empty part",
+      "protocol": "rest",
+      "representation": {
+        "method": "POST",
+        "path": "/orders",
+        "parameters": [
+          {
+            "name": "sku",
+            "in": "body",
+            "bodyPath": "/sku"
+          }
+        ]
+      },
+      "signature": "rest POST /orders "
+    },
+    {
+      "name": "rest: discriminator",
+      "protocol": "rest",
+      "representation": {
+        "method": "POST",
+        "path": "/oauth2/token",
+        "requestContentType": "application/x-www-form-urlencoded",
+        "discriminator": {
+          "in": "body",
+          "nameOrPath": "grant_type",
+          "value": "authorization_code"
+        }
+      },
+      "signature": "rest POST /oauth2/token application/x-www-form-urlencoded body:grant_type=authorization_code"
+    },
+    {
+      "name": "rest: an incomplete discriminator adds nothing",
+      "protocol": "rest",
+      "representation": {
+        "method": "POST",
+        "path": "/rpc",
+        "discriminator": {
+          "in": "body",
+          "nameOrPath": "/method"
+        }
+      },
+      "signature": "rest POST /rpc"
+    },
+    {
+      "name": "document: navigation kind",
+      "protocol": "document",
+      "representation": {
+        "method": "GET",
+        "path": "/oauth2/authorize",
+        "navigationKind": "redirect"
+      },
+      "signature": "document GET /oauth2/authorize redirect"
+    },
+    {
+      "name": "document: discriminator",
+      "protocol": "document",
+      "representation": {
+        "method": "POST",
+        "path": "/issues/{issueId}",
+        "navigationKind": "form-post",
+        "requestContentType": "application/x-www-form-urlencoded",
+        "discriminator": {
+          "in": "body",
+          "nameOrPath": "_method",
+          "value": "delete"
+        }
+      },
+      "signature": "document POST /issues/{} form-post body:_method=delete"
+    },
+    {
+      "name": "graphql: operation name",
+      "protocol": "graphql",
+      "representation": {
+        "path": "/graphql",
+        "operationType": "mutation",
+        "operationName": "AddBook",
+        "documentHash": "sha256:00"
+      },
+      "signature": "graphql /graphql mutation AddBook"
+    },
+    {
+      "name": "graphql: document hash when unnamed",
+      "protocol": "graphql",
+      "representation": {
+        "path": "/graphql",
+        "operationType": "query",
+        "documentHash": "sha256:ab"
+      },
+      "signature": "graphql /graphql query sha256:ab"
+    },
+    {
+      "name": "graphql: neither leaves an empty part",
+      "protocol": "graphql",
+      "representation": {
+        "path": "/graphql",
+        "operationType": "query"
+      },
+      "signature": "graphql /graphql query "
+    },
+    {
+      "name": "soap: action and qualified operation",
+      "protocol": "soap",
+      "representation": {
+        "path": "/ws/BillingService",
+        "soapVersion": "1.1",
+        "soapAction": "urn:acme:billing:v2#GetInvoice",
+        "operation": "GetInvoice",
+        "namespace": "urn:acme:billing:v2"
+      },
+      "signature": "soap /ws/BillingService urn:acme:billing:v2#GetInvoice {urn:acme:billing:v2}GetInvoice"
+    },
+    {
+      "name": "soap: no action leaves an empty part",
+      "protocol": "soap",
+      "representation": {
+        "path": "/ws/BillingService",
+        "soapVersion": "1.2",
+        "operation": "GetInvoice",
+        "namespace": "urn:acme:billing:v2"
+      },
+      "signature": "soap /ws/BillingService  {urn:acme:billing:v2}GetInvoice"
+    },
+    {
+      "name": "websocket: message name",
+      "protocol": "websocket",
+      "representation": {
+        "path": "/ws",
+        "direction": "client-to-server",
+        "messageName": "subscribe"
+      },
+      "signature": "websocket /ws client-to-server subscribe"
+    },
+    {
+      "name": "websocket: discriminator",
+      "protocol": "websocket",
+      "representation": {
+        "path": "/ws",
+        "direction": "client-to-server",
+        "messageName": "subscribe",
+        "discriminator": {
+          "bodyPath": "/type",
+          "value": "subscribe"
+        }
+      },
+      "signature": "websocket /ws client-to-server subscribe /type=subscribe"
+    },
+    {
+      "name": "x-: the whole representation, keys sorted",
+      "protocol": "x-grpc",
+      "representation": {
+        "service": "shop.Orders",
+        "method": "Get",
+        "timeout": 5
+      },
+      "signature": "x-grpc {\"method\":\"Get\",\"service\":\"shop.Orders\",\"timeout\":5}"
+    },
+    {
+      "name": "x-: the members that `signature` names",
+      "protocol": "x-grpc",
+      "representation": {
+        "service": "shop.Orders",
+        "method": "Get",
+        "timeout": 5,
+        "signature": [
+          "service",
+          "method"
+        ]
+      },
+      "signature": "x-grpc {\"method\":\"Get\",\"service\":\"shop.Orders\"}"
+    },
+    {
+      "name": "x-: another member changes nothing",
+      "protocol": "x-grpc",
+      "representation": {
+        "service": "shop.Orders",
+        "method": "Get",
+        "timeout": 30,
+        "parameters": [
+          {
+            "name": "id"
+          }
+        ],
+        "signature": [
+          "service",
+          "method"
+        ]
+      },
+      "signature": "x-grpc {\"method\":\"Get\",\"service\":\"shop.Orders\"}"
+    },
+    {
+      "name": "x-: the order of the names changes nothing",
+      "protocol": "x-grpc",
+      "representation": {
+        "service": "shop.Orders",
+        "method": "Get",
+        "signature": [
+          "method",
+          "service"
+        ]
+      },
+      "signature": "x-grpc {\"method\":\"Get\",\"service\":\"shop.Orders\"}"
+    },
+    {
+      "name": "x-: a named member can hold any JSON value",
+      "protocol": "x-mqtt",
+      "representation": {
+        "topic": {
+          "filter": "orders/+",
+          "qos": 1
+        },
+        "signature": [
+          "topic"
+        ]
+      },
+      "signature": "x-mqtt {\"topic\":{\"filter\":\"orders/+\",\"qos\":1}}"
+    },
+    {
+      "name": "outbound: a request the application sends has `outbound` in front",
+      "protocol": "rest",
+      "direction": "outbound",
+      "representation": {
+        "method": "post",
+        "path": "/hooks/{id}"
+      },
+      "signature": "outbound rest POST /hooks/{}"
+    },
+    {
+      "name": "outbound: inbound is the default and adds nothing",
+      "protocol": "rest",
+      "direction": "inbound",
+      "representation": {
+        "method": "post",
+        "path": "/hooks/{id}"
+      },
+      "signature": "rest POST /hooks/{}"
+    },
+    {
+      "name": "outbound: a custom protocol takes the prefix too",
+      "protocol": "x-mqtt",
+      "direction": "outbound",
+      "representation": {
+        "topic": "orders",
+        "signature": [
+          "topic"
+        ]
+      },
+      "signature": "outbound x-mqtt {\"topic\":\"orders\"}"
+    }
+  ],
+  "examples": {
+    "graphql-api": {
+      "int_01M8T0T30F000000000000000F": "graphql /graphql query GetBook",
+      "int_01M8T0T30G000000000000000G": "graphql /graphql mutation AddBook",
+      "int_01M8T0T30H000000000000000H": "graphql /graphql query sha256:9a1b7c4f3e2d5a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+      "int_01M8T0T3100000000000000010": "outbound rest POST /books application/json"
+    },
+    "oauth-flow": {
+      "int_01M8Z5KH0K000000000000000K": "document GET /oauth2/authorize redirect",
+      "int_01M8Z5KH0M000000000000000M": "document POST /login form-post",
+      "int_01M8Z5KH0N000000000000000N": "document GET /callback callback",
+      "int_01M8Z5KH0P000000000000000P": "rest POST /oauth2/token application/x-www-form-urlencoded body:grant_type=authorization_code",
+      "int_01M8Z5KH0Q000000000000000Q": "rest POST /oauth2/token application/x-www-form-urlencoded body:grant_type=refresh_token",
+      "int_01M8Z5KH0R000000000000000R": "rest GET /v1/me"
+    },
+    "simple-spa": {
+      "int_01M8QEDC0S000000000000000S": "rest POST /auth/login application/json",
+      "int_01M8QEDC0T000000000000000T": "rest GET /me",
+      "int_01M8QEDC0V000000000000000V": "rest PATCH /me application/json",
+      "int_01M8QEDC0W000000000000000W": "rest GET /orders/{}",
+      "int_01M8QEDC0X000000000000000X": "rest POST /orders application/json",
+      "int_01M8QEDC0Y000000000000000Y": "rest DELETE /admin/users/{}",
+      "int_01M8QEDC0Z000000000000000Z": "rest POST /auth/logout",
+      "int_01M8QEDC100000000000000010": "document GET / page"
+    },
+    "soap-service": {
+      "int_01M8WK6T0B000000000000000B": "soap /ws/BillingService urn:acme:billing:v2#GetInvoice {urn:acme:billing:v2}GetInvoice",
+      "int_01M8WK6T0C000000000000000C": "soap /ws/BillingService urn:acme:billing:v2#VoidInvoice {urn:acme:billing:v2}VoidInvoice"
+    }
+  }
+}

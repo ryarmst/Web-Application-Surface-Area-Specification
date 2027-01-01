@@ -4204,3 +4204,68 @@ strong.fail {
   flex: 1 1 0;
   min-width: 0;
 }
+
+/* operation, direction and intended access (ADRs 0033 to 0036) */
+
+.contradiction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  margin-left: var(--sp-1);
+  border: 1px solid var(--v-error);
+  border-radius: var(--radius);
+  color: var(--v-error);
+  font: 700 var(--fs-xs) / 1 var(--font-mono);
+}
+
+.matrix td.contradicts {
+  box-shadow: inset 2px 0 0 var(--v-error);
+}
+
+.matrix td.contradicts.selected {
+  box-shadow:
+    inset 2px 0 0 var(--v-error),
+    inset 0 0 0 1px var(--accent);
+}
+
+.matrix td small.intended {
+  display: block;
+  padding: 0 var(--sp-1);
+  color: var(--fg-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.tag.outbound {
+  color: var(--fg-2);
+}
+
+.access-rule,
+.parameter-default {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.parameter-default {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.parameter-default > .muted {
+  flex: none;
+  line-height: 24px;
+}
+
+.source-json {
+  overflow-wrap: anywhere;
+}
+
+/* A value source stacks its fields, so the Entity search keeps its own height there. */
+.value-source > .ref-search {
+  flex: none;
+}

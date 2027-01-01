@@ -6,8 +6,9 @@ import { computeValue } from "./computed.js";
 import { CriterionError, evaluateCriterion } from "./criteria.js";
 import { canonicalEntry, hashEntry, hashText, isStaticContentType, truncateUtf8 } from "./evidence.js";
 import { renderTemplate, type ExpressionScope } from "./expressions.js";
-import { canonicalJson } from "./signature.js";
-import type { ComputedValue, Criterion, HarEntry } from "./types.js";
+import { loadFolder } from "./node.js";
+import { canonicalJson, interactionSignature } from "./signature.js";
+import type { ComputedValue, Criterion, HarEntry, Interaction } from "./types.js";
 
 const load = (name: string) => JSON.parse(readFileSync(join(__dirname, "../../../test-vectors", name), "utf8"));
 
@@ -82,6 +83,21 @@ describe("test-vectors/criteria.json", () => {
         return;
       }
       expect(evaluateCriterion(v.criterion as Criterion, file.scope).matched).toBe(v.matched);
+    });
+  }
+});
+
+describe("test-vectors/signatures.json", () => {
+  const file = load("signatures.json");
+  for (const v of file.vectors) {
+    it(v.name, () => {
+      expect(interactionSignature(v as Pick<Interaction, "protocol" | "representation">)).toBe(v.signature);
+    });
+  }
+  for (const [name, expected] of Object.entries(file.examples as Record<string, Record<string, string>>)) {
+    it(`examples/${name}: every Interaction keeps its signature`, async () => {
+      const { graph } = await loadFolder(join(__dirname, "../../../examples", name));
+      expect(Object.fromEntries(graph.interactions.map((i) => [i.id, interactionSignature(i)]))).toEqual(expected);
     });
   }
 });

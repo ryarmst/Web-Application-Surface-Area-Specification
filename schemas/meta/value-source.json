@@ -191,6 +191,55 @@
     "variable": {
       "$ref": "../primitives/variable-name.json",
       "description": "Name of an Observation Variable; use when one dynamic value feeds several Inputs."
+    },
+    "default": {
+      "type": "object",
+      "description": "The default of a parameter: a value that makes a normal, working request when no Observation supplies one. It is not evidence and says nothing about any State.",
+      "properties": {
+        "literal": {
+          "$ref": "#/$defs/literal"
+        },
+        "expression": {
+          "$ref": "#/$defs/expression"
+        },
+        "computed": {
+          "$ref": "#/$defs/computed"
+        },
+        "roleRelative": {
+          "$ref": "#/$defs/roleRelative"
+        },
+        "generated": {
+          "$ref": "#/$defs/generated"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "literal"
+          ]
+        },
+        {
+          "required": [
+            "expression"
+          ]
+        },
+        {
+          "required": [
+            "computed"
+          ]
+        },
+        {
+          "required": [
+            "roleRelative"
+          ]
+        },
+        {
+          "required": [
+            "generated"
+          ]
+        }
+      ],
+      "additionalProperties": false
     }
   }
 }

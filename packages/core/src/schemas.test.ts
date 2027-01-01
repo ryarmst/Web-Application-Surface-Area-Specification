@@ -9,7 +9,7 @@ describe("schema set", () => {
 
   it("validates every registry file", () => {
     for (const [name, reg] of Object.entries(registries)) {
-      const schema = name === "object-types" ? "registry/object-types.json" : "registry/vocabulary.json";
+      const schema = name === "object-types" || name === "protocols" ? `registry/${name}.json` : "registry/vocabulary.json";
       const result = validateAgainst(schema, reg);
       expect(result.errors, name).toEqual([]);
     }

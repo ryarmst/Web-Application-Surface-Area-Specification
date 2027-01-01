@@ -116,6 +116,8 @@ Container children each specify `key`, one of `shapeRef` or `shape`, and optiona
 }
 ```
 
+A format that this list lacks, such as Protobuf or CBOR, takes a Kind named `x-…`: `{ "kind": "x-protobuf", "messageType": "shop.Order" }`. Such a Shape has the common properties and any members of its own. Tools keep it, and cannot check a value against it or build one (`WASMS-L212`, [ADR 0037](decisions/0037-open-lists.md)). Use `opaque` when nothing is known about the value.
+
 > **Adding a new Kind:** Add `schemas/kinds/<new-kind>.json` and run `npm run generate` to update the dispatcher and embedded bundles.
 
 ---
