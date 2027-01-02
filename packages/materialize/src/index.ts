@@ -548,7 +548,9 @@ function httpParts(
       ctx.diagnostics.push({ code: "unknown-parameter", message: `State input ${name} has no HTTP location.`, target: name });
       continue;
     }
-    const session = isSessionInput(scheme, input.location, name);
+    // An application can send one session value in two places, such as a bearer token that it also keeps in a cookie.
+    // The scheme names one of them. The other is known by what it is made of.
+    const session = isSessionInput(scheme, input.location, name) || /\$session\./.test(input.expression ?? "");
     const slot = pushSlot(ctx, name, "state", locatorFor(input.location, name, input.bodyPath), resolveValue(ctx, input, name), input, session);
     parts.push({ slot, location: input.location as HttpPart["location"], name, bodyPath: input.bodyPath });
   }

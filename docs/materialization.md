@@ -141,7 +141,7 @@ A `discriminator` ([Protocols](protocols.md)) fills the slot of its parameter wh
 | any kind with `fromDefault: true` | The value is the parameter's `default`, not one an Observation recorded. |
 | `role-relative` | Chosen from `Principal.owns` according to `roleRelative.ownership`. When more than one value qualifies, `candidates` lists them all in graph order and `value` is the first, so a runner can try each. |
 | `expression` | A template resolved at run time; `needs` lists its expressions. Expressions that could be resolved from `scope` are already filled in. |
-| `session` | An expression in a session identifier or companion token. The runner fills it from the live session. |
+| `session` | An expression in a session identifier or companion token, or any other input of the State that is made of `$session` values, such as a bearer token that the application also sends in a cookie. The runner fills it from the live session. |
 | `computed` | A [computed function](expressions.md#computed-values-computed) the runner evaluates per request. `afterInsertion: true` means an argument reads `$request`, such as an HMAC over the body, so the value must be computed after any payload is inserted. |
 | `generated`, `external`, `fuzz` | Generated at run time, supplied by a person, or an insertion point named in the spec. |
 | `in-document` | Already written in the request, such as a GraphQL inline argument without a value of its own. An Input with a value replaces what the document says. |
