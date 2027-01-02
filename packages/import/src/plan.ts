@@ -196,10 +196,14 @@ const SIGN_IN_PAGE = /(log|sign)[-_]?in(\.[a-z]+)?\/?$/i;
 /** Requests that may sign in without a user name and a password: single sign-on, a code from a message. */
 const OTHER_SIGN_IN = /(log|sign)[-_]?in|auth|sso|saml|oidc|callback|session|otp|2fa|mfa/i;
 const SIGN_IN_ANSWER = /^(code|ticket|token|id_token|SAMLResponse)$/i;
-/** Whether the answer only sends the request on to the same address with a slash at its end, or without it. */
+/**
+ * Whether the answer only sends the request on to the same address with a slash at its end, or without it.
+ * Not one that sets a cookie: it may start or end a session, which the requests after it show only together with it.
+ */
 function onlyAddsSlash(raw: HarEntry, url: URL): boolean {
   const status = raw.response?.status ?? 0;
   if (![301, 302, 307, 308].includes(status)) return false;
+  if (raw.response?.cookies?.length || raw.response?.headers?.some((h) => h.name.toLowerCase() === "set-cookie")) return false;
   const location = raw.response?.headers?.find((h) => h.name.toLowerCase() === "location")?.value ?? raw.response?.redirectURL;
   if (!location || !URL.canParse(location, url)) return false;
   const to = new URL(location, url);

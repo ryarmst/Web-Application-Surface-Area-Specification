@@ -256,6 +256,25 @@ describe("planImport edge cases", () => {
     expect(observed).toEqual(expect.arrayContaining([["GET /profile", ["allowed"]], ["GET /list", ["allowed"]], ["GET /old", ["redirected"]]]));
   });
 
+  it("keeps a redirect that adds a slash and sets a cookie, since a session may start with it", async () => {
+    const entry = (method: string, path: string, status: number, response: Record<string, string> = {}, cookie?: string): HarEntry => ({
+      startedDateTime: "2026-12-20T10:00:00.000Z",
+      request: { method, url: `https://slash.test${path}`, headers: cookie ? [{ name: "Cookie", value: cookie }] : [] },
+      response: { status, headers: [{ name: "Content-Type", value: "text/html" }, ...Object.entries(response).map(([name, value]) => ({ name, value }))], content: { mimeType: "text/html", text: "<p>x</p>" } },
+    });
+    const entries = (setCookie: Record<string, string>) => [
+      entry("POST", "/login", 302, { Location: "/login/", ...setCookie }),
+      entry("GET", "/login/", 200, {}, "sid=abc123def456"),
+      entry("GET", "/api/me", 200, {}, "sid=abc123def456"),
+    ];
+    const schemes = (plan: Awaited<ReturnType<typeof planImport>>) => plan.documents.filter((d) => d.id.startsWith("auth_")).map((d) => (d as { name?: string }).name);
+    const withCookie = await planImport([], entries({ "Set-Cookie": "sid=abc123def456; Path=/; HttpOnly" }), { format: "har" });
+    expect(withCookie.report).toMatchObject({ imported: 3, skipped: { other: 0 } });
+    expect(schemes(withCookie)).toEqual([expect.stringContaining("sid")]);
+    // Without the cookie, the same redirect says nothing.
+    expect((await planImport([], entries({}), { format: "har" })).report).toMatchObject({ imported: 2, skipped: { other: 1 } });
+  });
+
   it("names what may say who sends the requests that it counts as Anonymous", async () => {
     const entry = (path: string, headers: Record<string, string> = {}): HarEntry => ({
       startedDateTime: "2026-12-20T10:00:00.000Z",
