@@ -22,6 +22,7 @@ Add a row before starting a piece of work, and remove it once the work is merged
 | Work | Branch | Who | State |
 | --- | --- | --- | --- |
 | Mapping with an agent: the trial of the three ways ([The-Orchestrator issue 82](https://github.com/ryarmst/The-Orchestrator/issues/82)) | `claude/agent-mapping-trial` | Claude | In review |
+| Materialize: a session value that a State sends in a second place (found in the Mealie trial) | `claude/session-in-two-places` | Claude | In review |
 
 ## Files
 

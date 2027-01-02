@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { Graph, type WasmsDocument } from "@wasms/core";
+import { Graph, type State, type WasmsDocument } from "@wasms/core";
 import { loadFolder } from "@wasms/core/node";
 import { describe, expect, it } from "vitest";
 import { materialize, openSlots, TEMPLATE_FORMAT, type MaterializeOptions, type RequestTemplate } from "./index.js";
@@ -45,6 +45,16 @@ describe("rest", () => {
     expect(auth.value.kind).toBe("session");
     expect(auth.insertable).toBe(false);
     expect(t.session?.sessionCheck?.interactionRef).toBe("int_01M8QEDC0T000000000000000T");
+  });
+
+  it("marks a session value that a State sends in a second place", async () => {
+    const graph = await load("simple-spa");
+    // As Mealie does: the bearer token is in a cookie as well, which the Auth Scheme doesn't name.
+    const state = graph.get("st_01M8QEDC0D000000000000000D") as State;
+    state.request = { inputs: [...(state.request?.inputs ?? []), { location: "cookie", name: "app.token", expression: "$session.accessToken" }, { location: "header", name: "X-Tenant", literal: "acme" }] };
+    const t = materialize(graph, { interactionId: "int_01M8QEDC0W000000000000000W", observationId: "obs_01M8QEDC1D000000000000001D" });
+    expect(slot(t, "app.token")).toMatchObject({ value: { kind: "session", needs: ["$session.accessToken"] }, insertable: false });
+    expect(slot(t, "X-Tenant").value.kind).not.toBe("session");
   });
 
   it("locates JSON body members by pointer and expands object Shapes into child slots", () => {
