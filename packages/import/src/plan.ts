@@ -196,6 +196,21 @@ const SIGN_IN_PAGE = /(log|sign)[-_]?in(\.[a-z]+)?\/?$/i;
 /** Requests that may sign in without a user name and a password: single sign-on, a code from a message. */
 const OTHER_SIGN_IN = /(log|sign)[-_]?in|auth|sso|saml|oidc|callback|session|otp|2fa|mfa/i;
 const SIGN_IN_ANSWER = /^(code|ticket|token|id_token|SAMLResponse)$/i;
+/**
+ * Whether the answer only sends the request on to the same address with a slash at its end, or without it.
+ * Not one that sets a cookie: it may start or end a session, which the requests after it show only together with it.
+ */
+function onlyAddsSlash(raw: HarEntry, url: URL): boolean {
+  const status = raw.response?.status ?? 0;
+  if (![301, 302, 307, 308].includes(status)) return false;
+  if (raw.response?.cookies?.length || raw.response?.headers?.some((h) => h.name.toLowerCase() === "set-cookie")) return false;
+  const location = raw.response?.headers?.find((h) => h.name.toLowerCase() === "location")?.value ?? raw.response?.redirectURL;
+  if (!location || !URL.canParse(location, url)) return false;
+  const to = new URL(location, url);
+  const bare = (path: string) => path.replace(/\/+$/, "");
+  return to.origin === url.origin && to.pathname !== url.pathname && bare(to.pathname) === bare(url.pathname) && to.search === url.search;
+}
+
 const LOGIN_PATH = /log-?in|sign-?in|auth|sso/i;
 const SESSION_COOKIE = /sess|sid$|^sid|auth|token|jwt|login|remember/i;
 const CSRF_NAME = /csrf|xsrf/i;
@@ -521,6 +536,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       return canonicalJson(rep.discriminator ?? null) === canonicalJson(UPGRADE) && !!rep.path && !!matchPathTemplate(rep.path, at.path);
     });
   };
+  const slashRedirects = new Set<string>();
   for (const { raw, index } of ordered) {
     let url: URL;
     let socket = isSocket(raw);
@@ -548,6 +564,13 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
       report.skipped.static++;
       continue;
     }
+    // A server that sends `/page` on to `/page/` says nothing about the page, and both are one Interaction. Kept as an
+    // Observation, it would stand beside the real answer as a second result for the same request.
+    if (!socket && !handshake && !options.stored && onlyAddsSlash(raw, url)) {
+      slashRedirects.add(url.pathname);
+      report.skipped.other++;
+      continue;
+    }
     const state = names?.[index]?.trim();
     const exchange = options.stored?.[index] ?? (await toExchange(isSocket(raw) ? boundMessages(raw) : raw, { source, ...(state && { state }) }));
     // Browsers and tools write a request that got no answer with the status 0 or -1. The evidence keeps it.
@@ -555,6 +578,7 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     items.push({ index, raw: response && response.status < 100 ? unanswered : raw, url, socket, handshake, exchange, sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
+  if (slashRedirects.size) report.notes.push(`Skipped ${slashRedirects.size === 1 ? "the redirect" : `${slashRedirects.size} redirects`} that only ${[...slashRedirects].some((p) => p.endsWith("/")) ? "add or remove" : "add"} a slash at the end, such as ${[...slashRedirects].slice(0, 3).join(", ")}.`);
   if (emptySockets.size) report.notes.push(`Skipped the WebSocket at ${[...emptySockets].slice(0, 5).join(", ")}: the capture has no messages of it.`);
   const exchanges = new Map(items.map((i) => [i.exchange.hash, i.exchange]));
   report.exchanges = exchanges.size;
