@@ -319,6 +319,26 @@ The senders that the importer alone still gets wrong are behind an API key, whic
 
 **For step 4:** a card on the review board has to show who sent a request and what the answer was taken to mean, because these are what the checks cannot judge. Done 2027-01-01: of the two models from this trial, the board asks a person for 7 of 55 and 4 of 98 documents.
 
+### Trial of the three ways to set up an agent
+
+Done 2027-01-01 for [The-Orchestrator issue 82](https://github.com/ryarmst/The-Orchestrator/issues/82). The results are in [agent-mapping.md](../docs/agent-mapping.md#how-the-three-compare). Ways A and B were set up as that page says, from new clones of both repositories; Node and Chromium were there already.
+
+- **Application:** wasms-targets' shopfront, a fresh copy for each run of A and B. Bookhive has one page that shows one operation, so a run there would test guessing.
+- **Answer key:** the 37 operations, and who may use each, were written from the source before the first run. The 20 that the application names were counted after the first results. The key has only the WebSocket messages that a client sends.
+- **Left out:** the third run of A, because its language model changed on the way. It found 19 of the 20 and had one wrong result. A was run once more in its place, alone, while the others ran three or six at a time.
+- **Kept apart:** the transcripts show no access to the shop's source, the secrets file or the operator token, and no password is in a model.
+- **C** started from a recording that the importer then read wrongly in two places. Both are fixed since.
+
+| Where they struggled | Runs |
+| --- | --- |
+| The page told people to start the client in the work folder, where Claude Code can read `secrets.yaml` and the operator token. Corrected before the runs. | Tested separately |
+| A Finding's `evidence` was first sent as `{"ref": "sha256:…"}` or with a short hash, and the whole changeset was refused. `describe_type` only points at `evidence-ref.json`, and its example has no evidence. | 6 of 7 (A and B) |
+| The constructor's `analyze` says that everything is in `client.json`. The agent cannot read it, so pages have no `client` block from it. | All 3 of B, 1 of A |
+| A 403 for a missing CSRF token was recorded as `denied`, though the same user may send the request | 2 of B, 2 of A |
+| A page that answers 401 in JSON when signed out becomes a second Interaction beside the page. Six runs merged them by hand, and one of these saw it come back with the next `map_traffic`. | 7 of 7 |
+| A WebSocket answer with an error is checked against the handshake, and then contradicts its own evidence | 1 of B, 1 of A |
+| The question that a mapping decision can carry was never used. Questions were only in the report. | All |
+
 ### Decisions for Ryan
 
 Cases in which a model gets past what the review rule or `wasms verify` is for. All were reproduced.
