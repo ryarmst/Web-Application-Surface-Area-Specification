@@ -550,7 +550,9 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
     }
     const state = names?.[index]?.trim();
     const exchange = options.stored?.[index] ?? (await toExchange(isSocket(raw) ? boundMessages(raw) : raw, { source, ...(state && { state }) }));
-    items.push({ index, raw, url, socket, handshake, exchange, sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
+    // Browsers and tools write a request that got no answer with the status 0 or -1. The evidence keeps it.
+    const { response, ...unanswered } = raw;
+    items.push({ index, raw: response && response.status < 100 ? unanswered : raw, url, socket, handshake, exchange, sessionHashes: [], issuedHashes: [], schemes: new Set(), actor: ANONYMOUS });
   }
   report.imported = items.length;
   if (emptySockets.size) report.notes.push(`Skipped the WebSocket at ${[...emptySockets].slice(0, 5).join(", ")}: the capture has no messages of it.`);
@@ -1245,7 +1247,8 @@ export async function planImport(existing: WasmsDocument[], entries: HarEntry[],
               ...(mime ? { contentType: mime } : {}),
               ...(group.shape ? { body: { shape: group.shape } } : {}),
               ...(location && group.status >= 300 && group.status < 400 ? { redirectLocation: location } : {}),
-              signature: [...new Map([...proposeResponseSignature(group.status, mime), ...criteria].map((c) => [canonicalJson(c), c])).values()],
+              // An answer that a browser had in its cache can lack the header, and then has the type only beside the body.
+              signature: [...new Map([...proposeResponseSignature(group.status, headerValue(raw.response.headers, "content-type") ? mime : undefined), ...criteria].map((c) => [canonicalJson(c), c])).values()],
             },
           }
         : {}),

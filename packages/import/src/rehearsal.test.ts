@@ -437,3 +437,26 @@ describe("WebSocket messages", () => {
     expect(plan.exchanges[0]!.entry).toMatchObject({ _webSocketMessagesOmitted: 5 });
   });
 });
+
+describe("recordings of a browser", () => {
+  it("keep a request without an answer, which tools write with the status 0 or -1", async () => {
+    for (const status of [0, -1]) {
+      const aborted = call("/api/session", status, "", { method: "POST", body: { email: "a" } });
+      const { plan, docs } = await run([["ada", [call("/api/items", 200, []), aborted]]]);
+      expect(seen(docs, "POST /api/session")).toEqual(['ada other ["a"]']);
+      expect(named(docs, "POST /api/session").observations![0]).toMatchObject({ name: "ada, no response" });
+      expect(named(docs, "POST /api/session").observations![0]!.response).toBeUndefined();
+      // The evidence is as captured.
+      expect(plan.exchanges.map((e) => e.entry.response?.status)).toEqual([status, 200]);
+      expect((await planDecisions(docs, plan.exchanges, [])).documents).toEqual([]);
+    }
+  });
+
+  it("propose no signature from a header that an answer from the cache lacks", async () => {
+    const cached = call("/api/items", 200, []);
+    cached.response!.headers = [{ name: "ETag", value: "x" }];
+    const { plan, docs } = await run([["ada", [cached]], ["bob", [call("/api/items", 200, [])]]]);
+    expect(named(docs, "GET /api/items").observations!.map((o) => [o.response!.contentType, o.response!.signature!.length])).toEqual([["application/json", 1], ["application/json", 2]]);
+    expect(plan.report.mapping.problems).toEqual([]);
+  });
+});
